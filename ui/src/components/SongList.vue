@@ -1,9 +1,14 @@
 <script lang="ts">
 export interface SongItem {
-  video_id: string
+  video_id?: string
+  recording_id?: string
   title: string
   artists: string[]
+  artist?: string
   album: string | null
+  rg_id?: string
+  album_type?: string
+  cover_url?: string
 }
 </script>
 
@@ -22,23 +27,58 @@ withDefaults(
 const toast = useToast()
 const loading = reactive<Record<string, boolean>>({})
 const queued = reactive<Record<string, boolean>>({})
+const adding = reactive<Record<string, boolean>>({})
+const added = reactive<Record<string, boolean>>({})
+
+function songKey(song: SongItem): string {
+  return song.video_id || song.recording_id || `${song.title}::${song.artists.join(',')}`
+}
 
 async function download(song: SongItem) {
-  loading[song.video_id] = true
+  const key = songKey(song)
+  loading[key] = true
   try {
     await apiPostJson<{ owned: boolean; job: unknown }>('/api/downloads', {
-      video_id: song.video_id,
+      video_id: song.video_id || undefined,
+      recording_id: song.recording_id || undefined,
       title: song.title,
-      artists: song.artists,
+      artists: song.artists.length ? song.artists : song.artist ? [song.artist] : [],
+      allow_missing: true,
     })
-    queued[song.video_id] = true
+    queued[key] = true
   } catch (err) {
     toast.add({
       title: err instanceof Error ? err.message : 'Download failed',
       color: 'error',
     })
   } finally {
-    loading[song.video_id] = false
+    loading[key] = false
+  }
+}
+
+async function addToLibrary(song: SongItem) {
+  const key = songKey(song)
+  adding[key] = true
+  try {
+    await apiPostJson('/api/library/tracks', {
+      title: song.title,
+      artists: song.artists,
+      artist: song.artist ?? '',
+      album: song.album,
+      album_type: song.album_type ?? null,
+      mb_release_group_id: song.rg_id ?? null,
+      video_id: song.video_id ?? null,
+      cover_url: song.cover_url ?? null,
+    })
+    added[key] = true
+    toast.add({ title: `Added ${song.title} to library`, color: 'success' })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to add to library',
+      color: 'error',
+    })
+  } finally {
+    adding[key] = false
   }
 }
 </script>
@@ -49,18 +89,19 @@ async function download(song: SongItem) {
   </p>
 
   <div v-else class="flex flex-col gap-2">
-    <UCard v-for="song in songs" :key="song.video_id">
+    <UCard v-for="song in songs" :key="songKey(song)">
       <div class="flex items-center justify-between gap-4">
         <div class="min-w-0 flex-1">
           <p class="font-medium truncate">{{ song.title }}</p>
           <p class="text-sm text-muted truncate">
-            {{ song.artists.join(', ') }}
+            {{ song.artists.length ? song.artists.join(', ') : song.artist }}
             <template v-if="song.album"> · {{ song.album }}</template>
           </p>
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
           <UButton
+            v-if="song.video_id"
             variant="ghost"
             color="neutral"
             size="sm"
@@ -69,17 +110,27 @@ async function download(song: SongItem) {
             Radio
           </UButton>
           <UButton
+            variant="outline"
+            color="neutral"
+            size="sm"
+            :disabled="added[songKey(song)] || adding[songKey(song)]"
+            :loading="adding[songKey(song)]"
+            @click="addToLibrary(song)"
+          >
+            {{ added[songKey(song)] ? 'Added' : 'Add to library' }}
+          </UButton>
+          <UButton
             color="primary"
             size="sm"
-            :disabled="queued[song.video_id] || loading[song.video_id]"
-            :loading="loading[song.video_id]"
+            :disabled="queued[songKey(song)] || loading[songKey(song)]"
+            :loading="loading[songKey(song)]"
             @click="download(song)"
           >
-            {{ queued[song.video_id] ? 'Queued' : 'Download' }}
+            {{ queued[songKey(song)] ? 'Queued' : 'Download' }}
           </UButton>
         </div>
       </div>
-      <UProgress v-if="queued[song.video_id]" size="xs" color="primary" class="mt-2" />
+      <UProgress v-if="queued[songKey(song)]" size="xs" color="primary" class="mt-2" />
     </UCard>
   </div>
 </template>
