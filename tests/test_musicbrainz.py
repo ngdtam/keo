@@ -380,3 +380,36 @@ def test_default_fetcher_uses_urlopen(monkeypatch):
     assert seen["headers"]["User-agent"] == "keo/0.1.0 (https://github.com/ngdtam/keo)"
     assert seen["headers"]["Accept"] == "application/json"
     assert seen["timeout"] == 15
+
+
+
+def test_retries_on_503_and_respects_retry_after():
+    attempts = [0]
+    sleeps = []
+    now = [10.0]
+
+    def fake_clock():
+        return now[0]
+
+    def fake_sleep(sec):
+        sleeps.append(sec)
+        now[0] += sec
+
+    def fake_fetch(_url, _headers):
+        attempts[0] += 1
+        if attempts[0] < 3:
+            raise urllib.error.HTTPError(
+                "https://musicbrainz.org/ws/2/release-group",
+                503,
+                "Service Temporarily Unavailable",
+                {"Retry-After": "2"},  # type: ignore[arg-type]
+                None,
+            )
+        return {"release-groups": [{"id": "rg1", "title": "1989", "primary-type": "Album"}]}
+
+    mb = MusicBrainz(fetcher=fake_fetch, sleep=fake_sleep, clock=fake_clock)
+    albums = mb.search_albums("1989")
+    assert attempts[0] == 3
+    assert len(albums) == 1
+    assert albums[0].title == "1989"
+    assert sum(sleeps) >= 4.0

@@ -57,6 +57,16 @@ def _cover_url(rg_id: str) -> str:
     return _CAA_COVER_URL.format(rg_id=rg_id) if rg_id else ""
 
 
+def _retry_after_seconds(exc: urllib.error.HTTPError) -> float:
+    raw = exc.headers.get("Retry-After") if exc.headers else None
+    if raw:
+        try:
+            return min(5.0, max(_MIN_INTERVAL, float(raw)))
+        except ValueError:
+            pass
+    return _MIN_INTERVAL
+
+
 def synthetic_mb_id(artist: str, title: str, recording_id: str | None = None) -> str:
     """Return a stable synthetic ``mb:`` identifier for MusicBrainz-sourced tracks."""
     rec = (recording_id or "").strip()
@@ -188,22 +198,31 @@ class MusicBrainz:
         url = f"{_BASE_URL}/{path}?{query}"
         headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         with self._lock:
-            if self._last_request is not None:
-                elapsed = self._clock() - self._last_request
-                if elapsed < _MIN_INTERVAL:
-                    self._sleep(_MIN_INTERVAL - elapsed)
-            try:
-                return self._fetcher(url, headers)
-            except (
-                urllib.error.HTTPError,
-                urllib.error.URLError,
-                TimeoutError,
-                OSError,
-                ValueError,
-            ) as exc:
-                raise MusicBrainzError(f"MusicBrainz request failed: {exc}") from exc
-            finally:
-                self._last_request = self._clock()
+            for attempt in range(3):
+                if self._last_request is not None:
+                    elapsed = self._clock() - self._last_request
+                    if elapsed < _MIN_INTERVAL:
+                        self._sleep(_MIN_INTERVAL - elapsed)
+                try:
+                    return self._fetcher(url, headers)
+                except urllib.error.HTTPError as exc:
+                    if exc.code in (429, 503) and attempt < 2:
+                        retry_after = _retry_after_seconds(exc)
+                        self._last_request = self._clock()
+                        if retry_after > _MIN_INTERVAL:
+                            self._sleep(retry_after - _MIN_INTERVAL)
+                        continue
+                    raise MusicBrainzError(f"MusicBrainz request failed: {exc}") from exc
+                except (
+                    urllib.error.URLError,
+                    TimeoutError,
+                    OSError,
+                    ValueError,
+                ) as exc:
+                    raise MusicBrainzError(f"MusicBrainz request failed: {exc}") from exc
+                finally:
+                    self._last_request = self._clock()
+        raise MusicBrainzError("MusicBrainz request failed: exhausted retries")
 
     def artist_release_groups(
         self, query: str, limit: int = 50
