@@ -55,6 +55,12 @@ const error = ref('')
 const loading = ref(false)
 const busy = ref('')
 const retryingId = ref<number | null>(null)
+const coverBroken = ref(false)
+
+const radioVideoId = computed(() => {
+  if (!data.value) return ''
+  return data.value.song.video_id || (data.value.song.kind === 'video' ? data.value.song.ident : '')
+})
 
 const candidateQuery = ref('')
 const linkVideoId = ref('')
@@ -83,6 +89,7 @@ function jobBadgeColor(status: string): 'success' | 'error' | 'warning' | 'neutr
 async function loadDetail(searchQ = '') {
   loading.value = true
   error.value = ''
+  coverBroken.value = false
   try {
     const qs = searchQ.trim() ? `?q=${encodeURIComponent(searchQ.trim())}` : ''
     const res = await apiGet<SongDetailResponse>(
@@ -112,12 +119,22 @@ function selectCandidate(candidate: Candidate) {
 }
 
 async function downloadSong() {
-  if (!data.value || data.value.song.kind === 'song') return
+  if (!data.value) return
   busy.value = 'download'
   try {
-    await apiPostJson(
-      `/api/library/${data.value.song.kind}/${encodeURIComponent(data.value.song.ident)}/download`,
-    )
+    if (data.value.song.kind === 'song') {
+      await apiPostJson('/api/downloads', {
+        video_id: data.value.song.video_id || undefined,
+        spotify_id: data.value.song.spotify_id || undefined,
+        title: data.value.song.title,
+        artists: data.value.song.artist ? [data.value.song.artist] : [],
+        allow_missing: true,
+      })
+    } else {
+      await apiPostJson(
+        `/api/library/${data.value.song.kind}/${encodeURIComponent(data.value.song.ident)}/download`,
+      )
+    }
     toast.add({ title: `Queued ${data.value.song.title}`, color: 'success' })
     await loadDetail()
   } catch (err) {
@@ -223,10 +240,11 @@ onMounted(() => {
           <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
             <div class="size-40 shrink-0 overflow-hidden rounded-lg bg-muted">
               <img
-                v-if="data.song.cover"
+                v-if="data.song.cover && !coverBroken"
                 :src="data.song.cover"
                 :alt="data.song.title"
                 class="h-full w-full object-cover"
+                @error="coverBroken = true"
               />
               <div v-else class="flex h-full w-full items-center justify-center text-muted">
                 <UIcon name="i-lucide-music" class="size-10" />
@@ -253,8 +271,8 @@ onMounted(() => {
 
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <UButton
-                  v-if="data.song.video_id || data.song.kind === 'video'"
-                  :to="`/songs/${data.song.video_id || data.song.ident}/radio`"
+                  v-if="radioVideoId && !radioVideoId.startsWith('mb:')"
+                  :to="`/songs/${radioVideoId}/radio`"
                   variant="outline"
                   color="neutral"
                   size="sm"
@@ -263,7 +281,7 @@ onMounted(() => {
                   Radio
                 </UButton>
                 <UButton
-                  v-if="data.song.kind !== 'song' && data.song.color === 'red'"
+                  v-if="data.song.label === 'Missing'"
                   size="sm"
                   icon="i-lucide-download"
                   :loading="busy === 'download'"

@@ -323,3 +323,81 @@ def test_submit_allow_missing_queues_bookmarked_song_but_skips_owned_with_audio(
     assert w.submit("mb:rec2", "Artist2", "Title2", allow_missing=True) is None
 
 
+def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(library, spotdl, cookies, tmp_path):
+    from types import SimpleNamespace
+    from keo.jobs import Worker
+
+    music = tmp_path / "music"
+    music.mkdir()
+    library.add_to_library(
+        "Artist A",
+        "Bookmarked Song",
+        album="Some Album",
+        album_type="album",
+        mb_release_group_id="rg-1",
+        video_id="mb:rec-bookmarked",
+        cover_url="https://cover.example/rg-1.jpg",
+    )
+    spotdl.candidates["Artist A - Bookmarked Song"] = candidate(
+        song_id="sp-bm",
+        name="Bookmarked Song",
+        artist="Artist A",
+    )
+
+    def fake_download(url, song_id, video_id=None):
+        (music / "Artist A - Bookmarked Song.opus").write_bytes(b"audio-bytes")
+        return SimpleNamespace(ok=True, output="ok")
+
+    spotdl.download = fake_download
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies)
+    job = w.submit("mb:rec-bookmarked", "Artist A", "Bookmarked Song", allow_missing=True)
+    assert job is not None
+    assert w.run_once() is True
+
+    songs = library.list_songs()
+    assert len(songs) == 1
+    song = songs[0]
+    assert song.video_id == "mb:rec-bookmarked"
+    assert song.spotify_id == "sp-bm"
+    assert song.audio_path == str(music / "Artist A - Bookmarked Song.opus")
+    assert song.mb_release_group_id == "rg-1"
+    assert song.cover_url == "https://cover.example/rg-1.jpg"
+
+
+def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(library, spotdl, cookies, tmp_path):
+    from types import SimpleNamespace
+    from keo.jobs import Worker
+
+    music = tmp_path / "music"
+    music.mkdir()
+    song = library.add_to_library(
+        "Artist A",
+        "Redownload Song",
+        album="Album X",
+        mb_release_group_id="rg-x",
+        video_id="mb:rec-x",
+    )
+    library.mark_owned("mb:rec-x", "Artist A", "Redownload Song", "sp-x")
+    assert library.get_song(song.id).audio_path is None
+
+    def fake_download(url, song_id, video_id=None):
+        (music / "Artist A - Redownload Song.opus").write_bytes(b"audio-bytes")
+        return SimpleNamespace(ok=True, output="ok")
+
+    spotdl.download = fake_download
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies)
+    job = w.submit(
+        "mb:rec-x",
+        "Artist A",
+        "Redownload Song",
+        source="library",
+        spotify_id="sp-x",
+        allow_missing=True,
+    )
+    assert job is not None
+    assert w.run_once() is True
+    updated = library.get_song(song.id)
+    assert updated.audio_path == str(music / "Artist A - Redownload Song.opus")
+    assert updated.mb_release_group_id == "rg-x"
+
+

@@ -387,6 +387,7 @@ async function addRgTrackToLibrary(rg: ReleaseGroupItem, track: ReleaseGroupTrac
     await apiPostJson('/api/library/tracks', {
       title: track.title,
       artist: track.artist || rg.artist || artistCheckData.value?.artist || '',
+      recording_id: track.recording_id || undefined,
       album: track.album || rg.title,
       album_type: track.album_type || rg.primary_type,
       mb_release_group_id: track.rg_id || rg.rg_id,
@@ -466,6 +467,7 @@ async function downloadAlbumTrack(row: LibraryRow) {
   try {
     await apiPostJson('/api/downloads', {
       video_id: row.video_id || undefined,
+      spotify_id: row.spotify_id || undefined,
       title: row.title,
       artists: row.artist ? [row.artist] : [],
       allow_missing: true,
@@ -483,20 +485,25 @@ async function downloadAlbumMissing(album: LibraryAlbum) {
   const missing = album.tracks.filter((t) => t.color === 'red')
   if (missing.length === 0) return
   downloadingAlbumMissing.value = true
+  let queuedCount = 0
   try {
     for (const track of missing) {
       await apiPostJson('/api/downloads', {
         video_id: track.video_id || undefined,
+        spotify_id: track.spotify_id || undefined,
         title: track.title,
         artists: track.artist ? [track.artist] : [],
         allow_missing: true,
       })
+      queuedCount += 1
     }
     toast.add({ title: `Queued ${missing.length} missing tracks`, color: 'success' })
-    await loadLibrary()
   } catch (err) {
     showError(err, 'Failed to queue missing tracks')
   } finally {
+    if (queuedCount > 0) {
+      await loadLibrary()
+    }
     downloadingAlbumMissing.value = false
   }
 }
@@ -538,6 +545,7 @@ async function downloadRow(row: LibraryRow) {
     if (row.kind === 'song') {
       await apiPostJson('/api/downloads', {
         video_id: row.video_id || undefined,
+        spotify_id: row.spotify_id || undefined,
         title: row.title,
         artists: row.artist ? [row.artist] : [],
         allow_missing: true,

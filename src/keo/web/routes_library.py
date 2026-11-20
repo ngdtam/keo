@@ -16,7 +16,7 @@ from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.library import Job, Song, inside_music, unique_title_file
 from keo.match import Name, is_close, normalize
-from keo.musicbrainz import MusicBrainzError
+from keo.musicbrainz import MusicBrainzError, synthetic_mb_id
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -249,10 +249,10 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
         album_name = (row.album or "").strip()
         if not album_name:
             continue
-        key = (
-            row.mb_release_group_id or album_name.casefold(),
-            normalize(_primary_artist(row.artist)),
-        )
+        if row.mb_release_group_id:
+            key = ("rg", row.mb_release_group_id)
+        else:
+            key = (album_name.casefold(), normalize(_primary_artist(row.artist)))
         grouped.setdefault(key, []).append(row)
 
     albums: list[dict] = []
@@ -444,28 +444,10 @@ def _bulk_library_items(services, action: str, items: list[str]) -> None:
             continue
         if action == "redownload":
             if kind in ("spotify", "video"):
-                if jobs:
-                    try:
-                        _redownload(services, kind, ident, jobs, allow_upgrade=True)
-                    except HTTPException:
-                        continue
-                elif song is not None and song.video_id:
-                    path = _known_file(services, ident, jobs, song=song)
-                    if path is not None and services.music_dir is not None and inside_music(services.music_dir, path):
-                        move_to_recycle(services.music_dir, path)
-                    if kind == "spotify":
-                        services.library.forget_spotify(ident)
-                    else:
-                        services.library.forget_video(ident)
-                    spotify_url = (
-                        f"https://open.spotify.com/track/{song.spotify_id}"
-                        if song.spotify_id
-                        else None
-                    )
-                    services.worker.submit(
-                        song.video_id, song.artist, song.title,
-                        source="library", spotify_url=spotify_url, spotify_id=song.spotify_id,
-                    )
+                try:
+                    _redownload(services, kind, ident, jobs, allow_upgrade=True)
+                except HTTPException:
+                    continue
         elif action == "delete":
             if any(job.status in {"queued", "running"} for job in jobs):
                 continue
@@ -621,22 +603,56 @@ def delete_song(request: Request, kind: str, ident: str, scope: Annotated[str, F
 
 
 def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgrade: bool = False):
+    song = services.library.get_song_by_identifier(kind, ident)
     if not jobs:
-        raise HTTPException(status_code=404, detail="Unknown song")
+        if song is None:
+            raise HTTPException(status_code=404, detail="Unknown song")
+        path = _known_file(services, ident, jobs, song=song)
+        if path is not None:
+            if not allow_upgrade:
+                raise HTTPException(status_code=409, detail="The file is already on disk.")
+            if services.music_dir is not None and inside_music(services.music_dir, path):
+                move_to_recycle(services.music_dir, path)
+        require_download(services)
+        if song.audio_path is not None:
+            services.library.set_song_audio_path(song.id, None)
+        if song.spotify_id or kind == "spotify":
+            services.library.drop_archive_track(song.spotify_id or ident)
+        spotify_url = (
+            f"https://open.spotify.com/track/{song.spotify_id}"
+            if song.spotify_id
+            else None
+        )
+        job = services.worker.submit(
+            song.video_id or synthetic_mb_id(song.artist, song.title),
+            song.artist,
+            song.title,
+            source="library",
+            spotify_url=spotify_url,
+            spotify_id=song.spotify_id,
+            allow_missing=True,
+        )
+        if job is None:
+            raise HTTPException(status_code=409, detail="Already in the library.")
+        return queued(job)
+
     live = next((job for job in jobs if job.status in {"queued", "running"}), None)
     if live is not None:
         return queued(live)
-    path = _known_file(services, ident, jobs)
+    path = _known_file(services, ident, jobs, song=song)
     if path is not None:
         if not allow_upgrade:
             raise HTTPException(status_code=409, detail="The file is already on disk.")
         if services.music_dir is not None and inside_music(services.music_dir, path):
             move_to_recycle(services.music_dir, path)
     require_download(services)
-    if kind == "spotify":
-        services.library.forget_spotify(ident)
-    else:
-        services.library.forget_video(ident)
+    if song is not None:
+        if song.audio_path is not None:
+            services.library.set_song_audio_path(song.id, None)
+        if song.spotify_id or kind == "spotify":
+            services.library.drop_archive_track(song.spotify_id or ident)
+    elif kind == "spotify":
+        services.library.drop_archive_track(ident)
     failed = next((job for job in jobs if job.status == "failed"), None)
     if failed is not None:
         return queued(services.worker.retry(failed.id))
@@ -647,6 +663,7 @@ def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgra
     job = services.worker.submit(
         newest.video_id, newest.artist, newest.title,
         source="library", spotify_url=spotify_url, spotify_id=newest.spotify_id,
+        allow_missing=True,
     )
     if job is None:
         raise HTTPException(status_code=409, detail="Already in the library.")
@@ -719,6 +736,7 @@ class AddTrackRequest(BaseModel):
     album_type: str | None = None
     mb_release_group_id: str | None = None
     video_id: str | None = None
+    recording_id: str | None = None
     cover_url: str | None = None
 
 
@@ -727,6 +745,7 @@ class AddAlbumTrack(BaseModel):
     artists: list[str] = []
     artist: str = ""
     video_id: str | None = None
+    recording_id: str | None = None
 
 
 class AddAlbumRequest(BaseModel):
@@ -745,13 +764,14 @@ def add_library_track(request: Request, body: AddTrackRequest):
     if not artist or not title:
         raise HTTPException(status_code=400, detail="Artist and title are required")
     services = get_services(request)
+    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, title, body.recording_id)
     song = services.library.add_to_library(
         artist,
         title,
         album=body.album or None,
         album_type=body.album_type or None,
         mb_release_group_id=body.mb_release_group_id or None,
-        video_id=body.video_id or None,
+        video_id=video_id,
         cover_url=body.cover_url or None,
     )
     return {"song": asdict(song)}
@@ -785,6 +805,7 @@ def add_library_album(request: Request, body: AddAlbumRequest):
             tr_title = tr.title.strip()
             if not tr_artist or not tr_title:
                 continue
+            tr_vid = (tr.video_id or "").strip() or synthetic_mb_id(tr_artist, tr_title, tr.recording_id)
             added.append(
                 services.library.add_to_library(
                     tr_artist,
@@ -792,19 +813,22 @@ def add_library_album(request: Request, body: AddAlbumRequest):
                     album=album_name or None,
                     album_type=album_type,
                     mb_release_group_id=body.rg_id or None,
-                    video_id=tr.video_id or None,
+                    video_id=tr_vid,
                     cover_url=cover_url,
                 )
             )
     else:
         for tr in fetched:
+            tr_artist = tr.artist or body.artist.strip()
+            tr_vid = synthetic_mb_id(tr_artist, tr.title, tr.recording_id)
             added.append(
                 services.library.add_to_library(
-                    tr.artist or body.artist.strip(),
+                    tr_artist,
                     tr.title,
                     album=tr.album or album_name or None,
                     album_type=tr.album_type or album_type,
                     mb_release_group_id=tr.rg_id or body.rg_id or None,
+                    video_id=tr_vid,
                     cover_url=tr.cover_url or cover_url,
                 )
             )
@@ -881,6 +905,19 @@ def check_artist_releases(request: Request, artist: str = ""):
             "total": len(release_groups),
             "release_groups": release_groups,
             "tracks": [],
+        }
+
+    if not services.catalog.is_configured():
+        return {
+            "found": False,
+            "artist": query,
+            "channel_id": None,
+            "source": "ytm",
+            "total": 0,
+            "owned_count": 0,
+            "missing_count": 0,
+            "tracks": [],
+            "release_groups": [],
         }
 
     try:

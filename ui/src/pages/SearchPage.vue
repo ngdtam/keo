@@ -208,6 +208,7 @@ async function addTrackToLibrary(track: ReleaseGroupTrack) {
     await apiPostJson('/api/library/tracks', {
       title: track.title,
       artist: track.artist,
+      recording_id: track.recording_id || undefined,
       album: track.album || modalAlbum.value?.title || null,
       album_type: track.album_type || modalAlbum.value?.primary_type || null,
       mb_release_group_id: track.rg_id || modalAlbum.value?.rg_id || null,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -54,6 +55,15 @@ def _default_fetch(url: str, headers: dict[str, str]) -> dict[str, Any]:
 
 def _cover_url(rg_id: str) -> str:
     return _CAA_COVER_URL.format(rg_id=rg_id) if rg_id else ""
+
+
+def synthetic_mb_id(artist: str, title: str, recording_id: str | None = None) -> str:
+    """Return a stable synthetic ``mb:`` identifier for MusicBrainz-sourced tracks."""
+    rec = (recording_id or "").strip()
+    if rec:
+        return f"mb:{rec}"
+    digest = hashlib.sha1(f"{artist}\0{title}".encode("utf-8")).hexdigest()[:12]
+    return f"mb:{digest}"
 
 
 def _artist_credit_name(credits: list[dict[str, Any]] | None) -> str:

@@ -219,9 +219,11 @@ class Worker:
             self._library.set_candidate(job.id, url, spotify_id)
 
         if spotify_id and self._library.is_owned_spotify(spotify_id):
-            self._library.mark_owned(job.video_id, job.artist, job.title, spotify_id)
-            self._library.finish(job.id, ok=True)
-            return
+            existing_sp = self._library.get_song_by_identifier("spotify", spotify_id)
+            if existing_sp is None or existing_sp.audio_path is not None:
+                self._library.mark_owned(job.video_id, job.artist, job.title, spotify_id)
+                self._library.finish(job.id, ok=True)
+                return
 
         before = list_audio(self._music) if self._music else set()
         result = self._spotdl.download(url, spotify_id, video_id=job.video_id)

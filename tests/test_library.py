@@ -438,3 +438,23 @@ def test_mark_owned_updates_bookmarked_song_in_place(library):
     assert song.mb_release_group_id == "rg1"
     assert song.cover_url == "https://cover.example/1.jpg"
 
+
+def test_mark_owned_matches_by_video_id_when_artist_differs(library):
+    library.add_to_library(
+        "Artist A",
+        "Track 1",
+        album="Compilation",
+        album_type="album",
+        mb_release_group_id="rg-comp",
+        video_id="mb:rec-1",
+        cover_url="https://cover.example/comp.jpg",
+    )
+    library.mark_owned("mb:rec-1", "Artist A feat. Artist B", "Track 1", "sp-rec-1")
+    songs = library.list_songs()
+    assert len(songs) == 1
+    song = songs[0]
+    assert song.video_id == "mb:rec-1"
+    assert song.spotify_id == "sp-rec-1"
+    assert song.mb_release_group_id == "rg-comp"
+    assert song.cover_url == "https://cover.example/comp.jpg"
+

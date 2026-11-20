@@ -68,6 +68,7 @@ async function addToLibrary(song: SongItem) {
       album_type: song.album_type ?? null,
       mb_release_group_id: song.rg_id ?? null,
       video_id: song.video_id ?? null,
+      recording_id: song.recording_id ?? null,
       cover_url: song.cover_url ?? null,
     })
     added[key] = true

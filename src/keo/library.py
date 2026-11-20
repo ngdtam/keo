@@ -642,6 +642,9 @@ class Library:
         with self._lock, self._db:
             self._db.execute("DELETE FROM songs WHERE spotify_id = ?", (spotify_id,))
 
+    def drop_archive_track(self, spotify_id: str) -> None:
+        drop_track(self._archive_path, spotify_id)
+
     def forget_video(self, video_id: str) -> None:
         with self._lock, self._db:
             self._db.execute("DELETE FROM songs WHERE video_id = ?", (video_id,))
@@ -810,12 +813,20 @@ class Library:
             except sqlite3.IntegrityError:
                 pass
 
-    def set_song_audio_path(self, song_id: int, audio_path: str) -> None:
+    def set_song_audio_path(self, song_id: int, audio_path: str | None) -> None:
         with self._lock, self._db:
-            self._db.execute(
-                "UPDATE songs SET audio_path = ? WHERE id = ?",
-                (audio_path, song_id),
-            )
+            if audio_path is None:
+                self._db.execute(
+                    "UPDATE songs SET audio_path = NULL, audio_mtime = NULL, audio_size = NULL,"
+                    " audio_card = NULL, audio_details = NULL, has_cover = NULL"
+                    " WHERE id = ?",
+                    (song_id,),
+                )
+            else:
+                self._db.execute(
+                    "UPDATE songs SET audio_path = ? WHERE id = ?",
+                    (audio_path, song_id),
+                )
 
     def clear_missing_audio(self, existing_paths: set[str]) -> int:
         with self._lock, self._db:
@@ -914,10 +925,17 @@ class Library:
                     "UPDATE songs SET video_id = coalesce(video_id, ?) WHERE spotify_id = ?",
                     (video_id, spotify_id),
                 )
-            existing = self._db.execute(
-                "SELECT id, video_id, spotify_id FROM songs WHERE artist_key = ? AND title_key = ?",
-                (norm_artist, norm_title),
-            ).fetchone()
+            existing = None
+            if video_id:
+                existing = self._db.execute(
+                    "SELECT id, video_id, spotify_id FROM songs WHERE video_id = ?",
+                    (video_id,),
+                ).fetchone()
+            if existing is None:
+                existing = self._db.execute(
+                    "SELECT id, video_id, spotify_id FROM songs WHERE artist_key = ? AND title_key = ?",
+                    (norm_artist, norm_title),
+                ).fetchone()
             if existing is not None:
                 new_vid = (
                     video_id

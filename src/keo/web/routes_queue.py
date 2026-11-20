@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -17,6 +16,7 @@ from pydantic import BaseModel
 from keo.catalog import CatalogError
 from keo.history import decide, run_pull, sync_followed_artists, sync_watched_playlists
 from keo.library import Job
+from keo.musicbrainz import synthetic_mb_id
 from keo.web.deps import get_services, require_api, require_download, require_page
 
 log = logging.getLogger(__name__)
@@ -27,6 +27,7 @@ API = {"dependencies": [Depends(require_api)]}
 
 class DownloadRequest(BaseModel):
     video_id: str | None = None
+    spotify_id: str | None = None
     title: str
     artists: list[str]
     recording_id: str | None = None
@@ -56,15 +57,15 @@ def api_download(request: Request, body: DownloadRequest):
     services = get_services(request)
     require_download(services)
     artist = ", ".join(a for a in body.artists if a)
-    video_id = body.video_id
-    if not video_id:
-        if body.recording_id:
-            video_id = f"mb:{body.recording_id}"
-        else:
-            digest = hashlib.sha1(f"{artist}\0{body.title}".encode("utf-8")).hexdigest()[:12]
-            video_id = f"mb:{digest}"
+    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, body.title, body.recording_id)
     return queued(
-        services.worker.submit(video_id, artist, body.title, allow_missing=body.allow_missing)
+        services.worker.submit(
+            video_id,
+            artist,
+            body.title,
+            spotify_id=body.spotify_id or None,
+            allow_missing=body.allow_missing,
+        )
     )
 
 
