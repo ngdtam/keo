@@ -161,7 +161,8 @@ class Spotdl:
     def download(
         self, url: str, spotify_id: str | None, *, video_id: str | None = None
     ) -> DownloadResult:
-        query = f"https://music.youtube.com/watch?v={video_id}|{url}" if video_id else url
+        has_yt = bool(video_id) and not video_id.startswith("mb:")
+        query = f"https://music.youtube.com/watch?v={video_id}|{url}" if has_yt else url
         proc = self._run("download", query, DOWNLOAD_TIMEOUT_SECONDS)
         if proc is None:
             return DownloadResult(False, "spotDL download timed out")

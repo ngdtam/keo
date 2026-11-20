@@ -309,3 +309,17 @@ def test_worker_derives_spotify_url_from_spotify_id_without_youtube_fallback(lib
     assert library.get_song_by_identifier("spotify", "sp123456") is not None
 
 
+def test_submit_allow_missing_queues_bookmarked_song_but_skips_owned_with_audio(library, spotdl, cookies):
+    library.mark_owned("mb:rec1", "Artist", "Title", None)
+    w = Worker(library, spotdl, cookies=cookies)
+
+    assert w.submit("mb:rec1", "Artist", "Title") is None
+    job = w.submit("mb:rec1", "Artist", "Title", allow_missing=True)
+    assert job is not None
+    assert job.video_id == "mb:rec1"
+
+    library.mark_owned("mb:rec2", "Artist2", "Title2", None)
+    library.set_audio_path("mb:rec2", "/music/Artist2 - Title2.mp3")
+    assert w.submit("mb:rec2", "Artist2", "Title2", allow_missing=True) is None
+
+

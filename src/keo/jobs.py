@@ -12,7 +12,7 @@ from pathlib import Path
 from keo.config import cookie_ready
 from keo.cookies import CookieGate, settings_are_premium
 from keo.library import Job, Library, list_audio
-from keo.match import Name, is_close
+from keo.match import Name, is_close, normalize
 from keo.scan import refresh_song_cache
 from keo.spotdl_cmd import Spotdl
 from keo.youtube_dl import Runner, download_youtube_audio, write_tags
@@ -72,6 +72,30 @@ class Worker:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _is_owned_for_submit(
+        self,
+        video_id: str,
+        artist: str,
+        title: str,
+        spotify_id: str | None,
+        *,
+        allow_missing: bool,
+    ) -> bool:
+        if not self._library.is_owned(video_id, artist, title):
+            return False
+        if not allow_missing:
+            return True
+        song = self._library.get_song_by_identifier("video", video_id)
+        if song is None and spotify_id:
+            song = self._library.get_song_by_identifier("spotify", spotify_id)
+        if song is not None:
+            return song.audio_path is not None
+        norm_artist, norm_title = normalize(artist), normalize(title)
+        return any(
+            s.audio_path is not None and s.artist_key == norm_artist and s.title_key == norm_title
+            for s in self._library.list_songs()
+        )
+
     def submit(
         self,
         video_id: str,
@@ -81,9 +105,12 @@ class Worker:
         source: str = "manual",
         spotify_url: str | None = None,
         spotify_id: str | None = None,
+        allow_missing: bool = False,
     ) -> Job | None:
         """Queue one download. Returns None when the song is already owned."""
-        if self._library.is_owned(video_id, artist, title):
+        if self._is_owned_for_submit(
+            video_id, artist, title, spotify_id, allow_missing=allow_missing
+        ):
             return None
         settings = self._spotdl.settings
         premium = int(settings_are_premium(settings) and cookie_ready(settings))

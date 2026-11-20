@@ -101,7 +101,12 @@ def build_yt_dlp_args(
     ]
     if cookie_file and Path(cookie_file).is_file():
         args.extend(["--cookies", str(cookie_file)])
-    args.append(f"https://www.youtube.com/watch?v={video_id}")
+    target = (
+        f"ytsearch1:{artist} - {title}"
+        if not video_id or video_id.startswith("mb:")
+        else f"https://www.youtube.com/watch?v={video_id}"
+    )
+    args.append(target)
     return args
 
 

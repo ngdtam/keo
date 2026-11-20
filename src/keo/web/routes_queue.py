@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -25,9 +26,11 @@ API = {"dependencies": [Depends(require_api)]}
 
 
 class DownloadRequest(BaseModel):
-    video_id: str
+    video_id: str | None = None
     title: str
     artists: list[str]
+    recording_id: str | None = None
+    allow_missing: bool = False
 
 
 def format_job_time(updated_at: str, zone: str) -> str:
@@ -53,7 +56,16 @@ def api_download(request: Request, body: DownloadRequest):
     services = get_services(request)
     require_download(services)
     artist = ", ".join(a for a in body.artists if a)
-    return queued(services.worker.submit(body.video_id, artist, body.title))
+    video_id = body.video_id
+    if not video_id:
+        if body.recording_id:
+            video_id = f"mb:{body.recording_id}"
+        else:
+            digest = hashlib.sha1(f"{artist}\0{body.title}".encode("utf-8")).hexdigest()[:12]
+            video_id = f"mb:{digest}"
+    return queued(
+        services.worker.submit(video_id, artist, body.title, allow_missing=body.allow_missing)
+    )
 
 
 def _review_candidates(services, video_id: str, q: str = "") -> tuple:
