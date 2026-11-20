@@ -257,11 +257,17 @@ def api_library(
     q: str = "",
     sort: str = "artist",
     artist: str = "",
+    view: str = "all",
 ):
     data = _library_page_data(
-        get_services(request), filter=filter, q=q, sort=sort, artist=artist
+        get_services(request), filter=filter, q=q, sort=sort, artist=artist, view=view
     )
     data["rows"] = [vars(r) for r in data["rows"]]
+    data["non_album_rows"] = [vars(r) for r in data["non_album_rows"]]
+    data["albums"] = [
+        {**a, "tracks": [vars(t) for t in a["tracks"]]}
+        for a in data["albums"]
+    ]
     return data
 
 

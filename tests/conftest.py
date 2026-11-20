@@ -5,7 +5,7 @@ from keo.cookies import CookieGate
 from keo.jobs import Worker
 from keo.library import Library
 from keo.web import Services, create_app
-from tests.fakes import TOKEN, FakeCatalog, FakeSpotdl
+from tests.fakes import TOKEN, FakeCatalog, FakeMusicBrainz, FakeSpotdl
 
 
 class ScriptedProbe:
@@ -65,7 +65,12 @@ def catalog():
 
 
 @pytest.fixture
-def client(catalog, library, worker, spotdl, cookies, tmp_path):
+def musicbrainz():
+    return FakeMusicBrainz()
+
+
+@pytest.fixture
+def client(catalog, musicbrainz, library, worker, spotdl, cookies, tmp_path):
     music = tmp_path / "music"
     music.mkdir(exist_ok=True)
     services = Services(
@@ -75,6 +80,7 @@ def client(catalog, library, worker, spotdl, cookies, tmp_path):
         worker=worker,
         spotdl=spotdl,
         cookies=cookies,
+        musicbrainz=musicbrainz,
         run_later=lambda fn: fn(),
         music_dir=music,
     )

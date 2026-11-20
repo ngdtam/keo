@@ -2,6 +2,7 @@
 
 from keo.catalog import CatalogError
 from keo.config import SpotdlSettings
+from keo.musicbrainz import MBTrack, MusicBrainzError, ReleaseGroup
 from keo.records import MoodRef, PlaylistRef, SongRow
 from keo.spotdl_cmd import Candidate, DownloadResult, Lookup
 
@@ -110,3 +111,42 @@ class FakeSpotdl:
         if self.download_error is not None:
             raise self.download_error
         return DownloadResult(self.download_ok, self.download_output)
+
+
+class FakeMusicBrainz:
+    def __init__(self):
+        self.artists: dict[str, tuple[str, str, list[ReleaseGroup]]] = {}
+        self.release_tracks: dict[str, list[MBTrack]] = {}
+        self.albums: list[ReleaseGroup] = []
+        self.tracks: list[MBTrack] = []
+        self.fail = False
+
+    def _check(self):
+        if self.fail:
+            raise MusicBrainzError("MusicBrainz request failed: offline")
+
+    def artist_release_groups(self, query: str, limit: int = 50) -> tuple[str | None, str, list[ReleaseGroup]]:
+        self._check()
+        key = query.strip().casefold()
+        if key in self.artists:
+            return self.artists[key]
+        return None, "", []
+
+    def release_group_tracks(
+        self,
+        rg_id: str,
+        *,
+        album_title: str = "",
+        artist_name: str = "",
+        album_type: str = "",
+    ) -> list[MBTrack]:
+        self._check()
+        return list(self.release_tracks.get(rg_id, []))
+
+    def search_albums(self, query: str, limit: int = 10) -> list[ReleaseGroup]:
+        self._check()
+        return list(self.albums)
+
+    def search_tracks(self, query: str, limit: int = 20) -> list[MBTrack]:
+        self._check()
+        return list(self.tracks)

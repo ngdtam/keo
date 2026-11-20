@@ -919,3 +919,162 @@ def test_library_album_filters_artist_filter_and_ytm_checks(logged_in, library, 
     assert res_none.status_code == 200
     assert res_none.json()["found"] is False
 
+
+def test_library_groups_same_named_albums_by_different_artists(logged_in, library):
+    for i in range(1, 5):
+        library.add_to_library(
+            "Queen", f"Queen Track {i}", album="Greatest Hits", album_type="album"
+        )
+        library.add_to_library(
+            "Abba", f"Abba Track {i}", album="Greatest Hits", album_type="album"
+        )
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    albums = res.json()["albums"]
+    assert len(albums) == 2
+    artists = {a["artist"] for a in albums}
+    assert artists == {"Queen", "Abba"}
+    assert all(a["album"] == "Greatest Hits" for a in albums)
+    assert all(a["track_count"] == 4 for a in albums)
+
+
+def test_library_routes_singles_to_non_albums_and_full_albums_to_albums(logged_in, library):
+    for i in range(1, 3):
+        library.add_to_library(
+            "Single Artist",
+            f"Single Track {i}",
+            album="Two Track Single",
+            album_type="single",
+            mb_release_group_id="rg_single",
+        )
+    for i in range(1, 5):
+        library.add_to_library(
+            "Album Artist",
+            f"Album Track {i}",
+            album="Full Album",
+            album_type="album",
+            mb_release_group_id="rg_album",
+        )
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    data = res.json()
+    album_titles = [a["album"] for a in data["albums"]]
+    assert album_titles == ["Full Album"]
+
+    non_album_titles = {r["title"] for r in data["non_album_rows"]}
+    assert non_album_titles == {"Single Track 1", "Single Track 2"}
+
+    non_album_view = logged_in.get("/api/library?view=non-albums").json()
+    assert {r["title"] for r in non_album_view["rows"]} == {"Single Track 1", "Single Track 2"}
+
+
+def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, library, musicbrainz):
+    from keo.musicbrainz import MBTrack
+
+    track_res = logged_in.post(
+        "/api/library/tracks",
+        json={
+            "title": "Standalone Song",
+            "artists": ["Artist One"],
+            "album": "Single Release",
+            "album_type": "single",
+            "mb_release_group_id": "rg_s1",
+            "cover_url": "https://coverartarchive.org/release-group/rg_s1/front-250",
+        },
+    )
+    assert track_res.status_code == 200
+    assert track_res.json()["song"]["title"] == "Standalone Song"
+    assert track_res.json()["song"]["audio_path"] is None
+
+    musicbrainz.release_tracks["rg_1989"] = [
+        MBTrack(
+            recording_id=f"rec{i}",
+            title=f"Track {i}",
+            artist="Taylor Swift",
+            album="1989",
+            rg_id="rg_1989",
+            album_type="album",
+            track_number=i,
+            track_count=4,
+            cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+        )
+        for i in range(1, 5)
+    ]
+    album_res = logged_in.post(
+        "/api/library/albums",
+        json={"rg_id": "rg_1989", "album": "1989", "artist": "Taylor Swift", "album_type": "album"},
+    )
+    assert album_res.status_code == 200
+    body = album_res.json()
+    assert body["added"] == 4
+    assert body["album"] == "1989"
+    assert len(body["tracks"]) == 4
+    assert library.list_jobs() == []
+
+
+def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, musicbrainz):
+    from keo.musicbrainz import MBTrack, ReleaseGroup
+
+    musicbrainz.artists["taylor swift"] = (
+        "mbid_ts",
+        "Taylor Swift",
+        [
+            ReleaseGroup(
+                rg_id="rg_1989",
+                title="1989",
+                artist="Taylor Swift",
+                primary_type="Album",
+                first_release_date="2014-10-27",
+                cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+            )
+        ],
+    )
+    musicbrainz.release_tracks["rg_1989"] = [
+        MBTrack(
+            recording_id="rec1",
+            title="Blank Space",
+            artist="Taylor Swift",
+            album="1989",
+            rg_id="rg_1989",
+            album_type="album",
+            track_number=1,
+            track_count=2,
+            cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+        ),
+        MBTrack(
+            recording_id="rec2",
+            title="Style",
+            artist="Taylor Swift",
+            album="1989",
+            rg_id="rg_1989",
+            album_type="album",
+            track_number=2,
+            track_count=2,
+            cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+        ),
+    ]
+    library.add_to_library("Taylor Swift", "Blank Space", album="1989", mb_release_group_id="rg_1989")
+    library.enqueue("mb:rec2", "Taylor Swift", "Style", source="manual")
+
+    art_res = logged_in.get("/api/library/artist-check?artist=Taylor%20Swift")
+    assert art_res.status_code == 200
+    art_data = art_res.json()
+    assert art_data["found"] is True
+    assert art_data["source"] == "musicbrainz"
+    assert art_data["artist"] == "Taylor Swift"
+    assert len(art_data["release_groups"]) == 1
+    assert art_data["release_groups"][0]["rg_id"] == "rg_1989"
+
+    rg_res = logged_in.get("/api/library/release-group/rg_1989/tracks")
+    assert rg_res.status_code == 200
+    tracks = rg_res.json()["tracks"]
+    assert len(tracks) == 2
+    assert tracks[0]["title"] == "Blank Space"
+    assert tracks[0]["owned"] is True
+    assert tracks[0]["active"] is False
+    assert tracks[1]["title"] == "Style"
+    assert tracks[1]["owned"] is False
+    assert tracks[1]["active"] is True
+
