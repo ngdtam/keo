@@ -1055,7 +1055,7 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
             cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
         ),
     ]
-    library.add_to_library("Taylor Swift", "Blank Space", album="1989", mb_release_group_id="rg_1989")
+    bookmarked = library.add_to_library("Taylor Swift", "Blank Space", album="1989", mb_release_group_id="rg_1989")
     library.enqueue("mb:rec2", "Taylor Swift", "Style", source="manual")
 
     art_res = logged_in.get("/api/library/artist-check?artist=Taylor%20Swift")
@@ -1067,14 +1067,29 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
     assert len(art_data["release_groups"]) == 1
     assert art_data["release_groups"][0]["rg_id"] == "rg_1989"
 
+    # Bookmarked-only track (audio_path=None) must report owned=False
     rg_res = logged_in.get("/api/library/release-group/rg_1989/tracks")
     assert rg_res.status_code == 200
     tracks = rg_res.json()["tracks"]
     assert len(tracks) == 2
     assert tracks[0]["title"] == "Blank Space"
-    assert tracks[0]["owned"] is True
+    assert tracks[0]["owned"] is False
     assert tracks[0]["active"] is False
     assert tracks[1]["title"] == "Style"
     assert tracks[1]["owned"] is False
     assert tracks[1]["active"] is True
+
+    # Once audio_path is set, owned becomes True
+    library.set_audio_cache(
+        bookmarked.id,
+        audio_path="/music/Taylor Swift - Blank Space.opus",
+        mtime=1.0,
+        size=100,
+        card="OPUS",
+        details=(),
+        has_cover=False,
+    )
+    rg_res_owned = logged_in.get("/api/library/release-group/rg_1989/tracks")
+    assert rg_res_owned.status_code == 200
+    assert rg_res_owned.json()["tracks"][0]["owned"] is True
 

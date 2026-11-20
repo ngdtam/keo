@@ -819,10 +819,17 @@ def release_group_tracks_route(request: Request, rg_id: str):
     except MusicBrainzError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    songs_with_audio = [s for s in services.library.list_songs() if s.audio_path]
+    owned_vids = {s.video_id for s in songs_with_audio if s.video_id}
+    owned_keys = {(s.artist_key, s.title_key) for s in songs_with_audio}
+
     tracks = []
     for tr in mb_tracks:
         mb_vid = f"mb:{tr.recording_id}" if tr.recording_id else ""
-        owned = services.library.is_owned(mb_vid, tr.artist, tr.title)
+        owned = (
+            (bool(mb_vid) and mb_vid in owned_vids)
+            or (normalize(tr.artist), normalize(tr.title)) in owned_keys
+        )
         active = bool(mb_vid and services.library.active_job(mb_vid) is not None)
         tracks.append(
             {
