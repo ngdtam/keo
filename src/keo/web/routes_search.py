@@ -7,10 +7,40 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from keo.catalog import CatalogError
-from keo.musicbrainz import MusicBrainzError
+from keo.match import normalize
+from keo.musicbrainz import MusicBrainzError, synthetic_mb_id
 from keo.web.deps import get_services, require_api, song_json
 
 router = APIRouter(tags=["Search"])
+
+
+def _annotate_search_results(services, songs: list[dict], albums: list[dict]) -> None:
+    all_songs = services.library.list_songs()
+    library_videos = {s.video_id for s in all_songs if s.video_id}
+    library_keys = {(s.artist_key, s.title_key) for s in all_songs}
+    owned_videos = {s.video_id for s in all_songs if s.audio_path and s.video_id}
+    owned_keys = {(s.artist_key, s.title_key) for s in all_songs if s.audio_path}
+    library_rgs = {s.mb_release_group_id for s in all_songs if s.mb_release_group_id}
+    library_album_keys = {
+        (s.album.casefold(), normalize(s.artist.split(",", 1)[0]))
+        for s in all_songs
+        if s.album
+    }
+
+    for item in songs:
+        artist = item.get("artist") or ", ".join(item.get("artists") or [])
+        title = item.get("title") or ""
+        rec_id = item.get("recording_id") or ""
+        vid = item.get("video_id") or (synthetic_mb_id(artist, title, rec_id) if rec_id else "")
+        key = (normalize(artist), normalize(title))
+        item["in_library"] = (bool(vid) and vid in library_videos) or key in library_keys
+        item["owned"] = (bool(vid) and vid in owned_videos) or key in owned_keys
+        item["active"] = bool(vid) and services.library.active_job(vid) is not None
+
+    for alb in albums:
+        rg_id = alb.get("rg_id") or ""
+        alb_key = ((alb.get("title") or "").casefold(), normalize((alb.get("artist") or "").split(",", 1)[0]))
+        alb["in_library"] = (bool(rg_id) and rg_id in library_rgs) or alb_key in library_album_keys
 
 
 @router.get("/api/search", dependencies=[Depends(require_api)])
@@ -20,9 +50,11 @@ def api_search(request: Request, q: str, source: str | None = None):
         return [song_json(song) for song in services.catalog.search(q)]
 
     if source == "ytm":
+        ytm_songs = [song_json(song) for song in services.catalog.search(q)]
+        _annotate_search_results(services, ytm_songs, [])
         return {
             "source": "ytm",
-            "songs": [song_json(song) for song in services.catalog.search(q)],
+            "songs": ytm_songs,
             "albums": [],
         }
 
@@ -55,8 +87,10 @@ def api_search(request: Request, q: str, source: str | None = None):
         except CatalogError:
             ytm_songs = []
         if ytm_songs:
+            _annotate_search_results(services, ytm_songs, [])
             return {"source": "ytm", "songs": ytm_songs, "albums": []}
 
+    _annotate_search_results(services, tracks, albums)
     return {"source": "musicbrainz", "songs": tracks, "albums": albums}
 
 

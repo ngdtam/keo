@@ -11,6 +11,7 @@ interface SearchAlbum {
   primary_type: string
   first_release_date: string
   cover_url: string
+  in_library?: boolean
 }
 
 interface SearchResponse {
@@ -339,11 +340,11 @@ async function queueTrack(track: ReleaseGroupTrack) {
                       size="xs"
                       color="primary"
                       variant="soft"
-                      :disabled="addedAlbum[album.rg_id] || addingAlbum[album.rg_id]"
+                      :disabled="album.in_library || addedAlbum[album.rg_id] || addingAlbum[album.rg_id]"
                       :loading="addingAlbum[album.rg_id]"
                       @click="addAlbumToLibrary(album)"
                     >
-                      {{ addedAlbum[album.rg_id] ? 'Added' : 'Add to library' }}
+                      {{ album.in_library || addedAlbum[album.rg_id] ? 'In library' : 'Add to library' }}
                     </UButton>
                     <UButton
                       size="xs"

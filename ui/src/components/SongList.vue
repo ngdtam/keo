@@ -9,6 +9,9 @@ export interface SongItem {
   rg_id?: string
   album_type?: string
   cover_url?: string
+  in_library?: boolean
+  owned?: boolean
+  active?: boolean
 }
 </script>
 
@@ -114,20 +117,27 @@ async function addToLibrary(song: SongItem) {
             variant="outline"
             color="neutral"
             size="sm"
-            :disabled="added[songKey(song)] || adding[songKey(song)]"
+            :disabled="song.in_library || song.owned || added[songKey(song)] || adding[songKey(song)]"
             :loading="adding[songKey(song)]"
             @click="addToLibrary(song)"
           >
-            {{ added[songKey(song)] ? 'Added' : 'Add to library' }}
+            {{ song.in_library || song.owned || added[songKey(song)] ? 'In library' : 'Add to library' }}
           </UButton>
+          <UBadge v-if="song.owned" color="success" variant="subtle" size="sm">
+            Owned
+          </UBadge>
+          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle" size="sm">
+            Queued
+          </UBadge>
           <UButton
+            v-else
             color="primary"
             size="sm"
-            :disabled="queued[songKey(song)] || loading[songKey(song)]"
+            :disabled="loading[songKey(song)]"
             :loading="loading[songKey(song)]"
             @click="download(song)"
           >
-            {{ queued[songKey(song)] ? 'Queued' : 'Download' }}
+            Download
           </UButton>
         </div>
       </div>
