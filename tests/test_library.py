@@ -372,7 +372,9 @@ def test_migrates_v9_db_to_v10_preserving_rows(tmp_path):
     assert songs[0].mb_release_group_id is None
     assert songs[0].cover_url is None
     assert songs[0].album_type is None
-    assert sqlite3.connect(db_path).execute("PRAGMA user_version").fetchone()[0] == 10
+    assert songs[0].track_number is None
+    assert songs[0].disc_number is None
+    assert sqlite3.connect(db_path).execute("PRAGMA user_version").fetchone()[0] == 11
 
 
 def test_add_to_library_inserts_and_deduplicates(library):

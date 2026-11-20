@@ -246,6 +246,7 @@ function toggleAllVisible(checked: boolean | 'indeterminate') {
 function statusStripClass(color: LibraryRow['color']): string {
   if (color === 'green') return 'bg-success'
   if (color === 'yellow') return 'bg-warning'
+  if (color === 'blue') return 'bg-info'
   return 'bg-error'
 }
 
@@ -482,7 +483,7 @@ async function downloadAlbumTrack(row: LibraryRow) {
 }
 
 async function downloadAlbumMissing(album: LibraryAlbum) {
-  const missing = album.tracks.filter((t) => t.color === 'red')
+  const missing = album.tracks.filter((t) => t.color === 'red' || t.color === 'blue')
   if (missing.length === 0) return
   downloadingAlbumMissing.value = true
   let queuedCount = 0
@@ -1007,7 +1008,7 @@ onMounted(loadLibrary)
                 <p v-if="row.quality" class="truncate text-[11px] text-muted">{{ row.quality }}</p>
                 <div class="mt-auto flex flex-wrap items-center gap-1 pt-1">
                   <UButton
-                    v-if="row.color === 'red'"
+                    v-if="row.color === 'red' || row.color === 'blue'"
                     size="xs"
                     color="primary"
                     variant="soft"
@@ -1151,7 +1152,7 @@ onMounted(loadLibrary)
                   </td>
                   <td class="px-3 py-2 whitespace-nowrap">
                     <UBadge
-                      :color="row.color === 'green' ? 'success' : row.color === 'yellow' ? 'warning' : 'error'"
+                      :color="row.color === 'green' ? 'success' : row.color === 'yellow' ? 'warning' : row.color === 'blue' ? 'info' : 'error'"
                       variant="subtle"
                       size="xs"
                     >
@@ -1169,7 +1170,7 @@ onMounted(loadLibrary)
                         Artist
                       </UButton>
                       <UButton
-                        v-if="row.color === 'red'"
+                        v-if="row.color === 'red' || row.color === 'blue'"
                         size="xs"
                         color="primary"
                         variant="soft"
@@ -1292,14 +1293,14 @@ onMounted(loadLibrary)
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
                     <UBadge
-                      :color="track.color === 'green' ? 'success' : track.color === 'yellow' ? 'warning' : 'error'"
+                      :color="track.color === 'green' ? 'success' : track.color === 'yellow' ? 'warning' : track.color === 'blue' ? 'info' : 'error'"
                       variant="subtle"
                       size="xs"
                     >
                       {{ track.label }}
                     </UBadge>
                     <UButton
-                      v-if="track.color === 'red'"
+                      v-if="track.color === 'red' || track.color === 'blue'"
                       size="xs"
                       color="primary"
                       variant="soft"

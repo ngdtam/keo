@@ -8,6 +8,7 @@ export interface SongItem {
   album: string | null
   rg_id?: string
   album_type?: string
+  track_number?: number
   cover_url?: string
   in_library?: boolean
   owned?: boolean
@@ -73,6 +74,7 @@ async function addToLibrary(song: SongItem) {
       video_id: song.video_id ?? null,
       recording_id: song.recording_id ?? null,
       cover_url: song.cover_url ?? null,
+      track_number: song.track_number ?? null,
     })
     added[key] = true
     toast.add({ title: `Added ${song.title} to library`, color: 'success' })

@@ -45,6 +45,7 @@ class MBTrack:
     track_number: int
     track_count: int
     cover_url: str
+    disc_number: int = 1
 
 
 def _default_fetch(url: str, headers: dict[str, str]) -> dict[str, Any]:
@@ -271,8 +272,8 @@ class MusicBrainz:
             return []
 
         raw_tracks = [
-            tr
-            for medium in (release.get("media") or [])
+            (_parse_track_number(medium.get("position"), default=med_idx), tr)
+            for med_idx, medium in enumerate(release.get("media") or [], start=1)
             for tr in (medium.get("tracks") or [])
         ]
         total = len(raw_tracks)
@@ -284,7 +285,7 @@ class MusicBrainz:
         cover = _cover_url(rg_id)
 
         tracks: list[MBTrack] = []
-        for idx, tr in enumerate(raw_tracks, start=1):
+        for idx, (disc_number, tr) in enumerate(raw_tracks, start=1):
             recording = tr.get("recording") or {}
             recording_id = recording.get("id") or tr.get("id") or ""
             title = tr.get("title") or recording.get("title") or ""
@@ -305,6 +306,7 @@ class MusicBrainz:
                     track_number=track_number,
                     track_count=total,
                     cover_url=cover,
+                    disc_number=disc_number,
                 )
             )
         return tracks

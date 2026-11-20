@@ -42,11 +42,13 @@ def _live(jobs: list[Job]) -> str | None:
     return None
 
 
-def _indicator(live: str | None, path: Path | None) -> tuple[str, str]:
+def _indicator(live: str | None, path: Path | None, *, has_jobs: bool = True) -> tuple[str, str]:
     if live:
         return "yellow", live
     if path is not None and path.is_file():
         return "green", "On disk"
+    if not has_jobs:
+        return "blue", "Bookmarked"
     return "red", "Missing"
 
 
@@ -98,7 +100,7 @@ def _known_file(services, ident: str, jobs: list[Job], song: Song | None = None)
 def _row(services, key: tuple[str, str], jobs: list[Job], song: Song | None = None) -> SimpleNamespace:
     kind, ident = key
     path = _known_file(services, ident, jobs, song=song)
-    color, label = _indicator(_live(jobs), path)
+    color, label = _indicator(_live(jobs), path, has_jobs=bool(jobs))
     href = f"/library/{kind}/{ident}"
     artist = song.artist if song is not None else jobs[0].artist
     title = song.title if song is not None else jobs[0].title
@@ -119,6 +121,8 @@ def _row(services, key: tuple[str, str], jobs: list[Job], song: Song | None = No
     mb_release_group_id = (song.mb_release_group_id or "") if song is not None else ""
     cover_url = (song.cover_url or "") if song is not None else ""
     album_type = (song.album_type or "") if song is not None else ""
+    track_number = song.track_number if song is not None else None
+    disc_number = song.disc_number if song is not None else None
     if not cover and cover_url:
         cover = cover_url
     spotify_id = (song.spotify_id if song is not None else None) or (jobs[0].spotify_id if jobs else None) or ""
@@ -127,6 +131,7 @@ def _row(services, key: tuple[str, str], jobs: list[Job], song: Song | None = No
         href=href, color=color, label=label, artist=artist, title=title,
         album=album, mb_release_group_id=mb_release_group_id,
         cover_url=cover_url, album_type=album_type,
+        track_number=track_number, disc_number=disc_number,
         path=str(path) if path else "", size=size,
         size_human=_format_bytes(size) if size is not None else "",
         can_delete=True, ident=ident, cover=cover, kind=kind,
@@ -258,31 +263,40 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
     albums: list[dict] = []
     album_row_keys: set[tuple[str, str]] = set()
     for (ident_part, artist_part), group_rows in grouped.items():
-        # Route 1-3 track releases (including singles) to Non-albums.
-        if len(group_rows) <= 3:
+        album_type = next(((r.album_type or "").lower() for r in group_rows if r.album_type), "")
+        if album_type == "single":
             continue
-        for r in group_rows:
+        if album_type not in {"album", "ep"} and len(group_rows) <= 3:
+            continue
+        ordered_rows = sorted(
+            group_rows,
+            key=lambda r: (
+                r.disc_number if r.disc_number is not None else 9999,
+                r.track_number if r.track_number is not None else 9999,
+                (r.title or "").casefold(),
+            ),
+        )
+        for r in ordered_rows:
             album_row_keys.add((r.kind, r.ident))
-        first = group_rows[0]
-        local_cover = next((r.cover for r in group_rows if r.cover and r.cover.startswith("/")), "")
-        cover_url = next((r.cover_url for r in group_rows if r.cover_url), "")
-        cover = local_cover or cover_url or next((r.cover for r in group_rows if r.cover), "")
-        mb_rg_id = next((r.mb_release_group_id for r in group_rows if r.mb_release_group_id), "")
-        album_type = next((r.album_type for r in group_rows if r.album_type), "album")
+        first = ordered_rows[0]
+        local_cover = next((r.cover for r in ordered_rows if r.cover and r.cover.startswith("/")), "")
+        cover_url = next((r.cover_url for r in ordered_rows if r.cover_url), "")
+        cover = local_cover or cover_url or next((r.cover for r in ordered_rows if r.cover), "")
+        mb_rg_id = next((r.mb_release_group_id for r in ordered_rows if r.mb_release_group_id), "")
         albums.append(
             {
                 "key": f"{ident_part}::{artist_part}",
                 "album": first.album,
                 "artist": _primary_artist(first.artist) or first.artist,
                 "mb_release_group_id": mb_rg_id,
-                "album_type": album_type,
+                "album_type": album_type or "album",
                 "cover": cover,
                 "cover_url": cover_url,
-                "track_count": len(group_rows),
-                "owned_count": sum(1 for r in group_rows if r.color == "green"),
-                "active_count": sum(1 for r in group_rows if r.color == "yellow"),
-                "missing_count": sum(1 for r in group_rows if r.color == "red"),
-                "tracks": group_rows,
+                "track_count": len(ordered_rows),
+                "owned_count": sum(1 for r in ordered_rows if r.color == "green"),
+                "active_count": sum(1 for r in ordered_rows if r.color == "yellow"),
+                "missing_count": sum(1 for r in ordered_rows if r.color in {"red", "blue"}),
+                "tracks": ordered_rows,
             }
         )
     return albums, album_row_keys
@@ -738,6 +752,8 @@ class AddTrackRequest(BaseModel):
     video_id: str | None = None
     recording_id: str | None = None
     cover_url: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
 
 
 class AddAlbumTrack(BaseModel):
@@ -746,6 +762,8 @@ class AddAlbumTrack(BaseModel):
     artist: str = ""
     video_id: str | None = None
     recording_id: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
 
 
 class AddAlbumRequest(BaseModel):
@@ -773,6 +791,8 @@ def add_library_track(request: Request, body: AddTrackRequest):
         mb_release_group_id=body.mb_release_group_id or None,
         video_id=video_id,
         cover_url=body.cover_url or None,
+        track_number=body.track_number,
+        disc_number=body.disc_number,
     )
     return {"song": asdict(song)}
 
@@ -815,6 +835,8 @@ def add_library_album(request: Request, body: AddAlbumRequest):
                     mb_release_group_id=body.rg_id or None,
                     video_id=tr_vid,
                     cover_url=cover_url,
+                    track_number=tr.track_number,
+                    disc_number=tr.disc_number,
                 )
             )
     else:
@@ -830,6 +852,8 @@ def add_library_album(request: Request, body: AddAlbumRequest):
                     mb_release_group_id=tr.rg_id or body.rg_id or None,
                     video_id=tr_vid,
                     cover_url=tr.cover_url or cover_url,
+                    track_number=tr.track_number,
+                    disc_number=tr.disc_number,
                 )
             )
     return {"added": len(added), "album": album_name, "tracks": [asdict(s) for s in added]}

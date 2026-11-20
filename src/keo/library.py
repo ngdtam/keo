@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS songs (
     mb_release_group_id TEXT,
     cover_url TEXT,
     album_type TEXT,
+    track_number INTEGER,
+    disc_number INTEGER,
     UNIQUE (artist_key, title_key)
 );
 CREATE TABLE IF NOT EXISTS jobs (
@@ -181,6 +183,8 @@ class Song:
     mb_release_group_id: str | None = None
     cover_url: str | None = None
     album_type: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -330,7 +334,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and (artist_norm in filename_norm or f" {artist_norm} " in f" {filename_norm} ")
 
 
-LATEST_VERSION = 10
+LATEST_VERSION = 11
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -360,6 +364,8 @@ def _row_to_song(row: sqlite3.Row) -> Song:
         mb_release_group_id=row["mb_release_group_id"],
         cover_url=row["cover_url"],
         album_type=row["album_type"],
+        track_number=row["track_number"] if "track_number" in row.keys() else None,
+        disc_number=row["disc_number"] if "disc_number" in row.keys() else None,
     )
 
 
@@ -477,6 +483,16 @@ class Library:
                     if col not in song_columns:
                         self._db.execute(f"ALTER TABLE songs ADD COLUMN {col} {col_type}")
                 self._db.execute("PRAGMA user_version = 10")
+        if version < 11:
+            song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
+            with self._db:
+                for col, col_type in (
+                    ("track_number", "INTEGER"),
+                    ("disc_number", "INTEGER"),
+                ):
+                    if col not in song_columns:
+                        self._db.execute(f"ALTER TABLE songs ADD COLUMN {col} {col_type}")
+                self._db.execute("PRAGMA user_version = 11")
 
     def _accept_close_match_review(self) -> None:
         row = self._db.execute(
@@ -862,6 +878,8 @@ class Library:
         mb_release_group_id: str | None = None,
         video_id: str | None = None,
         cover_url: str | None = None,
+        track_number: int | None = None,
+        disc_number: int | None = None,
     ) -> Song:
         """Bookmark a track in ``songs`` without creating a download job or touching ``audio_path``."""
         norm_artist = normalize(artist)
@@ -885,9 +903,20 @@ class Library:
                     " album = COALESCE(album, ?),"
                     " album_type = COALESCE(album_type, ?),"
                     " mb_release_group_id = COALESCE(mb_release_group_id, ?),"
-                    " cover_url = COALESCE(cover_url, ?)"
+                    " cover_url = COALESCE(cover_url, ?),"
+                    " track_number = COALESCE(track_number, ?),"
+                    " disc_number = COALESCE(disc_number, ?)"
                     " WHERE id = ?",
-                    (new_vid, album, album_type, mb_release_group_id, cover_url, row["id"]),
+                    (
+                        new_vid,
+                        album,
+                        album_type,
+                        mb_release_group_id,
+                        cover_url,
+                        track_number,
+                        disc_number,
+                        row["id"],
+                    ),
                 )
                 row = self._db.execute(
                     "SELECT * FROM songs WHERE id = ?", (row["id"],)
@@ -896,8 +925,8 @@ class Library:
                 cursor = self._db.execute(
                     "INSERT INTO songs"
                     " (video_id, artist_key, title_key, spotify_id, artist, title,"
-                    "  album, album_type, mb_release_group_id, cover_url)"
-                    " VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)",
+                    "  album, album_type, mb_release_group_id, cover_url, track_number, disc_number)"
+                    " VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         video_id,
                         norm_artist,
@@ -908,6 +937,8 @@ class Library:
                         album_type,
                         mb_release_group_id,
                         cover_url,
+                        track_number,
+                        disc_number,
                     ),
                 )
                 row = self._db.execute(

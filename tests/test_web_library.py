@@ -1227,3 +1227,58 @@ def test_artist_check_unconfigured_ytm_when_musicbrainz_misses(logged_in, client
     assert body["release_groups"] == []
     assert body["tracks"] == []
 
+
+
+
+def test_album_type_routing_bookmarked_badge_and_track_order(logged_in, library):
+    # Partial album (2 tracks, album_type="album") stays in Albums, ordered by disc/track
+    library.add_to_library(
+        "Daft Punk",
+        "Track Two",
+        album="Tron EP",
+        album_type="ep",
+        mb_release_group_id="rg-ep",
+        video_id="mb:ep-2",
+        track_number=2,
+        disc_number=1,
+    )
+    library.add_to_library(
+        "Daft Punk",
+        "Track One",
+        album="Tron EP",
+        album_type="ep",
+        mb_release_group_id="rg-ep",
+        video_id="mb:ep-1",
+        track_number=1,
+        disc_number=1,
+    )
+    # 4-track single (album_type="single") stays in Non-albums
+    for i in range(1, 5):
+        library.add_to_library(
+            "Single Artist",
+            f"Remix {i}",
+            album="Maxi Single",
+            album_type="single",
+            mb_release_group_id="rg-single",
+            video_id=f"mb:s-{i}",
+            track_number=i,
+        )
+    # Failed job row -> red "Missing", while bookmarked-only -> blue "Bookmarked"
+    job = library.enqueue("mb:s-1", "Single Artist", "Remix 1", source="library")
+    library.finish(job.id, ok=False, error="boom")
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["albums"]) == 1
+    assert data["albums"][0]["album"] == "Tron EP"
+    assert [t["title"] for t in data["albums"][0]["tracks"]] == ["Track One", "Track Two"]
+    assert data["albums"][0]["tracks"][0]["color"] == "blue"
+    assert data["albums"][0]["tracks"][0]["label"] == "Bookmarked"
+
+    non_album_by_title = {r["title"]: r for r in data["non_album_rows"]}
+    assert "Remix 1" in non_album_by_title
+    assert non_album_by_title["Remix 1"]["color"] == "red"
+    assert non_album_by_title["Remix 1"]["label"] == "Missing"
+    assert non_album_by_title["Remix 2"]["color"] == "blue"
+    assert non_album_by_title["Remix 2"]["label"] == "Bookmarked"

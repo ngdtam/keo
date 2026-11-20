@@ -76,6 +76,7 @@ const jobColumns: TableColumn<JobLine>[] = [
 function statusColor(color: SongView['color']): 'success' | 'error' | 'warning' {
   if (color === 'green') return 'success'
   if (color === 'yellow') return 'warning'
+  if (color === 'blue') return 'info'
   return 'error'
 }
 
@@ -281,7 +282,7 @@ onMounted(() => {
                   Radio
                 </UButton>
                 <UButton
-                  v-if="data.song.label === 'Missing'"
+                  v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
                   size="sm"
                   icon="i-lucide-download"
                   :loading="busy === 'download'"
