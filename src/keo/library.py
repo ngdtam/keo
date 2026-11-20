@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS songs (
     audio_details TEXT,
     has_cover INTEGER,
     album TEXT,
+    mb_release_group_id TEXT,
+    cover_url TEXT,
+    album_type TEXT,
     UNIQUE (artist_key, title_key)
 );
 CREATE TABLE IF NOT EXISTS jobs (
@@ -175,6 +178,9 @@ class Song:
     audio_details: tuple[tuple[str, str], ...] = ()
     has_cover: bool | None = None
     album: str | None = None
+    mb_release_group_id: str | None = None
+    cover_url: str | None = None
+    album_type: str | None = None
 
 
 @dataclass(frozen=True)
@@ -324,7 +330,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and (artist_norm in filename_norm or f" {artist_norm} " in f" {filename_norm} ")
 
 
-LATEST_VERSION = 9
+LATEST_VERSION = 10
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -351,6 +357,9 @@ def _row_to_song(row: sqlite3.Row) -> Song:
         audio_details=details,
         has_cover=None if raw_cover is None else bool(raw_cover),
         album=row["album"],
+        mb_release_group_id=row["mb_release_group_id"],
+        cover_url=row["cover_url"],
+        album_type=row["album_type"],
     )
 
 
@@ -457,6 +466,17 @@ class Library:
                 if "album" not in song_columns:
                     self._db.execute("ALTER TABLE songs ADD COLUMN album TEXT")
                 self._db.execute("PRAGMA user_version = 9")
+        if version < 10:
+            song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
+            with self._db:
+                for col, col_type in (
+                    ("mb_release_group_id", "TEXT"),
+                    ("cover_url", "TEXT"),
+                    ("album_type", "TEXT"),
+                ):
+                    if col not in song_columns:
+                        self._db.execute(f"ALTER TABLE songs ADD COLUMN {col} {col_type}")
+                self._db.execute("PRAGMA user_version = 10")
 
     def _accept_close_match_review(self) -> None:
         row = self._db.execute(
@@ -821,6 +841,70 @@ class Library:
         with self._lock, self._db:
             self._db.execute("DELETE FROM jobs WHERE video_id = ? AND spotify_id IS NULL", (video_id,))
 
+    def add_to_library(
+        self,
+        artist: str,
+        title: str,
+        *,
+        album: str | None = None,
+        album_type: str | None = None,
+        mb_release_group_id: str | None = None,
+        video_id: str | None = None,
+        cover_url: str | None = None,
+    ) -> Song:
+        """Bookmark a track in ``songs`` without creating a download job or touching ``audio_path``."""
+        norm_artist = normalize(artist)
+        norm_title = normalize(title)
+        with self._lock, self._db:
+            row = None
+            if video_id:
+                row = self._db.execute(
+                    "SELECT * FROM songs WHERE video_id = ?", (video_id,)
+                ).fetchone()
+            if row is None:
+                row = self._db.execute(
+                    "SELECT * FROM songs WHERE artist_key = ? AND title_key = ?",
+                    (norm_artist, norm_title),
+                ).fetchone()
+            if row is not None:
+                new_vid = video_id if (video_id and row["video_id"] is None) else None
+                self._db.execute(
+                    "UPDATE songs SET"
+                    " video_id = COALESCE(video_id, ?),"
+                    " album = COALESCE(album, ?),"
+                    " album_type = COALESCE(album_type, ?),"
+                    " mb_release_group_id = COALESCE(mb_release_group_id, ?),"
+                    " cover_url = COALESCE(cover_url, ?)"
+                    " WHERE id = ?",
+                    (new_vid, album, album_type, mb_release_group_id, cover_url, row["id"]),
+                )
+                row = self._db.execute(
+                    "SELECT * FROM songs WHERE id = ?", (row["id"],)
+                ).fetchone()
+            else:
+                cursor = self._db.execute(
+                    "INSERT INTO songs"
+                    " (video_id, artist_key, title_key, spotify_id, artist, title,"
+                    "  album, album_type, mb_release_group_id, cover_url)"
+                    " VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)",
+                    (
+                        video_id,
+                        norm_artist,
+                        norm_title,
+                        artist,
+                        title,
+                        album,
+                        album_type,
+                        mb_release_group_id,
+                        cover_url,
+                    ),
+                )
+                row = self._db.execute(
+                    "SELECT * FROM songs WHERE id = ?", (cursor.lastrowid,)
+                ).fetchone()
+        assert row is not None
+        return _row_to_song(row)
+
     def mark_owned(self, video_id: str, artist: str, title: str, spotify_id: str | None) -> None:
         norm_title = normalize(title)
         norm_artist = normalize(artist)
@@ -830,12 +914,39 @@ class Library:
                     "UPDATE songs SET video_id = coalesce(video_id, ?) WHERE spotify_id = ?",
                     (video_id, spotify_id),
                 )
-            self._db.execute(
-                "INSERT OR IGNORE INTO songs"
-                " (video_id, artist_key, title_key, spotify_id, artist, title)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (video_id, norm_artist, norm_title, spotify_id, artist, title),
-            )
+            existing = self._db.execute(
+                "SELECT id, video_id, spotify_id FROM songs WHERE artist_key = ? AND title_key = ?",
+                (norm_artist, norm_title),
+            ).fetchone()
+            if existing is not None:
+                new_vid = (
+                    video_id
+                    if existing["video_id"] is None
+                    and self._db.execute("SELECT 1 FROM songs WHERE video_id = ?", (video_id,)).fetchone() is None
+                    else None
+                )
+                new_sp = (
+                    spotify_id
+                    if spotify_id
+                    and existing["spotify_id"] is None
+                    and self._db.execute("SELECT 1 FROM songs WHERE spotify_id = ?", (spotify_id,)).fetchone() is None
+                    else None
+                )
+                if new_vid is not None or new_sp is not None:
+                    self._db.execute(
+                        "UPDATE songs SET"
+                        " video_id = COALESCE(video_id, ?),"
+                        " spotify_id = COALESCE(spotify_id, ?)"
+                        " WHERE id = ?",
+                        (new_vid, new_sp, existing["id"]),
+                    )
+            else:
+                self._db.execute(
+                    "INSERT OR IGNORE INTO songs"
+                    " (video_id, artist_key, title_key, spotify_id, artist, title)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (video_id, norm_artist, norm_title, spotify_id, artist, title),
+                )
             self._db.execute("DELETE FROM review WHERE video_id = ?", (video_id,))
 
     # Jobs

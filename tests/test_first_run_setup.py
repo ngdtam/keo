@@ -130,7 +130,7 @@ def test_library_migrates_v7_to_v8_adds_session_secret(tmp_path):
     con.close()
 
     lib = Library(db_path, tmp_path / "archive.txt")
-    assert LATEST_VERSION == 9
+    assert LATEST_VERSION == 10
     assert sqlite3.connect(db_path).execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
     song_cols = {r[1] for r in sqlite3.connect(db_path).execute("PRAGMA table_info(songs)")}
     assert "album" in song_cols

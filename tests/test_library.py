@@ -265,7 +265,10 @@ def test_fresh_db_sets_user_version_and_columns(tmp_path):
     version = con.execute("PRAGMA user_version").fetchone()[0]
     cols = {row[1] for row in con.execute("PRAGMA table_info(songs)")}
     assert version == LATEST_VERSION
-    assert {"audio_mtime", "audio_size", "audio_card", "audio_details", "has_cover"} <= cols
+    assert {
+        "audio_mtime", "audio_size", "audio_card", "audio_details", "has_cover",
+        "album", "mb_release_group_id", "cover_url", "album_type",
+    } <= cols
 
 
 def test_migrates_v0_db_preserving_rows(tmp_path):
@@ -342,4 +345,96 @@ def test_record_and_list_events(library):
     assert events[0].detail == "library"
     assert events[1].song == "Low G - An Thần"
     assert events[1].kind == "downloaded"
+
+
+def test_migrates_v9_db_to_v10_preserving_rows(tmp_path):
+    db_path = tmp_path / "v9.db"
+    con = sqlite3.connect(db_path)
+    con.executescript(
+        """
+        CREATE TABLE songs (
+            id INTEGER PRIMARY KEY, video_id TEXT UNIQUE, artist_key TEXT NOT NULL,
+            title_key TEXT NOT NULL, spotify_id TEXT UNIQUE, artist TEXT NOT NULL,
+            title TEXT NOT NULL, audio_path TEXT, audio_mtime REAL, audio_size INTEGER,
+            audio_card TEXT, audio_details TEXT, has_cover INTEGER, album TEXT,
+            UNIQUE (artist_key, title_key)
+        );
+        INSERT INTO songs (video_id, artist_key, title_key, spotify_id, artist, title, album)
+        VALUES ('v1', 'a', 'b', 'sp1', 'A', 'B', 'Old Album');
+        PRAGMA user_version = 9;
+        """
+    )
+    con.close()
+    lib = Library(db_path, tmp_path / "archive.txt")
+    songs = lib.list_songs()
+    assert len(songs) == 1
+    assert songs[0].album == "Old Album"
+    assert songs[0].mb_release_group_id is None
+    assert songs[0].cover_url is None
+    assert songs[0].album_type is None
+    assert sqlite3.connect(db_path).execute("PRAGMA user_version").fetchone()[0] == 10
+
+
+def test_add_to_library_inserts_and_deduplicates(library):
+    first = library.add_to_library(
+        "Taylor Swift",
+        "Blank Space",
+        album="1989",
+    )
+    assert first.audio_path is None
+    assert first.album == "1989"
+    assert first.album_type is None
+    assert first.mb_release_group_id is None
+    assert first.cover_url is None
+
+    # Set an audio_path to verify calling add_to_library again does not clear it
+    library.set_audio_cache(
+        first.id,
+        audio_path="/music/Taylor Swift - Blank Space.mp3",
+        mtime=1.0,
+        size=100,
+        card="MP3",
+        details=(),
+        has_cover=False,
+    )
+
+    second = library.add_to_library(
+        "taylor swift",
+        "blank space",
+        album="Different Album",
+        album_type="Album",
+        mb_release_group_id="rg1",
+        video_id="v123",
+        cover_url="https://cover.example/1.jpg",
+    )
+    songs = library.list_songs()
+    assert len(songs) == 1
+    assert second.id == first.id
+    assert second.audio_path == "/music/Taylor Swift - Blank Space.mp3"
+    assert second.album == "1989"
+    assert second.album_type == "Album"
+    assert second.mb_release_group_id == "rg1"
+    assert second.video_id == "v123"
+    assert second.cover_url == "https://cover.example/1.jpg"
+
+
+def test_mark_owned_updates_bookmarked_song_in_place(library):
+    library.add_to_library(
+        "Artist",
+        "Title",
+        album="1989",
+        album_type="Album",
+        mb_release_group_id="rg1",
+        cover_url="https://cover.example/1.jpg",
+    )
+    library.mark_owned("mb:rec1", "Artist", "Title", "sp123")
+    songs = library.list_songs()
+    assert len(songs) == 1
+    song = songs[0]
+    assert song.spotify_id == "sp123"
+    assert song.video_id == "mb:rec1"
+    assert song.album == "1989"
+    assert song.album_type == "Album"
+    assert song.mb_release_group_id == "rg1"
+    assert song.cover_url == "https://cover.example/1.jpg"
 

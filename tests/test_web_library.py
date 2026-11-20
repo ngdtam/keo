@@ -702,6 +702,37 @@ def test_library_missing_and_upgradable_filters_and_bulk_actions(logged_in, libr
     assert library.active_job("v_ok") is None
 
 
+def test_redownload_missing_skips_bookmarked_only_songs(logged_in, library, spotdl, probe, tmp_path):
+    from dataclasses import replace
+    from keo.cookies import ProbeResult
+
+    cookie = tmp_path / "cookies.txt"
+    cookie.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    probe.results.append(ProbeResult([{"format_id": "141"}], ""))
+    spotdl.settings = replace(spotdl.settings, format="opus", bitrate="256k", cookie_file=str(cookie))
+
+    # Bookmarked-only song: audio_path=None, no prior jobs
+    library.add_to_library(
+        "Bookmarked Artist",
+        "Bookmarked Track",
+        album="Bookmarked Album",
+        album_type="Album",
+        mb_release_group_id="rg_bm",
+        cover_url="https://cover.example/bm.jpg",
+    )
+
+    # Prior-downloaded missing song: job succeeded, no file
+    library.mark_owned("v_miss2", "A", "Missing Song", "sp_miss2")
+    j_miss = library.enqueue("v_miss2", "A", "Missing Song", source="manual", spotify_id="sp_miss2", spotify_url=URL)
+    library.finish(j_miss.id, ok=True)
+
+    res = logged_in.post("/library/redownload-missing", follow_redirects=False)
+    assert res.status_code == 303
+    assert library.active_job("v_miss2") is not None
+    jobs = library.list_jobs()
+    assert all(j.title != "Bookmarked Track" for j in jobs)
+
+
 def test_library_stats_search_and_sort(logged_in, library, tmp_path):
     music = tmp_path / "music"
     music.mkdir(parents=True, exist_ok=True)
