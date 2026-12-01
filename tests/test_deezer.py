@@ -1,0 +1,78 @@
+"""Tests for the Deezer Public API client."""
+
+from __future__ import annotations
+
+import urllib.error
+
+import pytest
+
+from keo.deezer import Deezer, DeezerError
+
+
+def test_deezer_artist_release_groups_and_tracks():
+    def fake_fetch(url: str):
+        if "/search/artist?" in url:
+            return {"data": [{"id": 12246, "name": "Taylor Swift"}]}
+        if "/artist/12246/albums?" in url:
+            return {
+                "data": [
+                    {
+                        "id": 8299,
+                        "title": "1989",
+                        "record_type": "album",
+                        "release_date": "2014-10-27",
+                        "cover_medium": "https://cdn-images.dzcdn.net/images/cover/1989.jpg",
+                    }
+                ]
+            }
+        if "/album/8299" in url:
+            return {
+                "id": 8299,
+                "title": "1989",
+                "record_type": "album",
+                "cover_medium": "https://cdn-images.dzcdn.net/images/cover/1989.jpg",
+                "artist": {"name": "Taylor Swift"},
+                "tracks": {
+                    "data": [
+                        {"id": 101, "title": "Welcome to New York", "artist": {"name": "Taylor Swift"}},
+                        {"id": 102, "title": "Blank Space", "artist": {"name": "Taylor Swift"}},
+                    ]
+                },
+            }
+        raise AssertionError(f"Unexpected url: {url}")
+
+    dz = Deezer(fetcher=fake_fetch)
+    aid, name, groups = dz.artist_release_groups("Taylor Swift")
+    assert aid == "12246"
+    assert name == "Taylor Swift"
+    assert len(groups) == 1
+    assert groups[0].rg_id == "8299"
+    assert groups[0].primary_type == "Album"
+
+    tracks = dz.release_group_tracks("8299")
+    assert [t.title for t in tracks] == ["Welcome to New York", "Blank Space"]
+    assert [t.track_number for t in tracks] == [1, 2]
+    assert tracks[0].track_count == 2
+
+
+def test_deezer_search_and_error_wrapping():
+    def fake_fetch(url: str):
+        if "/search/album?" in url:
+            return {"data": [{"id": 1, "title": "LINK", "record_type": "album", "artist": {"name": "Hoàng Thùy Linh"}, "cover_medium": "https://dz/link.jpg"}]}
+        if "/search/track?" in url:
+            return {"data": [{"id": 2, "title": "See Tình", "artist": {"name": "Hoàng Thùy Linh"}, "album": {"id": 1, "title": "LINK", "cover_medium": "https://dz/link.jpg"}}]}
+        raise AssertionError(f"Unexpected url: {url}")
+
+    dz = Deezer(fetcher=fake_fetch)
+    assert dz.search_albums("") == []
+    assert dz.search_tracks("  ") == []
+    assert dz.search_albums("LINK")[0].title == "LINK"
+    assert dz.search_tracks("See Tình")[0].album == "LINK"
+
+    err_dz = Deezer(fetcher=lambda _u: {"error": {"type": "QuotaException", "message": "Quota limit"}})
+    with pytest.raises(DeezerError, match="Quota limit"):
+        err_dz.search_tracks("test")
+
+    net_dz = Deezer(fetcher=lambda _u: (_ for _ in ()).throw(urllib.error.URLError("down")))
+    with pytest.raises(DeezerError):
+        net_dz.search_albums("test")

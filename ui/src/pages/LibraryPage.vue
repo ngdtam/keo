@@ -96,7 +96,7 @@ interface ReleaseGroupTrack {
 
 interface ArtistCheckResponse {
   found: boolean
-  source: 'musicbrainz' | 'ytm'
+  source: 'deezer' | 'musicbrainz' | 'ytm'
   artist: string
   mbid?: string | null
   channel_id: string | null
@@ -1319,7 +1319,7 @@ onMounted(loadLibrary)
         <!-- Artist Check Modal -->
         <UModal
           v-model:open="artistCheckOpen"
-          :title="artistCheckData ? `${artistCheckData.artist} (${artistCheckData.source === 'musicbrainz' ? 'MusicBrainz' : 'YouTube Music'})` : `Checking ${artistCheckQuery}`"
+          :title="artistCheckData ? `${artistCheckData.artist} (${artistCheckData.source === 'ytm' ? 'YouTube Music' : 'Deezer'})` : `Checking ${artistCheckQuery}`"
           :ui="{ content: 'sm:max-w-2xl' }"
         >
           <template #body>
@@ -1331,9 +1331,9 @@ onMounted(loadLibrary)
               <div v-else-if="artistCheckData && !artistCheckData.found" class="py-6 text-center text-sm text-muted">
                 Artist "{{ artistCheckData.artist }}" was not found.
               </div>
-              <template v-else-if="artistCheckData && artistCheckData.source === 'musicbrainz'">
+              <template v-else-if="artistCheckData && artistCheckData.source !== 'ytm'">
                 <p class="text-xs text-muted">
-                  {{ artistCheckData.total }} release groups on MusicBrainz
+                  {{ artistCheckData.total }} releases on Deezer
                 </p>
                 <div
                   v-if="artistCheckData.release_groups.length === 0"

@@ -1068,7 +1068,7 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
     assert art_res.status_code == 200
     art_data = art_res.json()
     assert art_data["found"] is True
-    assert art_data["source"] == "musicbrainz"
+    assert art_data["source"] == "deezer"
     assert art_data["artist"] == "Taylor Swift"
     assert len(art_data["release_groups"]) == 1
     assert art_data["release_groups"][0]["rg_id"] == "rg_1989"

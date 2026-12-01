@@ -14,9 +14,10 @@ from pydantic import BaseModel
 
 from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
+from keo.deezer import DeezerError
 from keo.library import Job, Song, inside_music, unique_title_file
 from keo.match import Name, is_close, normalize
-from keo.musicbrainz import MusicBrainzError, synthetic_mb_id
+from keo.musicbrainz import synthetic_mb_id
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -805,13 +806,13 @@ def add_library_album(request: Request, body: AddAlbumRequest):
         if not body.rg_id:
             raise HTTPException(status_code=400, detail="Either rg_id or tracks is required")
         try:
-            fetched = services.musicbrainz.release_group_tracks(
+            fetched = services.deezer.release_group_tracks(
                 body.rg_id,
                 album_title=body.album,
                 artist_name=body.artist,
                 album_type=body.album_type or "",
             )
-        except MusicBrainzError as exc:
+        except DeezerError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     album_name = body.album.strip() or (fetched[0].album if fetched else "")
@@ -863,8 +864,8 @@ def add_library_album(request: Request, body: AddAlbumRequest):
 def release_group_tracks_route(request: Request, rg_id: str):
     services = get_services(request)
     try:
-        mb_tracks = services.musicbrainz.release_group_tracks(rg_id)
-    except MusicBrainzError as exc:
+        mb_tracks = services.deezer.release_group_tracks(rg_id)
+    except DeezerError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     songs_with_audio = [s for s in services.library.list_songs() if s.audio_path]
@@ -904,9 +905,11 @@ def check_artist_releases(request: Request, artist: str = ""):
         raise HTTPException(status_code=400, detail="Artist name is required")
     services = get_services(request)
     try:
-        mbid, mb_artist_name, groups = services.musicbrainz.artist_release_groups(query)
-    except MusicBrainzError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        mbid, mb_artist_name, groups = services.deezer.artist_release_groups(query)
+    except DeezerError as exc:
+        if not services.catalog.is_configured():
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        mbid, mb_artist_name, groups = None, "", []
 
     if mbid is not None:
         release_groups = [
@@ -922,7 +925,7 @@ def check_artist_releases(request: Request, artist: str = ""):
         ]
         return {
             "found": True,
-            "source": "musicbrainz",
+            "source": "deezer",
             "artist": mb_artist_name or query,
             "mbid": mbid,
             "channel_id": None,

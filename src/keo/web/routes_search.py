@@ -7,8 +7,9 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from keo.catalog import CatalogError
+from keo.deezer import DeezerError
 from keo.match import normalize
-from keo.musicbrainz import MusicBrainzError, synthetic_mb_id
+from keo.musicbrainz import synthetic_mb_id
 from keo.web.deps import get_services, require_api, song_json
 
 router = APIRouter(tags=["Search"])
@@ -58,11 +59,11 @@ def api_search(request: Request, q: str, source: str | None = None):
             "albums": [],
         }
 
-    if source != "musicbrainz":
+    if source not in ("deezer", "musicbrainz"):
         raise HTTPException(status_code=400, detail="Invalid search source")
 
     try:
-        albums = [asdict(rg) for rg in services.musicbrainz.search_albums(q)]
+        albums = [asdict(rg) for rg in services.deezer.search_albums(q)]
         tracks = [
             {
                 "recording_id": tr.recording_id,
@@ -76,9 +77,17 @@ def api_search(request: Request, q: str, source: str | None = None):
                 "track_count": tr.track_count,
                 "cover_url": tr.cover_url,
             }
-            for tr in services.musicbrainz.search_tracks(q)
+            for tr in services.deezer.search_tracks(q)
         ]
-    except MusicBrainzError as exc:
+    except DeezerError as exc:
+        if services.catalog.is_configured():
+            try:
+                ytm_songs = [song_json(song) for song in services.catalog.search(q)]
+            except CatalogError:
+                ytm_songs = []
+            if ytm_songs:
+                _annotate_search_results(services, ytm_songs, [])
+                return {"source": "ytm", "songs": ytm_songs, "albums": []}
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     if not albums and not tracks and services.catalog.is_configured():
@@ -91,7 +100,7 @@ def api_search(request: Request, q: str, source: str | None = None):
             return {"source": "ytm", "songs": ytm_songs, "albums": []}
 
     _annotate_search_results(services, tracks, albums)
-    return {"source": "musicbrainz", "songs": tracks, "albums": albums}
+    return {"source": "deezer", "songs": tracks, "albums": albums}
 
 
 @router.get("/api/suggestions", dependencies=[Depends(require_api)])

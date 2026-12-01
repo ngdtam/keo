@@ -13,6 +13,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from keo.catalog import Catalog
 from keo.cookies import CookieGate
+from keo.deezer import Deezer
 from keo.history import HistoryProgress
 from keo.jobs import Worker
 from keo.library import Library
@@ -61,6 +62,7 @@ class Services:
     media_refresh_url: str = ""
     history_progress: HistoryProgress = field(default_factory=HistoryProgress)
     musicbrainz: MusicBrainz = field(default_factory=MusicBrainz)
+    deezer: Deezer = field(default_factory=Deezer)
 
 
 class LoginRequired(Exception):

@@ -15,7 +15,7 @@ interface SearchAlbum {
 }
 
 interface SearchResponse {
-  source: 'musicbrainz' | 'ytm'
+  source: 'deezer' | 'musicbrainz' | 'ytm'
   songs: SongItem[]
   albums: SearchAlbum[]
 }
@@ -39,8 +39,8 @@ const router = useRouter()
 const toast = useToast()
 
 const query = ref('')
-const source = ref<'musicbrainz' | 'ytm'>(
-  route.query.source === 'ytm' ? 'ytm' : 'musicbrainz',
+const source = ref<'deezer' | 'ytm'>(
+  route.query.source === 'ytm' ? 'ytm' : 'deezer',
 )
 const searchInput = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 
@@ -52,7 +52,7 @@ onMounted(async () => {
 const suggestions = ref<string[]>([])
 const songs = ref<SongItem[]>([])
 const albums = ref<SearchAlbum[]>([])
-const activeSource = ref<'musicbrainz' | 'ytm'>('musicbrainz')
+const activeSource = ref<'deezer' | 'musicbrainz' | 'ytm'>('deezer')
 const searching = ref(false)
 const hasSearched = ref(false)
 const error = ref('')
@@ -94,7 +94,7 @@ watch(query, (val) => {
   }, 250)
 })
 
-async function runSearch(q: string, src: 'musicbrainz' | 'ytm') {
+async function runSearch(q: string, src: 'deezer' | 'ytm') {
   searching.value = true
   error.value = ''
   hasSearched.value = true
@@ -117,7 +117,7 @@ watch(
   () => [route.query.q, route.query.source] as const,
   ([val, srcVal]) => {
     const q = typeof val === 'string' ? val.trim() : ''
-    const nextSource: 'musicbrainz' | 'ytm' = srcVal === 'ytm' ? 'ytm' : 'musicbrainz'
+    const nextSource: 'deezer' | 'ytm' = srcVal === 'ytm' ? 'ytm' : 'deezer'
     query.value = q
     source.value = nextSource
     if (q) {
@@ -139,7 +139,7 @@ function submitSearch() {
     return
   }
   const currentQ = typeof route.query.q === 'string' ? route.query.q.trim() : ''
-  const currentSource = route.query.source === 'ytm' ? 'ytm' : 'musicbrainz'
+  const currentSource = route.query.source === 'ytm' ? 'ytm' : 'deezer'
   if (q === currentQ && source.value === currentSource) {
     runSearch(q, source.value)
   } else {
@@ -150,7 +150,7 @@ function submitSearch() {
   }
 }
 
-function setSource(next: 'musicbrainz' | 'ytm') {
+function setSource(next: 'deezer' | 'ytm') {
   if (source.value === next) return
   source.value = next
   const q = query.value.trim()
@@ -270,11 +270,11 @@ async function queueTrack(track: ReleaseGroupTrack) {
           <UFieldGroup size="sm">
             <UButton
               type="button"
-              :color="source === 'musicbrainz' ? 'primary' : 'neutral'"
-              :variant="source === 'musicbrainz' ? 'solid' : 'outline'"
-              @click="setSource('musicbrainz')"
+              :color="source === 'deezer' ? 'primary' : 'neutral'"
+              :variant="source === 'deezer' ? 'solid' : 'outline'"
+              @click="setSource('deezer')"
             >
-              MusicBrainz
+              Deezer
             </UButton>
             <UButton
               type="button"
@@ -398,7 +398,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
 
             <UAlert v-if="modalError" color="error" variant="subtle" :description="modalError" />
             <div v-else-if="modalLoading" class="py-8 text-center text-sm text-muted">
-              Loading tracks from MusicBrainz...
+              Loading tracks...
             </div>
             <div v-else-if="modalTracks.length === 0" class="py-6 text-center text-sm text-muted">
               No tracks found for this release group.

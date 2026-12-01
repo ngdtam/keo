@@ -87,10 +87,10 @@ def test_search_musicbrainz_returns_albums_and_songs(client, auth, musicbrainz):
         )
     ]
 
-    res = client.get("/api/search", params={"q": "1989", "source": "musicbrainz"}, headers=auth)
+    res = client.get("/api/search", params={"q": "1989", "source": "deezer"}, headers=auth)
     assert res.status_code == 200
     body = res.json()
-    assert body["source"] == "musicbrainz"
+    assert body["source"] == "deezer"
     assert len(body["albums"]) == 1
     assert body["albums"][0]["rg_id"] == "rg_1989"
     assert body["albums"][0]["title"] == "1989"
