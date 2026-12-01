@@ -272,8 +272,8 @@ onMounted(() => {
 
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <UButton
-                  v-if="radioVideoId && !radioVideoId.startsWith('mb:')"
-                  :to="`/songs/${radioVideoId}/radio`"
+                  v-if="radioVideoId"
+                  :to="`/songs/${encodeURIComponent(radioVideoId)}/radio`"
                   variant="outline"
                   color="neutral"
                   size="sm"
