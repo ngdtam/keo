@@ -250,6 +250,13 @@ function statusStripClass(color: LibraryRow['color']): string {
   return 'bg-error'
 }
 
+function isSingleAlbum(row: LibraryRow): boolean {
+  return (
+    row.album_type === 'single' ||
+    (!!row.album && row.album.trim().toLowerCase() === row.title.trim().toLowerCase())
+  )
+}
+
 function sourceMeta(kind: LibraryRow['kind']): { label: string; color: 'success' | 'error' | 'neutral' } {
   if (kind === 'spotify') return { label: 'Spotify', color: 'success' }
   if (kind === 'video') return { label: 'YouTube', color: 'error' }
@@ -1002,7 +1009,7 @@ onMounted(loadLibrary)
                   {{ row.artist }}
                 </button>
                 <p class="truncate text-[11px] text-muted">
-                  <span v-if="row.album">Album: {{ row.album }}</span>
+                  <span v-if="row.album">{{ isSingleAlbum(row) ? 'Single' : `Album: ${row.album}` }}</span>
                   <span v-else class="italic">No album</span>
                 </p>
                 <p v-if="row.quality" class="truncate text-[11px] text-muted">{{ row.quality }}</p>
@@ -1111,7 +1118,7 @@ onMounted(loadLibrary)
                     </div>
                   </td>
                   <td class="hidden lg:table-cell px-3 py-2 text-xs text-muted max-w-48">
-                    <span v-if="row.album" class="block truncate" :title="row.album">{{ row.album }}</span>
+                    <span v-if="row.album" class="block truncate" :title="row.album">{{ isSingleAlbum(row) ? 'Single' : row.album }}</span>
                     <div v-else class="flex items-center gap-1.5">
                       <UBadge color="neutral" variant="subtle" size="xs">No album</UBadge>
                       <UButton
