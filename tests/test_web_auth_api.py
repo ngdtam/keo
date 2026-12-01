@@ -503,3 +503,34 @@ def test_external_api_cover_library_trash_review_and_tasks(client, library, tmp_
     assert schema["paths"]["/api/library/rescan"]["post"]["tags"] == ["Library"]
     assert schema["paths"]["/api/review/playlists"]["post"]["tags"] == ["Review & Discovery"]
     assert schema["paths"]["/api/settings/tasks/{name}/run"]["post"]["tags"] == ["Settings & Tasks"]
+
+
+
+def test_login_rate_limit_and_https_secure_cookie(tmp_path):
+    lib = Library(tmp_path / "keo.db", tmp_path / "archive.txt")
+    lib.create_initial_user("admin", "correct-password")
+    services = Services(
+        token="",
+        catalog=SimpleNamespace(is_configured=lambda: False),
+        library=lib,
+        worker=SimpleNamespace(backoff_status=lambda: {"active": False}),
+        spotdl=SimpleNamespace(),
+        cookies=CookieGate(),
+    )
+    with TestClient(create_app(services)) as c:
+        for _ in range(10):
+            res = c.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+            assert res.status_code == 401
+        blocked = c.post("/api/auth/login", json={"username": "admin", "password": "correct-password"})
+        assert blocked.status_code == 429
+
+        # Fresh app instance / HTTPS header sets Secure cookie flag
+        with TestClient(create_app(services)) as c_https:
+            ok = c_https.post(
+                "/api/auth/login",
+                json={"username": "admin", "password": "correct-password"},
+                headers={"x-forwarded-proto": "https"},
+            )
+            assert ok.status_code == 200
+            set_cookie = ok.headers.get("set-cookie", "")
+            assert "Secure" in set_cookie or "secure" in set_cookie

@@ -44,3 +44,13 @@ def test_playlist_api(client, auth):
 def test_radio_api(client, auth, catalog):
     assert client.get("/api/songs/vid1/radio", headers=auth).json() == [SONG_JSON]
     assert catalog.radio_calls == ["vid1"]
+
+
+
+def test_radio_api_resolves_mb_synthetic_id(client, auth, catalog, library):
+    song = library.add_to_library("Hngle", "Tim Em", video_id="mb:4082608471")
+    library.mark_owned(song.video_id, "Hngle", "Tim Em", "sp-hngle")
+    res = client.get("/api/songs/mb:4082608471/radio", headers=auth)
+    assert res.status_code == 200
+    assert res.json() == [SONG_JSON]
+    assert catalog.radio_calls == ["vid1"]

@@ -129,3 +129,9 @@ def test_build_yt_dlp_args_supports_artist_subfolder_template(tmp_path):
     out_arg = args[args.index("-o") + 1]
     assert out_arg == str(music_dir / "Low G" / "An Thần.%(ext)s")
 
+
+def test_build_yt_dlp_args_uses_ytsearch_for_synthetic_mb_id(tmp_path):
+    music_dir = tmp_path / "music"
+    args = build_yt_dlp_args("mb:rec1", "Artist", "Title", music_dir)
+    assert args[-1] == "ytsearch1:Artist - Title"
+

@@ -369,3 +369,23 @@ def test_review_pick_match_lists_candidates_and_queues_chosen(logged_in, library
     assert library.active_job("alt_vid_1") is not None
     assert library.get_review("orig_vid") is None
 
+
+def test_api_downloads_synthesizes_mb_video_id_from_recording_id(client, auth):
+    res = client.post(
+        "/api/downloads",
+        headers=auth,
+        json={"title": "Song", "artists": ["Artist"], "recording_id": "rec1"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["owned"] is False
+    assert data["job"]["video_id"] == "mb:rec1"
+
+    res2 = client.post(
+        "/api/downloads",
+        headers=auth,
+        json={"title": "Other", "artists": ["Artist"]},
+    )
+    assert res2.status_code == 200
+    assert res2.json()["job"]["video_id"].startswith("mb:")
+

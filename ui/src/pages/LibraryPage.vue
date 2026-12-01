@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiGet, apiPostForm, apiPostJson } from '../api'
 
@@ -10,6 +10,9 @@ interface LibraryRow {
   artist: string
   title: string
   album: string
+  mb_release_group_id: string
+  cover_url: string
+  album_type: string
   path: string
   size: number | null
   size_human: string
@@ -17,16 +20,36 @@ interface LibraryRow {
   ident: string
   cover: string
   kind: 'spotify' | 'video' | 'song'
+  spotify_id: string
+  video_id: string
   quality: string
   details: [string, string][]
 }
 
+interface LibraryAlbum {
+  key: string
+  album: string
+  artist: string
+  mb_release_group_id: string
+  album_type: string
+  cover: string
+  cover_url: string
+  track_count: number
+  owned_count: number
+  active_count: number
+  missing_count: number
+  tracks: LibraryRow[]
+}
+
 interface LibraryResponse {
   rows: LibraryRow[]
+  non_album_rows: LibraryRow[]
+  albums: LibraryAlbum[]
   filter: string
   q: string
   sort: string
   artist: string
+  view: string
   stats: string
   total_count: number
   missing_count: number
@@ -34,6 +57,8 @@ interface LibraryResponse {
   unmatched_count: number
   in_album_count: number
   no_album_count: number
+  albums_count: number
+  non_album_count: number
 }
 
 interface ArtistTrack {
@@ -46,13 +71,39 @@ interface ArtistTrack {
   active: boolean
 }
 
+interface ReleaseGroupItem {
+  rg_id: string
+  title: string
+  artist: string
+  primary_type: string
+  first_release_date: string
+  cover_url: string
+}
+
+interface ReleaseGroupTrack {
+  recording_id: string
+  title: string
+  artist: string
+  album: string
+  rg_id: string
+  album_type: string
+  track_number: number
+  track_count: number
+  cover_url: string
+  owned: boolean
+  active: boolean
+}
+
 interface ArtistCheckResponse {
   found: boolean
+  source: 'deezer' | 'musicbrainz' | 'ytm'
   artist: string
+  mbid?: string | null
   channel_id: string | null
   total: number
-  owned_count: number
-  missing_count: number
+  owned_count?: number
+  missing_count?: number
+  release_groups: ReleaseGroupItem[]
   tracks: ArtistTrack[]
 }
 
@@ -79,7 +130,11 @@ const loading = ref(false)
 const busy = ref('')
 const downloadingKey = ref('')
 const selected = ref<string[]>([])
+const brokenCovers = reactive<Record<string, boolean>>({})
 
+const libraryView = ref<'albums' | 'non-albums'>(
+  route.query.view === 'non-albums' ? 'non-albums' : 'albums',
+)
 const filter = ref(typeof route.query.filter === 'string' ? route.query.filter : 'all')
 const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const sort = ref(typeof route.query.sort === 'string' ? route.query.sort : 'artist')
@@ -88,6 +143,10 @@ const coverSize = ref(readStoredCoverSize())
 const viewMode = ref<'grid' | 'list'>(localStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid')
 const checkingAlbumKey = ref('')
 
+const selectedAlbumKey = ref('')
+const downloadingAlbumMissing = ref(false)
+const downloadingAlbumTrackKey = ref('')
+
 const artistCheckOpen = ref(false)
 const artistCheckLoading = ref(false)
 const artistCheckError = ref('')
@@ -95,6 +154,15 @@ const artistCheckQuery = ref('')
 const artistCheckData = ref<ArtistCheckResponse | null>(null)
 const artistCheckFilter = ref<'all' | 'missing' | 'owned'>('all')
 const queueingVideoId = ref('')
+const expandedRgIds = reactive<Record<string, boolean>>({})
+const rgTracks = reactive<Record<string, ReleaseGroupTrack[]>>({})
+const rgLoading = reactive<Record<string, boolean>>({})
+const rgErrors = reactive<Record<string, string>>({})
+const addingRg = reactive<Record<string, boolean>>({})
+const addedRg = reactive<Record<string, boolean>>({})
+const addingRgTrack = ref('')
+const addedRgTracks = reactive<Record<string, boolean>>({})
+const queueingRgTrack = ref('')
 
 const sortItems = [
   { label: 'Artist', value: 'artist' },
@@ -107,9 +175,20 @@ const filterButtons = computed(() => [
   { id: 'missing', label: `Missing (${data.value?.missing_count ?? 0})` },
   { id: 'upgradable', label: `Upgradable (${data.value?.upgradable_count ?? 0})` },
   { id: 'unmatched', label: `Unmatched (${data.value?.unmatched_count ?? 0})` },
-  { id: 'in_album', label: `In album (${data.value?.in_album_count ?? 0})` },
-  { id: 'no_album', label: `No album (${data.value?.no_album_count ?? 0})` },
 ])
+
+const visibleAlbums = computed(() => data.value?.albums ?? [])
+const visibleRows = computed(() => data.value?.non_album_rows ?? data.value?.rows ?? [])
+
+const selectedAlbum = computed(
+  () => visibleAlbums.value.find((a) => a.key === selectedAlbumKey.value) ?? null,
+)
+const albumDetailOpen = computed({
+  get: () => selectedAlbum.value !== null,
+  set: (open: boolean) => {
+    if (!open) selectedAlbumKey.value = ''
+  },
+})
 
 const filteredArtistTracks = computed(() => {
   const tracks = artistCheckData.value?.tracks ?? []
@@ -146,7 +225,7 @@ function toggleSelected(row: LibraryRow, checked: boolean | 'indeterminate') {
 }
 
 const allVisibleSelected = computed<boolean | 'indeterminate'>(() => {
-  const rows = data.value?.rows ?? []
+  const rows = visibleRows.value
   if (rows.length === 0) return false
   const count = rows.filter((r) => selected.value.includes(itemKey(r))).length
   if (count === 0) return false
@@ -154,7 +233,7 @@ const allVisibleSelected = computed<boolean | 'indeterminate'>(() => {
 })
 
 function toggleAllVisible(checked: boolean | 'indeterminate') {
-  const rows = data.value?.rows ?? []
+  const rows = visibleRows.value
   const keys = rows.map(itemKey)
   if (checked === true) {
     selected.value = Array.from(new Set([...selected.value, ...keys]))
@@ -167,7 +246,15 @@ function toggleAllVisible(checked: boolean | 'indeterminate') {
 function statusStripClass(color: LibraryRow['color']): string {
   if (color === 'green') return 'bg-success'
   if (color === 'yellow') return 'bg-warning'
+  if (color === 'blue') return 'bg-info'
   return 'bg-error'
+}
+
+function isSingleAlbum(row: LibraryRow): boolean {
+  return (
+    row.album_type === 'single' ||
+    (!!row.album && row.album.trim().toLowerCase() === row.title.trim().toLowerCase())
+  )
 }
 
 function sourceMeta(kind: LibraryRow['kind']): { label: string; color: 'success' | 'error' | 'neutral' } {
@@ -181,6 +268,14 @@ function showError(err: unknown, fallback: string) {
   toast.add({ title: message, color: 'error' })
 }
 
+function albumCoverSrc(album: LibraryAlbum): string {
+  return album.cover || album.cover_url || ''
+}
+
+function markCoverBroken(src: string) {
+  if (src) brokenCovers[src] = true
+}
+
 async function loadLibrary() {
   loading.value = true
   error.value = ''
@@ -190,6 +285,7 @@ async function loadLibrary() {
     if (search.value.trim()) params.set('q', search.value.trim())
     if (sort.value && sort.value !== 'artist') params.set('sort', sort.value)
     if (artistFilter.value.trim()) params.set('artist', artistFilter.value.trim())
+    if (libraryView.value === 'non-albums') params.set('view', 'non-albums')
     const qs = params.toString()
     data.value = await apiGet<LibraryResponse>(`/api/library${qs ? `?${qs}` : ''}`)
   } catch (err) {
@@ -201,12 +297,20 @@ async function loadLibrary() {
 
 async function syncQueryAndReload() {
   const query: Record<string, string> = {}
+  if (libraryView.value === 'non-albums') query.view = 'non-albums'
   if (filter.value && filter.value !== 'all') query.filter = filter.value
   if (search.value.trim()) query.q = search.value.trim()
   if (sort.value && sort.value !== 'artist') query.sort = sort.value
   if (artistFilter.value.trim()) query.artist = artistFilter.value.trim()
   await router.replace({ query })
   await loadLibrary()
+}
+
+function setLibraryView(next: 'albums' | 'non-albums') {
+  if (libraryView.value === next) return
+  libraryView.value = next
+  selected.value = []
+  void syncQueryAndReload()
 }
 
 function primaryArtistName(artist: string): string {
@@ -233,6 +337,9 @@ async function openArtistCheck(artist: string) {
   artistCheckError.value = ''
   artistCheckData.value = null
   artistCheckFilter.value = 'all'
+  for (const k of Object.keys(expandedRgIds)) delete expandedRgIds[k]
+  for (const k of Object.keys(rgTracks)) delete rgTracks[k]
+  for (const k of Object.keys(rgErrors)) delete rgErrors[k]
   try {
     const params = new URLSearchParams({ artist: target })
     artistCheckData.value = await apiGet<ArtistCheckResponse>(`/api/library/artist-check?${params}`)
@@ -243,6 +350,86 @@ async function openArtistCheck(artist: string) {
   }
 }
 
+async function toggleReleaseGroup(rg: ReleaseGroupItem) {
+  const next = !expandedRgIds[rg.rg_id]
+  expandedRgIds[rg.rg_id] = next
+  if (!next || rgTracks[rg.rg_id]) return
+  rgLoading[rg.rg_id] = true
+  rgErrors[rg.rg_id] = ''
+  try {
+    const res = await apiGet<{ rg_id: string; tracks: ReleaseGroupTrack[] }>(
+      `/api/library/release-group/${encodeURIComponent(rg.rg_id)}/tracks`,
+    )
+    rgTracks[rg.rg_id] = res.tracks ?? []
+  } catch (err) {
+    rgErrors[rg.rg_id] = err instanceof Error ? err.message : 'Failed to load tracks'
+  } finally {
+    rgLoading[rg.rg_id] = false
+  }
+}
+
+async function addReleaseGroupToLibrary(rg: ReleaseGroupItem) {
+  addingRg[rg.rg_id] = true
+  try {
+    await apiPostJson('/api/library/albums', {
+      rg_id: rg.rg_id,
+      album: rg.title,
+      artist: rg.artist || artistCheckData.value?.artist || '',
+      album_type: rg.primary_type,
+      cover_url: rg.cover_url,
+    })
+    addedRg[rg.rg_id] = true
+    toast.add({ title: `Added ${rg.title} to library`, color: 'success' })
+    await loadLibrary()
+  } catch (err) {
+    showError(err, 'Failed to add album to library')
+  } finally {
+    addingRg[rg.rg_id] = false
+  }
+}
+
+async function addRgTrackToLibrary(rg: ReleaseGroupItem, track: ReleaseGroupTrack) {
+  const key = track.recording_id || track.title
+  addingRgTrack.value = key
+  try {
+    await apiPostJson('/api/library/tracks', {
+      title: track.title,
+      artist: track.artist || rg.artist || artistCheckData.value?.artist || '',
+      recording_id: track.recording_id || undefined,
+      album: track.album || rg.title,
+      album_type: track.album_type || rg.primary_type,
+      mb_release_group_id: track.rg_id || rg.rg_id,
+      cover_url: track.cover_url || rg.cover_url,
+    })
+    addedRgTracks[key] = true
+    toast.add({ title: `Added ${track.title} to library`, color: 'success' })
+    await loadLibrary()
+  } catch (err) {
+    showError(err, 'Failed to add track to library')
+  } finally {
+    addingRgTrack.value = ''
+  }
+}
+
+async function queueRgTrack(track: ReleaseGroupTrack) {
+  const key = track.recording_id || track.title
+  queueingRgTrack.value = key
+  try {
+    await apiPostJson('/api/downloads', {
+      recording_id: track.recording_id || undefined,
+      title: track.title,
+      artists: track.artist ? [track.artist] : [],
+      allow_missing: true,
+    })
+    track.active = true
+    toast.add({ title: `Queued ${track.title}`, color: 'success' })
+  } catch (err) {
+    showError(err, 'Failed to queue song')
+  } finally {
+    queueingRgTrack.value = ''
+  }
+}
+
 async function queueArtistTrack(track: ArtistTrack) {
   queueingVideoId.value = track.video_id
   try {
@@ -250,6 +437,7 @@ async function queueArtistTrack(track: ArtistTrack) {
       video_id: track.video_id,
       title: track.title,
       artists: [track.artists],
+      allow_missing: true,
     })
     track.active = true
     toast.add({ title: `Queued ${track.title}`, color: 'success' })
@@ -278,6 +466,53 @@ async function checkRowAlbum(row: LibraryRow) {
     showError(err, 'Album check failed')
   } finally {
     checkingAlbumKey.value = ''
+  }
+}
+
+async function downloadAlbumTrack(row: LibraryRow) {
+  const key = itemKey(row)
+  downloadingAlbumTrackKey.value = key
+  try {
+    await apiPostJson('/api/downloads', {
+      video_id: row.video_id || undefined,
+      spotify_id: row.spotify_id || undefined,
+      title: row.title,
+      artists: row.artist ? [row.artist] : [],
+      allow_missing: true,
+    })
+    toast.add({ title: `Queued ${row.title}`, color: 'success' })
+    await loadLibrary()
+  } catch (err) {
+    showError(err, 'Failed to queue track')
+  } finally {
+    downloadingAlbumTrackKey.value = ''
+  }
+}
+
+async function downloadAlbumMissing(album: LibraryAlbum) {
+  const missing = album.tracks.filter((t) => t.color === 'red' || t.color === 'blue')
+  if (missing.length === 0) return
+  downloadingAlbumMissing.value = true
+  let queuedCount = 0
+  try {
+    for (const track of missing) {
+      await apiPostJson('/api/downloads', {
+        video_id: track.video_id || undefined,
+        spotify_id: track.spotify_id || undefined,
+        title: track.title,
+        artists: track.artist ? [track.artist] : [],
+        allow_missing: true,
+      })
+      queuedCount += 1
+    }
+    toast.add({ title: `Queued ${missing.length} missing tracks`, color: 'success' })
+  } catch (err) {
+    showError(err, 'Failed to queue missing tracks')
+  } finally {
+    if (queuedCount > 0) {
+      await loadLibrary()
+    }
+    downloadingAlbumMissing.value = false
   }
 }
 
@@ -312,11 +547,20 @@ async function runAction(key: string, url: string, successTitle: string) {
 }
 
 async function downloadRow(row: LibraryRow) {
-  if (row.kind === 'song') return
   const key = itemKey(row)
   downloadingKey.value = key
   try {
-    await apiPostJson(`/api/library/${row.kind}/${row.ident}/download`)
+    if (row.kind === 'song') {
+      await apiPostJson('/api/downloads', {
+        video_id: row.video_id || undefined,
+        spotify_id: row.spotify_id || undefined,
+        title: row.title,
+        artists: row.artist ? [row.artist] : [],
+        allow_missing: true,
+      })
+    } else {
+      await apiPostJson(`/api/library/${row.kind}/${row.ident}/download`)
+    }
     toast.add({ title: `Queued ${row.title}`, color: 'success' })
     await loadLibrary()
   } catch (err) {
@@ -427,17 +671,38 @@ onMounted(loadLibrary)
 
       <UDashboardToolbar>
         <template #left>
-          <UFieldGroup size="sm">
-            <UButton
-              v-for="btn in filterButtons"
-              :key="btn.id"
-              :color="filter === btn.id ? 'primary' : 'neutral'"
-              :variant="filter === btn.id ? 'solid' : 'outline'"
-              @click="setFilter(btn.id)"
-            >
-              {{ btn.label }}
-            </UButton>
-          </UFieldGroup>
+          <div class="flex flex-wrap items-center gap-2">
+            <UFieldGroup size="sm">
+              <UButton
+                :color="libraryView === 'albums' ? 'primary' : 'neutral'"
+                :variant="libraryView === 'albums' ? 'solid' : 'outline'"
+                icon="i-lucide-disc-3"
+                @click="setLibraryView('albums')"
+              >
+                Albums ({{ data?.albums_count ?? 0 }})
+              </UButton>
+              <UButton
+                :color="libraryView === 'non-albums' ? 'primary' : 'neutral'"
+                :variant="libraryView === 'non-albums' ? 'solid' : 'outline'"
+                icon="i-lucide-music"
+                @click="setLibraryView('non-albums')"
+              >
+                Non-albums ({{ data?.non_album_count ?? 0 }})
+              </UButton>
+            </UFieldGroup>
+
+            <UFieldGroup size="sm">
+              <UButton
+                v-for="btn in filterButtons"
+                :key="btn.id"
+                :color="filter === btn.id ? 'primary' : 'neutral'"
+                :variant="filter === btn.id ? 'solid' : 'outline'"
+                @click="setFilter(btn.id)"
+              >
+                {{ btn.label }}
+              </UButton>
+            </UFieldGroup>
+          </div>
         </template>
 
         <template #right>
@@ -505,7 +770,7 @@ onMounted(loadLibrary)
               icon="i-lucide-disc-3"
               @click="openArtistCheck(artistFilter)"
             >
-              Check artist on YouTube Music
+              Check artist releases
             </UButton>
             <UButton
               size="xs"
@@ -519,262 +784,415 @@ onMounted(loadLibrary)
           </div>
         </div>
 
-        <div
-          v-if="data && data.rows.length === 0 && !loading"
-          class="py-12 text-center text-sm text-muted"
-        >
-          No songs match the current filter.
-        </div>
-
-        <div
-          v-if="data && data.rows.length > 0 && viewMode === 'grid'"
-          class="grid gap-4"
-          :style="{
-            '--cover': `${coverSize}px`,
-            gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
-          }"
-        >
+        <!-- Albums view -->
+        <template v-if="libraryView === 'albums'">
           <div
-            v-for="row in data.rows"
-            :key="itemKey(row)"
-            class="group relative flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40"
+            v-if="data && visibleAlbums.length === 0 && !loading"
+            class="py-12 text-center text-sm text-muted"
           >
-            <div class="absolute top-2 left-2 z-10 rounded bg-default/80 p-0.5 backdrop-blur-xs">
-              <UCheckbox
-                :model-value="isSelected(row)"
-                :aria-label="`Select ${row.title}`"
-                @update:model-value="toggleSelected(row, $event)"
-              />
-            </div>
+            No albums match the current filter.
+            <UButton
+              v-if="data.non_album_count > 0"
+              size="xs"
+              variant="link"
+              @click="setLibraryView('non-albums')"
+            >
+              View Non-albums ({{ data.non_album_count }})
+            </UButton>
+          </div>
 
-            <div class="absolute top-2 right-2 z-10">
-              <UTooltip :text="sourceMeta(row.kind).label">
+          <div
+            v-if="data && visibleAlbums.length > 0 && viewMode === 'grid'"
+            class="grid gap-4"
+            :style="{
+              '--cover': `${coverSize}px`,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
+            }"
+          >
+            <div
+              v-for="album in visibleAlbums"
+              :key="album.key"
+              class="group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border border-default bg-elevated/40 transition-colors hover:border-primary/50"
+              @click="selectedAlbumKey = album.key"
+            >
+              <div class="absolute top-2 right-2 z-10">
                 <UBadge
-                  :color="sourceMeta(row.kind).color"
+                  :color="album.owned_count === album.track_count ? 'success' : album.active_count > 0 ? 'warning' : 'neutral'"
                   variant="subtle"
                   size="xs"
-                  :aria-label="sourceMeta(row.kind).label"
-                  class="px-1.5 py-1 bg-default/85 backdrop-blur-xs"
+                  class="bg-default/85 backdrop-blur-xs"
                 >
-                  <svg v-if="row.kind === 'spotify'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
-                    <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.2c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.82-.87 7.1-.5 9.74 1.12.3.18.39.56.2.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.16a.78.78 0 1 1-.46-1.5c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.26 1.07Zm.11-2.83c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 0 1-.54-1.8c3.53-1.07 9.4-.87 13.11 1.34a.94.94 0 0 1-.95 1.61Z" />
-                  </svg>
-                  <svg v-else-if="row.kind === 'video'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
-                    <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81ZM9.98 15.02V8.98L15.22 12l-5.24 3.02Z" />
-                  </svg>
-                  <UIcon v-else name="i-lucide-hard-drive" class="size-3.5 shrink-0" />
+                  {{ album.owned_count }} / {{ album.track_count }}
                 </UBadge>
-              </UTooltip>
-            </div>
-
-            <RouterLink :to="row.href" class="block aspect-square w-full overflow-hidden bg-muted">
-              <img
-                v-if="row.cover"
-                :src="row.cover"
-                :alt="row.title"
-                loading="lazy"
-                class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-              />
-              <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                <UIcon name="i-lucide-music" class="size-8" />
               </div>
-            </RouterLink>
 
-            <div class="flex flex-1 flex-col gap-1 p-2.5">
-              <RouterLink :to="row.href" class="truncate text-sm font-medium hover:underline">
-                {{ row.title }}
-              </RouterLink>
-              <button
-                type="button"
-                class="truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
-                :title="`Filter library by ${row.artist}`"
-                @click="filterByArtist(row.artist)"
-              >
-                {{ row.artist }}
-              </button>
-              <p class="truncate text-[11px] text-muted">
-                <span v-if="row.album">Album: {{ row.album }}</span>
-                <span v-else class="italic">No album</span>
-              </p>
-              <p v-if="row.quality" class="truncate text-[11px] text-muted">{{ row.quality }}</p>
-              <div class="mt-auto flex flex-wrap items-center gap-1 pt-1">
-                <UButton
-                  v-if="row.color === 'red' && row.kind !== 'song'"
-                  size="xs"
-                  color="primary"
-                  variant="soft"
-                  :loading="downloadingKey === itemKey(row)"
-                  @click="downloadRow(row)"
+              <div class="aspect-square w-full overflow-hidden bg-muted">
+                <img
+                  v-if="albumCoverSrc(album) && !brokenCovers[albumCoverSrc(album)]"
+                  :src="albumCoverSrc(album)"
+                  :alt="album.album"
+                  loading="lazy"
+                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                  @error="markCoverBroken(albumCoverSrc(album))"
+                />
+                <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                  <UIcon name="i-lucide-disc-3" class="size-10" />
+                </div>
+              </div>
+
+              <div class="flex flex-1 flex-col gap-1 p-2.5">
+                <p class="truncate text-sm font-medium">{{ album.album }}</p>
+                <button
+                  type="button"
+                  class="truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                  :title="`Filter library by ${album.artist}`"
+                  @click.stop="filterByArtist(album.artist)"
                 >
-                  Download
-                </UButton>
-                <UButton
-                  v-if="!row.album"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  :loading="checkingAlbumKey === itemKey(row)"
-                  @click="checkRowAlbum(row)"
-                >
-                  Check album
-                </UButton>
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  @click="openArtistCheck(row.artist)"
-                >
-                  Artist
-                </UButton>
+                  {{ album.artist }}
+                </button>
+                <p class="truncate text-[11px] text-muted capitalize">
+                  {{ album.album_type || 'Album' }} · {{ album.track_count }} tracks
+                </p>
               </div>
             </div>
-
-            <UTooltip :text="row.label">
-              <div class="h-1.5 w-full" :class="statusStripClass(row.color)" />
-            </UTooltip>
           </div>
-        </div>
 
-        <div
-          v-else-if="data && data.rows.length > 0"
-          class="overflow-x-auto rounded-lg border border-default"
-        >
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-default bg-elevated/60 text-xs text-muted">
-              <tr>
-                <th class="w-9 px-3 py-2.5">
-                  <UCheckbox
-                    :model-value="allVisibleSelected"
-                    aria-label="Select all visible songs"
-                    @update:model-value="toggleAllVisible"
-                  />
-                </th>
-                <th class="px-3 py-2.5 font-medium">Song</th>
-                <th class="hidden lg:table-cell px-3 py-2.5 font-medium">Album</th>
-                <th class="hidden md:table-cell px-3 py-2.5 font-medium">Quality</th>
-                <th class="hidden sm:table-cell px-3 py-2.5 font-medium">Size</th>
-                <th class="hidden sm:table-cell px-3 py-2.5 font-medium">Source</th>
-                <th class="px-3 py-2.5 font-medium">Status</th>
-                <th class="w-40 px-3 py-2.5 text-right font-medium" />
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-default">
-              <tr
-                v-for="row in data.rows"
-                :key="itemKey(row)"
-                class="hover:bg-elevated/40"
-              >
-                <td class="px-3 py-2">
-                  <UCheckbox
-                    :model-value="isSelected(row)"
-                    :aria-label="`Select ${row.title}`"
-                    @update:model-value="toggleSelected(row, $event)"
-                  />
-                </td>
-                <td class="px-3 py-2 max-w-0 w-full">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <RouterLink :to="row.href" class="size-10 shrink-0 overflow-hidden rounded bg-muted">
-                      <img
-                        v-if="row.cover"
-                        :src="row.cover"
-                        :alt="row.title"
-                        loading="lazy"
-                        class="h-full w-full object-cover"
-                      />
-                      <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                        <UIcon name="i-lucide-music" class="size-4" />
+          <div
+            v-else-if="data && visibleAlbums.length > 0"
+            class="overflow-x-auto rounded-lg border border-default"
+          >
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-default bg-elevated/60 text-xs text-muted">
+                <tr>
+                  <th class="px-3 py-2.5 font-medium">Album</th>
+                  <th class="hidden sm:table-cell px-3 py-2.5 font-medium">Type</th>
+                  <th class="px-3 py-2.5 font-medium">Owned</th>
+                  <th class="w-28 px-3 py-2.5 text-right font-medium" />
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-default">
+                <tr
+                  v-for="album in visibleAlbums"
+                  :key="album.key"
+                  class="cursor-pointer hover:bg-elevated/40"
+                  @click="selectedAlbumKey = album.key"
+                >
+                  <td class="px-3 py-2 max-w-0 w-full">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="size-10 shrink-0 overflow-hidden rounded bg-muted">
+                        <img
+                          v-if="albumCoverSrc(album) && !brokenCovers[albumCoverSrc(album)]"
+                          :src="albumCoverSrc(album)"
+                          :alt="album.album"
+                          loading="lazy"
+                          class="h-full w-full object-cover"
+                          @error="markCoverBroken(albumCoverSrc(album))"
+                        />
+                        <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                          <UIcon name="i-lucide-disc-3" class="size-4" />
+                        </div>
                       </div>
-                    </RouterLink>
-                    <div class="min-w-0 flex-1">
-                      <RouterLink :to="row.href" class="block truncate font-medium hover:underline">
-                        {{ row.title }}
-                      </RouterLink>
-                      <button
-                        type="button"
-                        class="block max-w-full truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
-                        :title="`Filter library by ${row.artist}`"
-                        @click="filterByArtist(row.artist)"
-                      >
-                        {{ row.artist }}
-                      </button>
+                      <div class="min-w-0 flex-1">
+                        <p class="truncate font-medium">{{ album.album }}</p>
+                        <button
+                          type="button"
+                          class="block max-w-full truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                          @click.stop="filterByArtist(album.artist)"
+                        >
+                          {{ album.artist }}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </td>
-                <td class="hidden lg:table-cell px-3 py-2 text-xs text-muted max-w-48">
-                  <span v-if="row.album" class="block truncate" :title="row.album">{{ row.album }}</span>
-                  <div v-else class="flex items-center gap-1.5">
-                    <UBadge color="neutral" variant="subtle" size="xs">No album</UBadge>
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :loading="checkingAlbumKey === itemKey(row)"
-                      @click="checkRowAlbum(row)"
-                    >
-                      Check
-                    </UButton>
-                  </div>
-                </td>
-                <td class="hidden md:table-cell px-3 py-2 text-xs text-muted whitespace-nowrap">
-                  {{ row.quality || '—' }}
-                </td>
-                <td class="hidden sm:table-cell px-3 py-2 text-xs text-muted whitespace-nowrap">
-                  {{ row.size_human || '—' }}
-                </td>
-                <td class="hidden sm:table-cell px-3 py-2 whitespace-nowrap">
-                  <UTooltip :text="sourceMeta(row.kind).label">
+                  </td>
+                  <td class="hidden sm:table-cell px-3 py-2 text-xs text-muted capitalize whitespace-nowrap">
+                    {{ album.album_type || 'album' }}
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap">
                     <UBadge
-                      :color="sourceMeta(row.kind).color"
+                      :color="album.owned_count === album.track_count ? 'success' : album.active_count > 0 ? 'warning' : 'neutral'"
                       variant="subtle"
                       size="xs"
-                      :aria-label="sourceMeta(row.kind).label"
-                      class="px-1.5 py-1"
                     >
-                      <svg v-if="row.kind === 'spotify'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
-                        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.2c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.82-.87 7.1-.5 9.74 1.12.3.18.39.56.2.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.16a.78.78 0 1 1-.46-1.5c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.26 1.07Zm.11-2.83c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 0 1-.54-1.8c3.53-1.07 9.4-.87 13.11 1.34a.94.94 0 0 1-.95 1.61Z" />
-                      </svg>
-                      <svg v-else-if="row.kind === 'video'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
-                        <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81ZM9.98 15.02V8.98L15.22 12l-5.24 3.02Z" />
-                      </svg>
-                      <UIcon v-else name="i-lucide-hard-drive" class="size-3.5 shrink-0" />
+                      {{ album.owned_count }} / {{ album.track_count }}
                     </UBadge>
-                  </UTooltip>
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap">
-                  <UBadge
-                    :color="row.color === 'green' ? 'success' : row.color === 'yellow' ? 'warning' : 'error'"
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{ row.label }}
-                  </UBadge>
-                </td>
-                <td class="px-3 py-2 text-right whitespace-nowrap">
-                  <div class="inline-flex items-center gap-1">
+                  </td>
+                  <td class="px-3 py-2 text-right whitespace-nowrap">
                     <UButton
                       size="xs"
                       color="neutral"
                       variant="ghost"
-                      @click="openArtistCheck(row.artist)"
+                      @click.stop="selectedAlbumKey = album.key"
                     >
-                      Artist
+                      Tracks
                     </UButton>
-                    <UButton
-                      v-if="row.color === 'red' && row.kind !== 'song'"
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+
+        <!-- Non-albums view -->
+        <template v-else>
+          <div
+            v-if="data && visibleRows.length === 0 && !loading"
+            class="py-12 text-center text-sm text-muted"
+          >
+            No songs match the current filter.
+          </div>
+
+          <div
+            v-if="data && visibleRows.length > 0 && viewMode === 'grid'"
+            class="grid gap-4"
+            :style="{
+              '--cover': `${coverSize}px`,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
+            }"
+          >
+            <div
+              v-for="row in visibleRows"
+              :key="itemKey(row)"
+              class="group relative flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40"
+            >
+              <div class="absolute top-2 left-2 z-10 rounded bg-default/80 p-0.5 backdrop-blur-xs">
+                <UCheckbox
+                  :model-value="isSelected(row)"
+                  :aria-label="`Select ${row.title}`"
+                  @update:model-value="toggleSelected(row, $event)"
+                />
+              </div>
+
+              <div class="absolute top-2 right-2 z-10">
+                <UTooltip :text="sourceMeta(row.kind).label">
+                  <UBadge
+                    :color="sourceMeta(row.kind).color"
+                    variant="subtle"
+                    size="xs"
+                    :aria-label="sourceMeta(row.kind).label"
+                    class="px-1.5 py-1 bg-default/85 backdrop-blur-xs"
+                  >
+                    <svg v-if="row.kind === 'spotify'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
+                      <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.2c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.82-.87 7.1-.5 9.74 1.12.3.18.39.56.2.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.16a.78.78 0 1 1-.46-1.5c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.26 1.07Zm.11-2.83c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 0 1-.54-1.8c3.53-1.07 9.4-.87 13.11 1.34a.94.94 0 0 1-.95 1.61Z" />
+                    </svg>
+                    <svg v-else-if="row.kind === 'video'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
+                      <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81ZM9.98 15.02V8.98L15.22 12l-5.24 3.02Z" />
+                    </svg>
+                    <UIcon v-else name="i-lucide-hard-drive" class="size-3.5 shrink-0" />
+                  </UBadge>
+                </UTooltip>
+              </div>
+
+              <RouterLink :to="row.href" class="block aspect-square w-full overflow-hidden bg-muted">
+                <img
+                  v-if="row.cover && !brokenCovers[row.cover]"
+                  :src="row.cover"
+                  :alt="row.title"
+                  loading="lazy"
+                  class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                  @error="markCoverBroken(row.cover)"
+                />
+                <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                  <UIcon name="i-lucide-music" class="size-8" />
+                </div>
+              </RouterLink>
+
+              <div class="flex flex-1 flex-col gap-1 p-2.5">
+                <RouterLink :to="row.href" class="truncate text-sm font-medium hover:underline">
+                  {{ row.title }}
+                </RouterLink>
+                <button
+                  type="button"
+                  class="truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                  :title="`Filter library by ${row.artist}`"
+                  @click="filterByArtist(row.artist)"
+                >
+                  {{ row.artist }}
+                </button>
+                <p class="truncate text-[11px] text-muted">
+                  <span v-if="row.album">{{ isSingleAlbum(row) ? 'Single' : `Album: ${row.album}` }}</span>
+                  <span v-else class="italic">No album</span>
+                </p>
+                <p v-if="row.quality" class="truncate text-[11px] text-muted">{{ row.quality }}</p>
+                <div class="mt-auto flex flex-wrap items-center gap-1 pt-1">
+                  <UButton
+                    v-if="row.color === 'red' || row.color === 'blue'"
+                    size="xs"
+                    color="primary"
+                    variant="soft"
+                    :loading="downloadingKey === itemKey(row)"
+                    @click="downloadRow(row)"
+                  >
+                    Download
+                  </UButton>
+                  <UButton
+                    v-if="!row.album"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :loading="checkingAlbumKey === itemKey(row)"
+                    @click="checkRowAlbum(row)"
+                  >
+                    Check album
+                  </UButton>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    @click="openArtistCheck(row.artist)"
+                  >
+                    Artist
+                  </UButton>
+                </div>
+              </div>
+
+              <UTooltip :text="row.label">
+                <div class="h-1.5 w-full" :class="statusStripClass(row.color)" />
+              </UTooltip>
+            </div>
+          </div>
+
+          <div
+            v-else-if="data && visibleRows.length > 0"
+            class="overflow-x-auto rounded-lg border border-default"
+          >
+            <table class="w-full text-left text-sm">
+              <thead class="border-b border-default bg-elevated/60 text-xs text-muted">
+                <tr>
+                  <th class="w-9 px-3 py-2.5">
+                    <UCheckbox
+                      :model-value="allVisibleSelected"
+                      aria-label="Select all visible songs"
+                      @update:model-value="toggleAllVisible"
+                    />
+                  </th>
+                  <th class="px-3 py-2.5 font-medium">Song</th>
+                  <th class="hidden lg:table-cell px-3 py-2.5 font-medium">Album</th>
+                  <th class="hidden md:table-cell px-3 py-2.5 font-medium">Quality</th>
+                  <th class="hidden sm:table-cell px-3 py-2.5 font-medium">Size</th>
+                  <th class="hidden sm:table-cell px-3 py-2.5 font-medium">Source</th>
+                  <th class="px-3 py-2.5 font-medium">Status</th>
+                  <th class="w-40 px-3 py-2.5 text-right font-medium" />
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-default">
+                <tr
+                  v-for="row in visibleRows"
+                  :key="itemKey(row)"
+                  class="hover:bg-elevated/40"
+                >
+                  <td class="px-3 py-2">
+                    <UCheckbox
+                      :model-value="isSelected(row)"
+                      :aria-label="`Select ${row.title}`"
+                      @update:model-value="toggleSelected(row, $event)"
+                    />
+                  </td>
+                  <td class="px-3 py-2 max-w-0 w-full">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <RouterLink :to="row.href" class="size-10 shrink-0 overflow-hidden rounded bg-muted">
+                        <img
+                          v-if="row.cover && !brokenCovers[row.cover]"
+                          :src="row.cover"
+                          :alt="row.title"
+                          loading="lazy"
+                          class="h-full w-full object-cover"
+                          @error="markCoverBroken(row.cover)"
+                        />
+                        <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                          <UIcon name="i-lucide-music" class="size-4" />
+                        </div>
+                      </RouterLink>
+                      <div class="min-w-0 flex-1">
+                        <RouterLink :to="row.href" class="block truncate font-medium hover:underline">
+                          {{ row.title }}
+                        </RouterLink>
+                        <button
+                          type="button"
+                          class="block max-w-full truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                          :title="`Filter library by ${row.artist}`"
+                          @click="filterByArtist(row.artist)"
+                        >
+                          {{ row.artist }}
+                        </button>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="hidden lg:table-cell px-3 py-2 text-xs text-muted max-w-48">
+                    <span v-if="row.album" class="block truncate" :title="row.album">{{ isSingleAlbum(row) ? 'Single' : row.album }}</span>
+                    <div v-else class="flex items-center gap-1.5">
+                      <UBadge color="neutral" variant="subtle" size="xs">No album</UBadge>
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        :loading="checkingAlbumKey === itemKey(row)"
+                        @click="checkRowAlbum(row)"
+                      >
+                        Check
+                      </UButton>
+                    </div>
+                  </td>
+                  <td class="hidden md:table-cell px-3 py-2 text-xs text-muted whitespace-nowrap">
+                    {{ row.quality || '—' }}
+                  </td>
+                  <td class="hidden sm:table-cell px-3 py-2 text-xs text-muted whitespace-nowrap">
+                    {{ row.size_human || '—' }}
+                  </td>
+                  <td class="hidden sm:table-cell px-3 py-2 whitespace-nowrap">
+                    <UTooltip :text="sourceMeta(row.kind).label">
+                      <UBadge
+                        :color="sourceMeta(row.kind).color"
+                        variant="subtle"
+                        size="xs"
+                        :aria-label="sourceMeta(row.kind).label"
+                        class="px-1.5 py-1"
+                      >
+                        <svg v-if="row.kind === 'spotify'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
+                          <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.59 14.42a.62.62 0 0 1-.86.2c-2.35-1.44-5.31-1.76-8.8-.96a.62.62 0 1 1-.28-1.22c3.82-.87 7.1-.5 9.74 1.12.3.18.39.56.2.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.16a.78.78 0 1 1-.46-1.5c3.63-1.1 8.15-.57 11.24 1.33.37.22.48.7.26 1.07Zm.11-2.83c-3.22-1.91-8.54-2.09-11.62-1.15a.94.94 0 0 1-.54-1.8c3.53-1.07 9.4-.87 13.11 1.34a.94.94 0 0 1-.95 1.61Z" />
+                        </svg>
+                        <svg v-else-if="row.kind === 'video'" viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
+                          <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81ZM9.98 15.02V8.98L15.22 12l-5.24 3.02Z" />
+                        </svg>
+                        <UIcon v-else name="i-lucide-hard-drive" class="size-3.5 shrink-0" />
+                      </UBadge>
+                    </UTooltip>
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap">
+                    <UBadge
+                      :color="row.color === 'green' ? 'success' : row.color === 'yellow' ? 'warning' : row.color === 'blue' ? 'info' : 'error'"
+                      variant="subtle"
                       size="xs"
-                      color="primary"
-                      variant="soft"
-                      :loading="downloadingKey === itemKey(row)"
-                      @click="downloadRow(row)"
                     >
-                      Download
-                    </UButton>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                      {{ row.label }}
+                    </UBadge>
+                  </td>
+                  <td class="px-3 py-2 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1">
+                      <UButton
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        @click="openArtistCheck(row.artist)"
+                      >
+                        Artist
+                      </UButton>
+                      <UButton
+                        v-if="row.color === 'red' || row.color === 'blue'"
+                        size="xs"
+                        color="primary"
+                        variant="soft"
+                        :loading="downloadingKey === itemKey(row)"
+                        @click="downloadRow(row)"
+                      >
+                        Download
+                      </UButton>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
 
         <div
           v-if="selected.length > 0"
@@ -819,24 +1237,231 @@ onMounted(loadLibrary)
             Queued or running
           </span>
         </div>
+
+        <!-- Album Detail Modal -->
+        <UModal
+          v-model:open="albumDetailOpen"
+          :title="selectedAlbum ? `${selectedAlbum.album} — ${selectedAlbum.artist}` : 'Album'"
+          :ui="{ content: 'sm:max-w-2xl' }"
+        >
+          <template #body>
+            <div v-if="selectedAlbum" class="flex flex-col gap-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="size-14 shrink-0 overflow-hidden rounded bg-muted">
+                    <img
+                      v-if="albumCoverSrc(selectedAlbum) && !brokenCovers[albumCoverSrc(selectedAlbum)]"
+                      :src="albumCoverSrc(selectedAlbum)"
+                      :alt="selectedAlbum.album"
+                      class="h-full w-full object-cover"
+                      @error="markCoverBroken(albumCoverSrc(selectedAlbum))"
+                    />
+                    <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                      <UIcon name="i-lucide-disc-3" class="size-6" />
+                    </div>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">{{ selectedAlbum.album }}</p>
+                    <p class="truncate text-xs text-muted">
+                      {{ selectedAlbum.artist }} · {{ selectedAlbum.owned_count }} of {{ selectedAlbum.track_count }} on disk
+                    </p>
+                  </div>
+                </div>
+                <UButton
+                  v-if="selectedAlbum.missing_count > 0"
+                  size="xs"
+                  color="primary"
+                  icon="i-lucide-download"
+                  :loading="downloadingAlbumMissing"
+                  @click="downloadAlbumMissing(selectedAlbum)"
+                >
+                  Download missing ({{ selectedAlbum.missing_count }})
+                </UButton>
+              </div>
+
+              <div class="max-h-96 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+                <div
+                  v-for="track in selectedAlbum.tracks"
+                  :key="itemKey(track)"
+                  class="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                >
+                  <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span class="inline-block size-2 shrink-0 rounded-full" :class="statusStripClass(track.color)" />
+                    <div class="min-w-0 flex-1">
+                      <RouterLink :to="track.href" class="block truncate font-medium hover:underline">
+                        {{ track.title }}
+                      </RouterLink>
+                      <p class="truncate text-xs text-muted">
+                        {{ track.artist }}
+                        <template v-if="track.quality"> · {{ track.quality }}</template>
+                        <template v-if="track.size_human"> · {{ track.size_human }}</template>
+                      </p>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <UBadge
+                      :color="track.color === 'green' ? 'success' : track.color === 'yellow' ? 'warning' : track.color === 'blue' ? 'info' : 'error'"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ track.label }}
+                    </UBadge>
+                    <UButton
+                      v-if="track.color === 'red' || track.color === 'blue'"
+                      size="xs"
+                      color="primary"
+                      variant="soft"
+                      :loading="downloadingAlbumTrackKey === itemKey(track)"
+                      @click="downloadAlbumTrack(track)"
+                    >
+                      Download
+                    </UButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </UModal>
+
+        <!-- Artist Check Modal -->
         <UModal
           v-model:open="artistCheckOpen"
-          :title="artistCheckData ? `${artistCheckData.artist} on YouTube Music` : `Checking ${artistCheckQuery}`"
+          :title="artistCheckData ? `${artistCheckData.artist} (${artistCheckData.source === 'ytm' ? 'YouTube Music' : 'Deezer'})` : `Checking ${artistCheckQuery}`"
           :ui="{ content: 'sm:max-w-2xl' }"
         >
           <template #body>
             <div class="flex flex-col gap-3">
               <UAlert v-if="artistCheckError" color="error" variant="subtle" :description="artistCheckError" />
               <div v-else-if="artistCheckLoading" class="py-8 text-center text-sm text-muted">
-                Loading artist releases from YouTube Music...
+                Loading artist releases...
               </div>
               <div v-else-if="artistCheckData && !artistCheckData.found" class="py-6 text-center text-sm text-muted">
-                Artist "{{ artistCheckData.artist }}" was not found on YouTube Music.
+                Artist "{{ artistCheckData.artist }}" was not found.
               </div>
+              <template v-else-if="artistCheckData && artistCheckData.source !== 'ytm'">
+                <p class="text-xs text-muted">
+                  {{ artistCheckData.total }} releases on Deezer
+                </p>
+                <div
+                  v-if="artistCheckData.release_groups.length === 0"
+                  class="py-6 text-center text-sm text-muted"
+                >
+                  No release groups found.
+                </div>
+                <div v-else class="max-h-96 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+                  <div
+                    v-for="rg in artistCheckData.release_groups"
+                    :key="rg.rg_id"
+                    class="flex flex-col"
+                  >
+                    <div class="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <div class="flex items-center gap-3 min-w-0 flex-1">
+                        <div class="size-10 shrink-0 overflow-hidden rounded bg-muted">
+                          <img
+                            v-if="rg.cover_url && !brokenCovers[rg.cover_url]"
+                            :src="rg.cover_url"
+                            :alt="rg.title"
+                            loading="lazy"
+                            class="h-full w-full object-cover"
+                            @error="markCoverBroken(rg.cover_url)"
+                          />
+                          <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                            <UIcon name="i-lucide-disc-3" class="size-4" />
+                          </div>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                          <p class="truncate font-medium">{{ rg.title }}</p>
+                          <p class="truncate text-xs text-muted">
+                            {{ rg.primary_type || 'Release' }}
+                            <template v-if="rg.first_release_date"> · {{ rg.first_release_date.slice(0, 4) }}</template>
+                          </p>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <UButton
+                          size="xs"
+                          color="primary"
+                          variant="soft"
+                          :disabled="addedRg[rg.rg_id] || addingRg[rg.rg_id]"
+                          :loading="addingRg[rg.rg_id]"
+                          @click="addReleaseGroupToLibrary(rg)"
+                        >
+                          {{ addedRg[rg.rg_id] ? 'Added' : 'Add album to library' }}
+                        </UButton>
+                        <UButton
+                          size="xs"
+                          color="neutral"
+                          variant="ghost"
+                          :icon="expandedRgIds[rg.rg_id] ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+                          @click="toggleReleaseGroup(rg)"
+                        >
+                          Tracks
+                        </UButton>
+                      </div>
+                    </div>
+
+                    <div
+                      v-if="expandedRgIds[rg.rg_id]"
+                      class="border-t border-default bg-elevated/30 px-3 py-2"
+                    >
+                      <UAlert v-if="rgErrors[rg.rg_id]" color="error" variant="subtle" :description="rgErrors[rg.rg_id]" />
+                      <p v-else-if="rgLoading[rg.rg_id]" class="py-2 text-xs text-muted">
+                        Loading tracks...
+                      </p>
+                      <p v-else-if="!rgTracks[rg.rg_id]?.length" class="py-2 text-xs text-muted">
+                        No tracks found.
+                      </p>
+                      <div v-else class="divide-y divide-default">
+                        <div
+                          v-for="track in rgTracks[rg.rg_id]"
+                          :key="track.recording_id || `${track.track_number}-${track.title}`"
+                          class="flex items-center justify-between gap-2 py-1.5 text-xs"
+                        >
+                          <div class="min-w-0 flex-1">
+                            <p class="truncate font-medium">
+                              <span v-if="track.track_number" class="mr-1 text-muted">{{ track.track_number }}.</span>
+                              {{ track.title }}
+                            </p>
+                          </div>
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            <UBadge v-if="track.owned" color="success" variant="subtle" size="xs">
+                              Owned
+                            </UBadge>
+                            <UBadge v-else-if="track.active" color="warning" variant="subtle" size="xs">
+                              Queued
+                            </UBadge>
+                            <template v-else>
+                              <UButton
+                                size="xs"
+                                color="neutral"
+                                variant="outline"
+                                :disabled="addedRgTracks[track.recording_id || track.title] || addingRgTrack === (track.recording_id || track.title)"
+                                :loading="addingRgTrack === (track.recording_id || track.title)"
+                                @click="addRgTrackToLibrary(rg, track)"
+                              >
+                                {{ addedRgTracks[track.recording_id || track.title] ? 'Added' : 'Add to library' }}
+                              </UButton>
+                              <UButton
+                                size="xs"
+                                color="primary"
+                                variant="soft"
+                                :loading="queueingRgTrack === (track.recording_id || track.title)"
+                                @click="queueRgTrack(track)"
+                              >
+                                Queue
+                              </UButton>
+                            </template>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
               <template v-else-if="artistCheckData">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <p class="text-xs text-muted">
-                    {{ artistCheckData.owned_count }} owned · {{ artistCheckData.missing_count }} missing ({{ artistCheckData.total }} total)
+                    {{ artistCheckData.owned_count ?? 0 }} owned · {{ artistCheckData.missing_count ?? 0 }} missing ({{ artistCheckData.total }} total)
                   </p>
                   <UFieldGroup size="xs">
                     <UButton
@@ -851,14 +1476,14 @@ onMounted(loadLibrary)
                       :variant="artistCheckFilter === 'missing' ? 'solid' : 'outline'"
                       @click="artistCheckFilter = 'missing'"
                     >
-                      Missing ({{ artistCheckData.missing_count }})
+                      Missing ({{ artistCheckData.missing_count ?? 0 }})
                     </UButton>
                     <UButton
                       :color="artistCheckFilter === 'owned' ? 'primary' : 'neutral'"
                       :variant="artistCheckFilter === 'owned' ? 'solid' : 'outline'"
                       @click="artistCheckFilter = 'owned'"
                     >
-                      Owned ({{ artistCheckData.owned_count }})
+                      Owned ({{ artistCheckData.owned_count ?? 0 }})
                     </UButton>
                   </UFieldGroup>
                 </div>

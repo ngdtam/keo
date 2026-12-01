@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from keo.catalog import CatalogError
+from keo.deezer import synthetic_mb_id
 from keo.history import decide, run_pull, sync_followed_artists, sync_watched_playlists
 from keo.library import Job
 from keo.web.deps import get_services, require_api, require_download, require_page
@@ -25,9 +26,12 @@ API = {"dependencies": [Depends(require_api)]}
 
 
 class DownloadRequest(BaseModel):
-    video_id: str
+    video_id: str | None = None
+    spotify_id: str | None = None
     title: str
     artists: list[str]
+    recording_id: str | None = None
+    allow_missing: bool = False
 
 
 def format_job_time(updated_at: str, zone: str) -> str:
@@ -53,7 +57,16 @@ def api_download(request: Request, body: DownloadRequest):
     services = get_services(request)
     require_download(services)
     artist = ", ".join(a for a in body.artists if a)
-    return queued(services.worker.submit(body.video_id, artist, body.title))
+    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, body.title, body.recording_id)
+    return queued(
+        services.worker.submit(
+            video_id,
+            artist,
+            body.title,
+            spotify_id=body.spotify_id or None,
+            allow_missing=body.allow_missing,
+        )
+    )
 
 
 def _review_candidates(services, video_id: str, q: str = "") -> tuple:

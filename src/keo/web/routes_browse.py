@@ -38,4 +38,13 @@ def api_playlist(request: Request, playlist_id: str):
 
 @router.get("/api/songs/{video_id}/radio", **API)
 def api_radio(request: Request, video_id: str):
-    return [song_json(song) for song in get_services(request).catalog.radio(video_id)]
+    services = get_services(request)
+    target_id = video_id
+    if video_id.startswith(("mb:", "dz:")):
+        song = services.library.get_song_by_identifier("video", video_id)
+        if song is not None:
+            matches = services.catalog.search(f"{song.artist} {song.title}".strip())
+            if not matches:
+                return []
+            target_id = matches[0].video_id
+    return [song_json(song) for song in services.catalog.radio(target_id)]

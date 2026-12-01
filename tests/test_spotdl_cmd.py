@@ -305,3 +305,18 @@ def test_download_pairs_youtube_music_url_with_spotify_url(paths, tmp_path):
     res = spotdl.download(URL, None, video_id="vid1")
     assert res.ok is True
     assert f"https://music.youtube.com/watch?v=vid1|{URL}" in seen[0]
+
+
+def test_download_skips_youtube_music_url_for_synthetic_mb_video_id(paths):
+    seen = []
+
+    def runner(args, **kwargs):
+        seen.append(args)
+        paths.archive.write_text(URL + "\n", encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
+
+    spotdl = Spotdl(SpotdlSettings(), paths, runner=runner)
+    res = spotdl.download(URL, None, video_id="mb:rec1")
+    assert res.ok is True
+    assert URL in seen[0]
+    assert not any("music.youtube.com" in arg for arg in seen[0])

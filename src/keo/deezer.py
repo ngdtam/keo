@@ -1,0 +1,212 @@
+"""Deezer Public API metadata client (zero-auth, fast album/track discovery)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+_BASE_URL = "https://api.deezer.com"
+_USER_AGENT = "keo/0.1.0 (https://github.com/ngdtam/keo)"
+_REQUEST_TIMEOUT = 15
+
+
+class DeezerError(Exception):
+    """Deezer Public API request failed."""
+
+
+@dataclass(frozen=True)
+class ReleaseGroup:
+    rg_id: str
+    title: str
+    artist: str
+    primary_type: str
+    first_release_date: str
+    cover_url: str
+
+
+@dataclass(frozen=True)
+class MBTrack:
+    recording_id: str
+    title: str
+    artist: str
+    album: str
+    rg_id: str
+    album_type: str
+    track_number: int
+    track_count: int
+    cover_url: str
+    disc_number: int = 1
+
+
+def synthetic_mb_id(artist: str, title: str, recording_id: str | None = None) -> str:
+    """Return a stable synthetic ``mb:`` identifier for external catalog tracks."""
+    rec = (recording_id or "").strip()
+    if rec:
+        return f"mb:{rec}"
+    digest = hashlib.sha1(f"{artist}\0{title}".encode("utf-8")).hexdigest()[:12]
+    return f"mb:{digest}"
+
+
+def _default_fetch(url: str) -> dict[str, Any]:
+    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=_REQUEST_TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+class Deezer:
+    """Metadata client for Deezer Public API returning ReleaseGroup and MBTrack shapes."""
+
+    def __init__(self, fetcher: Callable[[str], dict[str, Any]] | None = None) -> None:
+        self._fetcher = fetcher or _default_fetch
+
+    def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        url = f"{_BASE_URL}/{path.lstrip('/')}"
+        if params:
+            url = f"{url}?{urllib.parse.urlencode(params)}"
+        try:
+            data = self._fetcher(url)
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            ValueError,
+        ) as exc:
+            raise DeezerError(f"Deezer request failed: {exc}") from exc
+        if isinstance(data, dict) and isinstance(data.get("error"), dict):
+            msg = data["error"].get("message") or data["error"].get("type") or "API error"
+            raise DeezerError(f"Deezer API error: {msg}")
+        return data
+
+    def artist_release_groups(
+        self, query: str, limit: int = 50
+    ) -> tuple[str | None, str, list[ReleaseGroup]]:
+        q = query.strip()
+        if not q:
+            return None, "", []
+        artist_data = self._get("search/artist", {"q": q, "limit": 1})
+        artists = artist_data.get("data") or []
+        if not artists:
+            return None, "", []
+        artist = artists[0]
+        aid = str(artist.get("id") or "")
+        if not aid:
+            return None, "", []
+        artist_name = str(artist.get("name") or q)
+        albums_data = self._get(f"artist/{aid}/albums", {"limit": limit})
+        groups = [
+            _album_to_rg(item, fallback_artist=artist_name)
+            for item in (albums_data.get("data") or [])
+            if item.get("id")
+        ]
+        return aid, artist_name, groups
+
+    def release_group_tracks(
+        self,
+        rg_id: str,
+        *,
+        album_title: str = "",
+        artist_name: str = "",
+        album_type: str = "",
+    ) -> list[MBTrack]:
+        rid = (rg_id or "").strip()
+        if not rid:
+            return []
+        data = self._get(f"album/{rid}")
+        raw_tracks = ((data.get("tracks") or {}).get("data") or [])
+        if not raw_tracks:
+            return []
+        total = len(raw_tracks)
+        resolved_album = album_title or str(data.get("title") or "")
+        resolved_type = (album_type or str(data.get("record_type") or "")).lower()
+        fallback_artist = str((data.get("artist") or {}).get("name") or artist_name)
+        cover = str(data.get("cover_medium") or data.get("cover") or "")
+
+        tracks: list[MBTrack] = []
+        for idx, tr in enumerate(raw_tracks, start=1):
+            tid = str(tr.get("id") or "")
+            title = str(tr.get("title") or "")
+            tr_artist = str((tr.get("artist") or {}).get("name") or fallback_artist)
+            pos = tr.get("track_position")
+            track_num = int(pos) if isinstance(pos, int) and pos > 0 else idx
+            disc = tr.get("disk_number")
+            disc_num = int(disc) if isinstance(disc, int) and disc > 0 else 1
+            tracks.append(
+                MBTrack(
+                    recording_id=tid,
+                    title=title,
+                    artist=tr_artist,
+                    album=resolved_album,
+                    rg_id=rid,
+                    album_type=resolved_type,
+                    track_number=track_num,
+                    track_count=total,
+                    cover_url=cover,
+                    disc_number=disc_num,
+                )
+            )
+        return tracks
+
+    def search_albums(self, query: str, limit: int = 10) -> list[ReleaseGroup]:
+        q = query.strip()
+        if not q:
+            return []
+        data = self._get("search/album", {"q": q, "limit": limit})
+        return [
+            _album_to_rg(item)
+            for item in (data.get("data") or [])
+            if item.get("id")
+        ]
+
+    def search_tracks(self, query: str, limit: int = 20) -> list[MBTrack]:
+        q = query.strip()
+        if not q:
+            return []
+        data = self._get("search/track", {"q": q, "limit": limit})
+        tracks: list[MBTrack] = []
+        for item in (data.get("data") or []):
+            tid = str(item.get("id") or "")
+            if not tid:
+                continue
+            alb = item.get("album") or {}
+            alb_id = str(alb.get("id") or "")
+            tr_artist = str((item.get("artist") or {}).get("name") or "")
+            pos = item.get("track_position")
+            track_num = int(pos) if isinstance(pos, int) and pos > 0 else 1
+            disc = item.get("disk_number")
+            disc_num = int(disc) if isinstance(disc, int) and disc > 0 else 1
+            tracks.append(
+                MBTrack(
+                    recording_id=tid,
+                    title=str(item.get("title") or ""),
+                    artist=tr_artist,
+                    album=str(alb.get("title") or ""),
+                    rg_id=alb_id,
+                    album_type="",
+                    track_number=track_num,
+                    track_count=0,
+                    cover_url=str(alb.get("cover_medium") or alb.get("cover") or ""),
+                    disc_number=disc_num,
+                )
+            )
+        return tracks
+
+
+def _album_to_rg(item: dict[str, Any], *, fallback_artist: str = "") -> ReleaseGroup:
+    raw_type = str(item.get("record_type") or "album").lower()
+    primary_type = "EP" if raw_type == "ep" else raw_type.capitalize()
+    artist = str((item.get("artist") or {}).get("name") or fallback_artist)
+    return ReleaseGroup(
+        rg_id=str(item.get("id") or ""),
+        title=str(item.get("title") or ""),
+        artist=artist,
+        primary_type=primary_type,
+        first_release_date=str(item.get("release_date") or ""),
+        cover_url=str(item.get("cover_medium") or item.get("cover") or ""),
+    )

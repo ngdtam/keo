@@ -1,0 +1,147 @@
+# Kéo Feature & Function Inventory
+
+Read this file before adding, changing, or removing code so existing features, routes, and database contracts are not accidentally broken or duplicated.
+
+---
+
+## 1. Entry Points & Runtime (`src/keo/`)
+
+| Module | Functions / Classes | Responsibility |
+|---|---|---|
+| `src/keo/main.py` | `build_app()` | FastAPI factory (`uvicorn --factory keo.main:build_app`). Loads `Settings`, initializes `Library`, `Spotdl`, `CookieGate`, `Worker`, `Catalog`, `Scheduler`, wires webhook/media-refresh callbacks, and starts/stops `Worker` + `Scheduler` in app lifespan. |
+| `src/keo/reset_password.py` | `reset_password()`, `main()` | CLI command (`keo-reset-password`). Resets password in `keo.db` back to `KEO_TOKEN` (if set) or clears password to re-open `/setup`, preserving library data and API key. |
+| `src/keo/records.py` | `SongRow`, `PlaylistRef`, `MoodRef`, `HistoryItem` | Immutable dataclasses shared across catalog, history, and library modules. |
+
+---
+
+## 2. Configuration & Auth Gate (`src/keo/config.py`, `src/keo/cookies.py`)
+
+| Module | Functions / Classes | Responsibility |
+|---|---|---|
+| `src/keo/config.py` | `SpotdlSettings`, `Settings`, `ConfigError`, `load_settings()` | Reads environment variables (`KEO_TOKEN`, `KEO_USERNAME`, `KEO_API_KEY`, `KEO_RESET_PASSWORD`, `KEO_MUSIC_DIR`, `KEO_DATA_DIR`, `KEO_CONFIG`, `KEO_YTM_AUTH`, `KEO_YTM_CLIENT_ID`, `KEO_YTM_CLIENT_SECRET`, `TZ`) and `keo.toml`. Prefers `data/browser.json` over `KEO_YTM_AUTH`. Validates enum choices, bitrates, audio/lyrics providers, OAuth fields, and file existence. |
+| `src/keo/config.py` | `auth_gaps()`, `cookie_ready()`, `is_premium()`, `apply_choice()`, `save_choice()`, `save_cookie_file()`, `save_recycle_days()`, `save_integrations()` | Validates YouTube Music browser/OAuth JSON fields without network calls; persists single-button `SpotdlSettings` edits, `cookie_file`, `recycle_days`, `notify_url`, and `media_refresh_url` in place into `keo.toml`. |
+| `src/keo/cookies.py` | `CookieGate`, `live_probe()`, `classify()`, `settings_are_premium()` | Probes YouTube Music via `yt_dlp` against `PROBE_URL` to classify `cookies.txt` as `premium` (formats `141`/`774`), `free`, `expired`, or `unknown`. Caches valid premium checks for 30 minutes (`FRESH_SECONDS = 1800`) and blocks premium downloads (`opus`/`m4a` or `bitrate = "disable"`) when cookies are missing, expired, or non-Premium. |
+
+---
+
+## 3. Catalogs (`src/keo/catalog.py`, `src/keo/deezer.py`)
+
+### YouTube Music Catalog (`src/keo/catalog.py`)
+
+| Function / Method | Responsibility |
+|---|---|
+| `open_ytmusic(auth_path, client_id, client_secret)` | Opens `YTMusic` using browser headers JSON or OAuth JSON (`refresh_token` + `OAuthCredentials`). |
+| `Catalog.is_configured()`, `Catalog.use(ytm)` | Thread-safe hot-swap and status check for the `YTMusic` client. |
+| `Catalog.search(query)` | Searches YouTube Music songs (`filter="songs"`, limit 20). |
+| `Catalog.suggestions(query)` | Fetches search autocomplete suggestions. |
+| `Catalog.charts()` | Fetches Vietnam (`VN`) charts (`daily`, `weekly`, `videos` carousels). |
+| `Catalog.moods()` | Fetches mood and genre categories grouped by section. |
+| `Catalog.mood_playlists(params)` | Fetches playlists for a mood/genre category (uses raw `browse` request on `FEmusic_moods_and_genres_category` to avoid `ytmusicapi` crashes on song/video shelves). |
+| `Catalog.playlist(playlist_id)` | Fetches a playlist (100 tracks) or Liked Music (`LM` / `liked` via `get_liked_songs`). |
+| `Catalog.find_artist(query)` | Searches top artist match (`filter="artists"`, limit 1) returning `(channel_id, name)`. |
+| `Catalog.artist_releases(channel_id)` | Collects deduplicated songs from an artist's top songs, up to 3 latest singles, and up to 2 latest albums. |
+| `Catalog.radio(video_id)` | Fetches watch playlist / song radio (limit 25). |
+| `Catalog.history()` | Fetches user's YouTube Music play history items with `played_label` (`Today`, `Yesterday`, `This week`, etc.). |
+
+### Deezer Public API (`src/keo/deezer.py`)
+
+| Function / Class | Responsibility |
+|---|---|
+| `ReleaseGroup`, `MBTrack`, `DeezerError`, `synthetic_mb_id()` | Immutable metadata dataclasses (`ReleaseGroup` for albums/EPs/singles + `cover_medium` URLs; `MBTrack` for tracklist items including `track_number` and `disc_number`), request failure exception, and stable `mb:` synthetic ID generator. |
+| `Deezer.artist_release_groups(query, limit=50)` | Searches Deezer for the top matching artist and lists their albums/EPs/singles, returning `(artist_id, artist_name, list[ReleaseGroup])`. |
+| `Deezer.release_group_tracks(rg_id, *, album_title="", artist_name="", album_type="")` | Fetches `/album/{rg_id}` tracklist in order with `track_number`, `disc_number`, and `cover_url`. |
+| `Deezer.search_albums(query, limit=10)` | Searches Deezer albums (`/search/album`) returning `list[ReleaseGroup]`. |
+| `Deezer.search_tracks(query, limit=20)` | Searches Deezer tracks (`/search/track`) returning `list[MBTrack]`. |
+
+---
+
+## 4. Download Pipeline & Matching (`src/keo/jobs.py`, `src/keo/spotdl_cmd.py`, `src/keo/youtube_dl.py`, `src/keo/match.py`, `src/keo/archive.py`)
+
+| Module | Functions / Classes | Responsibility |
+|---|---|---|
+| `src/keo/jobs.py` | `Worker` (`submit`, `retry`, `backoff_status`, `run_once`, `start`, `stop`) | Single-thread background download worker. `submit(..., allow_missing=False)` checks `_is_owned_for_submit()`, allowing downloads for bookmarked `songs` rows whose `audio_path` is `None` when `allow_missing=True`. Checks disk free space (`MIN_FREE_BYTES = 100 MB`), enforces `CookieGate` for premium settings, matches tracks on Spotify via `Spotdl.lookup()` and `is_close()`, downloads via `Spotdl.download()`, and falls back to `download_youtube_audio()` (`yt-dlp`) when Spotify has no metadata, has a weak match, `source == "youtube"`, or spotDL fails after one delayed retry (`120s`). Tracks exponential provider backoff (`60s, 300s, 900s, 3600s`) on HTTP 429 / rate limit / expired cookie errors. Triggers `on_success` (media server refresh) and `on_failure` (webhook notification). |
+| `src/keo/spotdl_cmd.py` | `Spotdl` (`lookup`, `download`, `use`), `build_args()`, `parse_save_output()`, `Paths` | Serializes `spotdl` subprocess executions with isolated `HOME` (`data/spotdl-home`). Verifies download completion against `data/archive.txt`. Supports `https://music.youtube.com/watch?v={video_id}\|{spotify_url}` direct pairing for YouTube IDs, while passing `{spotify_url}` alone when `video_id` is absent or starts with `mb:`. |
+| `src/keo/youtube_dl.py` | `download_youtube_audio()`, `build_yt_dlp_args()`, `format_output_template()`, `sanitize_filename()`, `write_tags()` | Direct YouTube audio fallback via `yt-dlp` (`--extract-audio`, `--embed-metadata`, `--embed-thumbnail`), honoring `output_template`, `max_filename_length`, and `cookie_file`, plus writing artist/title tags with `mutagen`. Uses `ytsearch1:{artist} - {title}` instead of a watch URL when `video_id` is empty or starts with `mb:`. |
+| `src/keo/match.py` | `Name`, `normalize()`, `is_close()` | NFKC casefold normalization stripping `feat.`/`ft.` clauses and punctuation; checks exact normalized title match and word-boundary artist containment. |
+| `src/keo/archive.py` | `track_id()`, `archive_ids()`, `drop_track()` | Reads and prunes Spotify track IDs in spotDL's `archive.txt`. |
+
+---
+
+## 5. SQLite Store (`src/keo/library.py`)
+
+Single SQLite connection (`data/keo.db`, WAL mode, schema v11) serialized by `Library._lock`.
+
+### Tables
+- `songs`: `id, video_id, artist_key, title_key, spotify_id, artist, title, audio_path, audio_mtime, audio_size, audio_card, audio_details, has_cover, album, mb_release_group_id, cover_url, album_type, track_number, disc_number`
+- `jobs`: `id, video_id, artist, title, spotify_url, spotify_id, status ('queued'|'running'|'succeeded'|'failed'), source ('manual'|'history'|'review'|'library'|'youtube'), error, created_at, updated_at, format, premium` (partial unique index `jobs_one_active` on `video_id WHERE status IN ('queued', 'running')`)
+- `review`: `video_id, heard_artist, heard_title, candidate_artist, candidate_title, spotify_url, spotify_id, reason ('pending'|'close_match'|'weak_match'|'no_metadata'), created_at`
+- `dismissed`: `video_id, created_at` (permanent dismissals skipped by future history/playlist/artist syncs)
+- `watched_playlists`: `playlist_id, title, auto_queue, last_synced_at, created_at`
+- `followed_artists`: `channel_id, name, last_synced_at, created_at`
+- `history_pulls` & `history_items`: pull timestamps/status and individual played items
+- `events`: `id, created_at, song, kind, detail` (activity log)
+- `scheduled_tasks`: `name, interval_hours, last_run`
+- `auth_user`: single row (`id = 1`) storing `username, password_hash (PBKDF2-HMAC-SHA512), salt, api_key, api_key_rotated, session_secret, updated_at`
+
+### Key `Library` Methods
+- **Ownership & Songs**: `is_owned()` (matches `video_id`, job-linked `spotify_id`, normalized `(artist_key, title_key)`, artist token overlap, or artist in filename), `is_owned_spotify()`, `has_spotify()`, `has_song()`, `audio_path()`, `song_title()`, `set_audio_path()`, `set_song_audio_path()` (supports `None` to clear audio path & cache metadata without deleting row), `drop_archive_track()`, `forget_spotify()`, `forget_video()`, `forget_song()`, `list_songs()`, `get_song()`, `get_song_by_identifier()`, `upsert_scanned_song()`, `add_to_library()` (bookmarks tracks/albums in `songs` without creating a download job or setting `audio_path`, upserting by `video_id` or normalized `(artist_key, title_key)` and backfilling album/track/disc metadata via `COALESCE`), `link_song()` (links/merges local unmatched song to a YouTube `video_id`), `set_audio_cache()`, `set_song_album()`, `set_song_spotify_id()`, `sync_song_metadata()`, `clear_missing_audio()`, `mark_owned()` (inserts or updates `video_id`/`spotify_id` on matching `video_id` or `(artist_key, title_key)` rows without overwriting existing IDs)
+- **Jobs**: `enqueue()`, `claim_next()`, `set_candidate()`, `finish()`, `get_job()`, `list_jobs()`, `active_job()`, `count_active_jobs()`, `retry()`, `requeue_running()`, `drop_spotify_jobs()`, `drop_video_jobs()`
+- **Review & Discovery**: `add_review()`, `get_review()`, `list_review()`, `dismiss()`, `is_dismissed()`, `watch_playlist()`, `unwatch_playlist()`, `list_watched_playlists()`, `set_watched_playlist_synced()`, `follow_artist()`, `unfollow_artist()`, `list_followed_artists()`, `set_followed_artist_synced()`
+- **History, Events & Maintenance**: `record_pull()`, `has_ok_pull_on()`, `last_pull()`, `count_recent()`, `count_today()`, `record_event()`, `list_events()`, `housekeep()` (trims pulls/events > 30 days and finished jobs > 500), `record_task_run()`, `list_tasks()`
+- **Auth**: `get_auth_user()`, `needs_setup()`, `ensure_auth_user()`, `verify_user()`, `create_initial_user()`, `ensure_session_secret()`, `reset_auth_password()`, `update_credentials()`, `reset_api_key()`
+
+---
+
+## 6. Filesystem, Media Metadata, Recycle Bin & System (`src/keo/scan.py`, `src/keo/audio_info.py`, `src/keo/recycle.py`, `src/keo/system.py`, `src/keo/notify.py`)
+
+| Module | Functions / Classes | Responsibility |
+|---|---|---|
+| `src/keo/scan.py` | `scan()`, `refresh_song_cache()`, `read_tags()`, `read_album_tag()`, `read_spotify_id_tag()`, `plan_organize()`, `organize_library()` | Walks `music_dir` (ignoring `.recycle`), clears missing file paths in DB, reads tags via `mutagen` (falling back to `Artist - Title` filename stem), recovers Spotify IDs from `WOAS`/URL tags, caches `AudioView` + cover presence + album tag, and previews/executes file + `.lrc` sidecar renames according to `output_template` (cleaning empty directories). |
+| `src/keo/audio_info.py` | `load()`, `view_track()`, `cover_bytes()`, `reset_cache()`, `AudioView` | Parses codec, profile, bitrate (including Ogg Opus container bitrate fallback), sample rate, channels, bit depth, and duration via `pymediainfo`, and extracts embedded cover art (`APIC`, `covr`, FLAC `Picture`) via `mutagen`. |
+| `src/keo/recycle.py` | `move_to_recycle()`, `list_recycle()`, `restore_from_recycle()`, `delete_from_recycle()`, `empty_recycle()`, `cleanup_recycle()` | Manages soft-deleted audio files (and `.lrc` sidecars) under `music/.recycle/` with collision-safe timestamps, path-traversal protection, restore + rescan, and retention-based auto-cleanup (`recycle_days`). |
+| `src/keo/history.py` | `Scheduler`, `HistoryProgress`, `run_pull()`, `decide()`, `sync_watched_playlists()`, `sync_followed_artists()`, `is_due()` | Background scheduler ticking every 60s. At `history_hour` (default 22:00 local `TZ`), runs daily library scan, recycle bin sweep, DB housekeeping, watched playlist sync (to review or auto-queue), followed artist release sync (to review), weekly backup, and YouTube Music history pull (`Today`, `Yesterday`, `This week` shelves -> review queue). |
+| `src/keo/system.py` | `backup_data()`, `last_backup_date()`, `check_package_updates()`, `run_health_checks()` | Online SQLite backup (`keo.db`, `archive.txt`, `keo.toml`) into `data/backups/YYYY-MM-DD` (retaining last 4 backups); checks PyPI for `yt-dlp`, `ytmusicapi`, `spotdl`, `pymediainfo` updates; reports health checks (YTM auth, cookies, API key length, music dir writability & free disk space, `ffmpeg`, package versions, last history pull, worker backoff). |
+| `src/keo/notify.py` | `send_notification()`, `trigger_media_refresh()` | Sends download-failure POST webhooks (Discord-formatted or generic/ntfy/Gotify JSON) and download-success GET requests to refresh media servers (Navidrome/Subsonic, Jellyfin, Plex). |
+
+---
+
+## 7. Web App & HTTP Endpoints (`src/keo/web/`)
+
+### Authentication (`src/keo/web/auth.py`, `src/keo/web/deps.py`)
+- **3-Way API Key + Session Cookie**: `is_authorized()` accepts `?apikey=`, `X-Api-Key` header, `Authorization: Bearer <key>`, or HMAC-signed `keo_session` cookie (`secure=True` over HTTPS; `POST /api/auth/login` rate-limits at 10 failed attempts / 60s per IP).
+- **First-Run Setup Guard**: When `library.needs_setup()` is true, SPA requests redirect (`303`) to `/setup`. Unauthenticated SPA requests redirect to `/login`.
+
+### JSON API & Form Routes
+
+| Area | Endpoints | Implementation |
+|---|---|---|
+| **System & Dashboard** | `GET /ping`, `GET /api/system/status`, `GET /api/dashboard` | `app.py`, `routes_api.py` |
+| **Auth & Setup** | `GET /api/auth/status`, `POST /api/auth/setup`, `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/credentials`, `POST /api/auth/api-key/reset` | `routes_api.py` |
+| **Search & Browse** | `GET /api/search` (supports optional `source=deezer\|musicbrainz\|ytm`; returns legacy YTM list when omitted, `{source, songs, albums}` annotated with `in_library`/`owned`/`active` when set, falling back to YTM on empty/failed Deezer), `GET /api/suggestions`, `GET /api/charts`, `GET /api/moods`, `GET /api/moods/{params}`, `GET /api/playlists/{playlist_id}`, `GET /api/songs/{video_id}/radio` (resolves `mb:`/`dz:` IDs via YTM search) | `routes_search.py`, `routes_browse.py` |
+| **Library & Songs** | `GET /api/library` (filters: `all`, `missing`, `upgradable`, `unmatched`, `in_album`, `no_album`; sort: `artist`, `title`, `size`; query `q`; `artist` filter; `view`: `all` \| `non-albums`; returns `rows`, `non_album_rows`, `albums` grouped by `mb_release_group_id` or `(album, primary_artist)` routing `album`/`ep` to Albums and `single` to Non-albums, sorted by `disc_number`/`track_number`, with `Bookmarked` vs `Missing` status), `GET /api/library/{kind}/{ident}`, `DELETE /api/library/{kind}/{ident}` (`scope=file\|library`), `GET /api/library/{kind}/{ident}/cover`, `GET /library/{kind}/{ident}/cover`, `POST /library/{kind}/{ident}/delete`, `POST /library/song/{ident}/link`, `POST /api/library/tracks` (bookmark track without downloading), `POST /api/library/albums` (bookmark album via Deezer `rg_id` or explicit `tracks`), `GET /api/library/release-group/{rg_id}/tracks` (Deezer tracklist with `owned` requiring `audio_path` and `active` job status), `POST /api/library/spotify/{spotify_id}/download`, `POST /api/library/video/{video_id}/download`, `POST /library/redownload-missing`, `POST /library/upgrade-all`, `POST /api/library/rescan`, `POST /library/rescan`, `POST /api/library/bulk`, `POST /library/bulk` (`redownload` / `delete`), `GET /api/library/artist-check` (Deezer releases first, YTM tracks fallback), `POST /api/library/{kind}/{ident}/check-album` | `routes_api.py`, `routes_library.py` |
+| **Organize & Trash** | `GET /api/library/organize/preview`, `POST /api/library/organize`, `POST /library/organize`, `GET /api/library/trash`, `POST /api/library/trash/restore`, `POST /library/trash/restore`, `DELETE /api/library/trash/{name}`, `POST /library/trash/delete`, `DELETE /api/library/trash`, `POST /library/trash/empty` | `routes_api.py`, `routes_library.py` |
+| **Downloads, Review & Discovery** | `POST /api/downloads` (optional `video_id`, supports `recording_id` -> `mb:{recording_id}` or SHA-1 `mb:{digest}`, plus `allow_missing`), `GET /api/review`, `GET /api/review/full`, `GET /api/review/{video_id}/candidates`, `POST /review/{video_id}/pick`, `POST /api/review/{video_id}/download`, `POST /api/review/{video_id}/download-youtube`, `POST /api/review/{video_id}/dismiss`, `POST /api/history/pull`, `GET /api/history/status`, `POST /api/review/playlists`, `POST /review/playlists/watch`, `POST /api/review/playlists/sync`, `POST /review/playlists/sync`, `DELETE /api/review/playlists/{playlist_id}`, `POST /review/playlists/{playlist_id}/unwatch`, `POST /api/review/artists`, `POST /review/artists/follow`, `POST /api/review/artists/sync`, `POST /review/artists/sync`, `DELETE /api/review/artists/{channel_id}`, `POST /review/artists/{channel_id}/unfollow`, `GET /api/activity`, `GET /api/jobs`, `POST /api/jobs/{job_id}/retry`, `GET /jobs` | `routes_api.py`, `routes_queue.py` |
+| **Settings & Maintenance** | `GET /api/settings`, `POST /settings`, `POST /api/settings/ytm` (raw headers or `browser.json` upload), `POST /settings/cookie`, `POST /settings/cookie/check`, `POST /settings/integrations`, `POST /settings/backup`, `POST /settings/check-updates`, `POST /api/settings/tasks/{name}/run`, `POST /settings/tasks/{name}/run` (`history_pull`, `library_scan`, `recycle_sweep`, `housekeeping`, `backup`) | `routes_api.py`, `routes_settings.py` |
+
+---
+
+## 8. Frontend SPA (`ui/src/`)
+
+Vue 3 + Vue Router + Nuxt UI v4 (`@nuxt/ui`), built to `src/keo/web/ui_dist`.
+
+| File / Route | Features |
+|---|---|
+| `App.vue` | Collapsible/resizable `UDashboardSidebar` with live badge counts (`Review` waiting count, `Activity` active jobs count, `Settings` warning indicator), `Cmd+K` (`meta_k`) search shortcut, color mode switcher, and sign-out button. |
+| `pages/SetupPage.vue` (`/setup`) | 2-step first-run onboarding wizard: Step 1 creates admin username & password; Step 2 connects YouTube Music (paste `/browse` request headers or upload `browser.json`) and optional YouTube Music Premium `cookies.txt` (with one-click switch to Opus + best bitrate). |
+| `pages/LoginPage.vue` (`/login`) | Username/password sign-in with "Remember me", redirect to `/setup` if unconfigured, and link to password reset docs. |
+| `pages/HomePage.vue` (`/`) | Dashboard overview cards for Review queue count, Library count/size/missing, Jobs (queued/running/failed + attention list), and auth/config warning alerts. |
+| `pages/LibraryPage.vue` (`/library`) | `Albums` / `Non-albums` view toggle (`?view=`); Grid (with adjustable cover size slider persisted in `localStorage`) and List views (`localStorage`); filter tabs (`All`, `Missing`, `Upgradable`, `Unmatched`); artist/title/album search; sort (`Artist`, `Title`, `Size`); artist filter banner; Album Detail Modal (`owned_count / track_count`, tracklist ordered by disc/track, per-track `Download`, `Download missing`); Artist Check Modal supporting Deezer releases (lazy-loaded tracklists, `Add album to library`, per-track `Add to library` & `Queue` via `recording_id`) and YouTube Music fallback (`All`/`Missing`/`Owned` tabs + `Queue`); `Single` label in Non-albums, `Bookmarked` vs `Missing` badges, per-song `Check album` lookup & source badges; bulk selection bar (`Re-download selected`, `Delete selected`); toolbar actions (`Rescan`, `Preview rename`, `Organize`, `Trash`, `Re-download missing`, `Upgrade all`). |
+| `pages/SongDetailPage.vue` (`/library/:kind/:ident`) | Cover art (with `@error` fallback), status/quality/size badges (`Bookmarked` & `Missing` download support), Audio details card (MediaInfo properties, file path, Spotify ID, Video ID), Radio link, Download button (when missing/bookmarked), `Remove file` (to trash) vs `Remove from library` buttons, YouTube Music candidate search & manual link form for unmatched local files (`kind === 'song'`), and per-song download job history table with expandable spotDL output and Retry button. |
+| `pages/OrganizePreviewPage.vue` (`/library/organize/preview`) | Displays current `output_template`, table of planned relative path renames (`- src` / `+ dst`), and `Apply renames` button. |
+| `pages/TrashPage.vue` (`/library/trash`) | Shows retention policy (`recycle_days`), table of files in `.recycle/`, per-file `Restore` and `Delete permanently` buttons, and `Empty trash` button. |
+| `pages/SearchPage.vue` (`/search`) | `Deezer` / `YouTube Music` source toggle (`?source=`), debounced YouTube Music search suggestions (`<datalist>`), Deezer **Albums** grid (`Add to library` / `In library` and `View tracks` modal with `Owned`/`Queued` badges, `Add`, and `Download`), and **Songs** list via `SongList.vue`. |
+| `components/SongList.vue` | Renders search/browse song rows with `Radio` link (when `video_id` is present), `Add to library` (`In library` when tracked), and `Download` (`Owned`/`Queued` badges, `allow_missing: true` and `recording_id` support) + progress bar. |
+| `pages/BrowsePage.vue` (`/charts`, `/moods`, `/moods/:params`, `/playlists/:id`, `/songs/:videoId/radio`) | Multi-mode browser for Vietnam charts, Moods & genres sections, mood playlists, playlist tracklists, and song radio tracklists. |
+| `pages/ReviewPage.vue` (`/review`, `/review/:videoId/pick`) | `Check history now` button with live polling progress bar; review items list with `Download` (spotDL), `YouTube` (direct yt-dlp), `Pick match` (candidate picker at `/review/:videoId/pick`), and `Dismiss`; Watched playlists card (add by ID/URL, `Auto-queue new tracks` toggle, `Sync now`, `Unwatch`); Followed artists card (add by name/channel URL, `Sync now`, `Unfollow`). |
+| `pages/ActivityPage.vue` (`/activity`) | Auto-polling download jobs table (with progress bar, expandable error details, and `Retry` button) and history events log (`downloaded`, `failed`, `deleted`, `restored`, `reset`). |
+| `pages/SettingsPage.vue` (`/settings`) | **Security & API** (change username/password, view/copy/regenerate API key, links to `/docs` and `/openapi.json`); **YouTube Music & Cookies** (auth alerts, upload/check `cookies.txt`, inline form to paste browser headers or upload `browser.json`); **System** (health check alerts, last backup date, `Run backup now`, `Check yt-dlp & spotDL updates`); **Scheduled tasks** (`Run now` for `history_pull`, `library_scan`, `recycle_sweep`, `housekeeping`, `backup`); **Audio & spotDL** button groups (`Format`, `Bitrate`, `Audio`, `Lyrics`, `Album type`, `Filename restrict`, boolean flags); **Integrations & Recycle bin** (`Trash retention (days)`, `Notify webhook URL`, `Media server refresh URL`). |

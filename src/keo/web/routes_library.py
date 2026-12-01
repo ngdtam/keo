@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from pydantic import BaseModel
 
 from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
+from keo.deezer import DeezerError, synthetic_mb_id
 from keo.library import Job, Song, inside_music, unique_title_file
-from keo.match import Name, is_close
+from keo.match import Name, is_close, normalize
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -39,11 +42,13 @@ def _live(jobs: list[Job]) -> str | None:
     return None
 
 
-def _indicator(live: str | None, path: Path | None) -> tuple[str, str]:
+def _indicator(live: str | None, path: Path | None, *, has_jobs: bool = True) -> tuple[str, str]:
     if live:
         return "yellow", live
     if path is not None and path.is_file():
         return "green", "On disk"
+    if not has_jobs:
+        return "blue", "Bookmarked"
     return "red", "Missing"
 
 
@@ -95,7 +100,7 @@ def _known_file(services, ident: str, jobs: list[Job], song: Song | None = None)
 def _row(services, key: tuple[str, str], jobs: list[Job], song: Song | None = None) -> SimpleNamespace:
     kind, ident = key
     path = _known_file(services, ident, jobs, song=song)
-    color, label = _indicator(_live(jobs), path)
+    color, label = _indicator(_live(jobs), path, has_jobs=bool(jobs))
     href = f"/library/{kind}/{ident}"
     artist = song.artist if song is not None else jobs[0].artist
     title = song.title if song is not None else jobs[0].title
@@ -113,11 +118,21 @@ def _row(services, key: tuple[str, str], jobs: list[Job], song: Song | None = No
         size = path.stat().st_size if path else None
 
     album = song.album or "" if song is not None else ""
+    mb_release_group_id = (song.mb_release_group_id or "") if song is not None else ""
+    cover_url = (song.cover_url or "") if song is not None else ""
+    album_type = (song.album_type or "") if song is not None else ""
+    track_number = song.track_number if song is not None else None
+    disc_number = song.disc_number if song is not None else None
+    if not cover and cover_url:
+        cover = cover_url
     spotify_id = (song.spotify_id if song is not None else None) or (jobs[0].spotify_id if jobs else None) or ""
     video_id = (song.video_id if song is not None else None) or (jobs[0].video_id if jobs else None) or ""
     return SimpleNamespace(
         href=href, color=color, label=label, artist=artist, title=title,
-        album=album, path=str(path) if path else "", size=size,
+        album=album, mb_release_group_id=mb_release_group_id,
+        cover_url=cover_url, album_type=album_type,
+        track_number=track_number, disc_number=disc_number,
+        path=str(path) if path else "", size=size,
         size_human=_format_bytes(size) if size is not None else "",
         can_delete=True, ident=ident, cover=cover, kind=kind,
         spotify_id=spotify_id, video_id=video_id,
@@ -143,7 +158,7 @@ def _matching_jobs(services, kind: str, ident: str) -> list[Job]:
         job for job in services.library.list_jobs(limit=1000)
         if (
             job.spotify_id == ident if kind == "spotify"
-            else (job.spotify_id is None and job.video_id == ident) if kind == "video"
+            else job.video_id == ident if kind == "video"
             else False
         )
     ]
@@ -195,12 +210,23 @@ def _is_upgradable(row: SimpleNamespace, settings) -> bool:
 
 def _collect_rows(services) -> list[SimpleNamespace]:
     jobs_by_key = dict(_groups(services.library.list_jobs(limit=1000)))
+    key_by_video = {
+        job.video_id: key
+        for key, jobs in jobs_by_key.items()
+        for job in jobs
+        if job.video_id
+    }
     seen: set[tuple[str, str]] = set()
     rows = []
     for song in services.library.list_songs():
         key = _song_key(song)
         seen.add(key)
-        rows.append(_row(services, key, jobs_by_key.get(key, []), song=song))
+        matched_jobs = jobs_by_key.get(key, [])
+        if not matched_jobs and song.video_id and song.video_id in key_by_video:
+            alt_key = key_by_video[song.video_id]
+            seen.add(alt_key)
+            matched_jobs = jobs_by_key.get(alt_key, [])
+        rows.append(_row(services, key, matched_jobs, song=song))
     for key, jobs in jobs_by_key.items():
         if key not in seen:
             rows.append(_row(services, key, jobs))
@@ -229,64 +255,151 @@ def _library_stats(rows: list[SimpleNamespace]) -> str:
     return " · ".join(parts)
 
 
+def _primary_artist(artist: str) -> str:
+    return artist.split(",", 1)[0].strip() if artist else ""
+
+
+def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tuple[str, str]]]:
+    grouped: dict[tuple[str, str], list[SimpleNamespace]] = {}
+    for row in all_rows:
+        album_name = (row.album or "").strip()
+        if not album_name:
+            continue
+        if row.mb_release_group_id:
+            key = ("rg", row.mb_release_group_id)
+        else:
+            key = (album_name.casefold(), normalize(_primary_artist(row.artist)))
+        grouped.setdefault(key, []).append(row)
+
+    albums: list[dict] = []
+    album_row_keys: set[tuple[str, str]] = set()
+    for (ident_part, artist_part), group_rows in grouped.items():
+        album_type = next(((r.album_type or "").lower() for r in group_rows if r.album_type), "")
+        if album_type == "single":
+            continue
+        if album_type not in {"album", "ep"} and len(group_rows) <= 3:
+            continue
+        ordered_rows = sorted(
+            group_rows,
+            key=lambda r: (
+                r.disc_number if r.disc_number is not None else 9999,
+                r.track_number if r.track_number is not None else 9999,
+                (r.title or "").casefold(),
+            ),
+        )
+        for r in ordered_rows:
+            album_row_keys.add((r.kind, r.ident))
+        first = ordered_rows[0]
+        local_cover = next((r.cover for r in ordered_rows if r.cover and r.cover.startswith("/")), "")
+        cover_url = next((r.cover_url for r in ordered_rows if r.cover_url), "")
+        cover = local_cover or cover_url or next((r.cover for r in ordered_rows if r.cover), "")
+        mb_rg_id = next((r.mb_release_group_id for r in ordered_rows if r.mb_release_group_id), "")
+        albums.append(
+            {
+                "key": f"{ident_part}::{artist_part}",
+                "album": first.album,
+                "artist": _primary_artist(first.artist) or first.artist,
+                "mb_release_group_id": mb_rg_id,
+                "album_type": album_type or "album",
+                "cover": cover,
+                "cover_url": cover_url,
+                "track_count": len(ordered_rows),
+                "owned_count": sum(1 for r in ordered_rows if r.color == "green"),
+                "active_count": sum(1 for r in ordered_rows if r.color == "yellow"),
+                "missing_count": sum(1 for r in ordered_rows if r.color in {"red", "blue"}),
+                "tracks": ordered_rows,
+            }
+        )
+    return albums, album_row_keys
+
+
+def _sort_rows(rows: list[SimpleNamespace], sort: str) -> list[SimpleNamespace]:
+    if sort == "title":
+        return sorted(rows, key=lambda r: (r.title or "").casefold())
+    if sort == "size":
+        return sorted(rows, key=lambda r: r.size or 0, reverse=True)
+    return sorted(rows, key=lambda r: ((r.artist or "").casefold(), (r.title or "").casefold()))
+
+
 def _library_page_data(
     services,
     filter: str = "all",
     q: str = "",
     sort: str = "artist",
     artist: str = "",
+    view: str = "all",
 ) -> dict:
     settings = services.spotdl.settings
     all_rows = _collect_rows(services)
-    missing_rows = [r for r in all_rows if not r.path and r.label not in {"Queued", "Downloading"}]
-    upgradable_rows = [r for r in all_rows if _is_upgradable(r, settings)]
-    unmatched_rows = [r for r in all_rows if r.kind == "song"]
-    in_album_rows = [r for r in all_rows if r.album]
-    no_album_rows = [r for r in all_rows if not r.album]
-    if filter == "missing":
-        rows = missing_rows
-    elif filter == "upgradable":
-        rows = upgradable_rows
-    elif filter == "unmatched":
-        rows = unmatched_rows
-    elif filter == "in_album":
-        rows = in_album_rows
-    elif filter == "no_album":
-        rows = no_album_rows
-    else:
+    missing_keys = {
+        (r.kind, r.ident) for r in all_rows if not r.path and r.label not in {"queued", "running"}
+    }
+    upgradable_keys = {(r.kind, r.ident) for r in all_rows if _is_upgradable(r, settings)}
+    unmatched_keys = {(r.kind, r.ident) for r in all_rows if r.kind == "song"}
+    in_album_keys = {(r.kind, r.ident) for r in all_rows if r.album}
+    no_album_keys = {(r.kind, r.ident) for r in all_rows if not r.album}
+
+    filter_sets = {
+        "missing": missing_keys,
+        "upgradable": upgradable_keys,
+        "unmatched": unmatched_keys,
+        "in_album": in_album_keys,
+        "no_album": no_album_keys,
+    }
+    if filter not in filter_sets:
         filter = "all"
-        rows = all_rows
+    active_keys = filter_sets.get(filter)
     artist_q = artist.strip().casefold()
-    if artist_q:
-        rows = [r for r in rows if artist_q in (r.artist or "").casefold()]
     query = q.strip().casefold()
-    if query:
-        rows = [
-            r for r in rows
-            if query in (r.artist or "").casefold()
+    if sort not in ("title", "size"):
+        sort = "artist"
+
+    def _matches(r: SimpleNamespace) -> bool:
+        if active_keys is not None and (r.kind, r.ident) not in active_keys:
+            return False
+        if artist_q and artist_q not in (r.artist or "").casefold():
+            return False
+        if query and not (
+            query in (r.artist or "").casefold()
             or query in (r.title or "").casefold()
             or query in (r.album or "").casefold()
-        ]
+        ):
+            return False
+        return True
+
+    all_albums, album_row_keys = _group_albums(all_rows)
+    filtered_albums = [a for a in all_albums if any(_matches(t) for t in a["tracks"])]
     if sort == "title":
-        rows = sorted(rows, key=lambda r: (r.title or "").casefold())
+        filtered_albums.sort(key=lambda a: (a["album"] or "").casefold())
     elif sort == "size":
-        rows = sorted(rows, key=lambda r: r.size or 0, reverse=True)
+        filtered_albums.sort(key=lambda a: a["track_count"], reverse=True)
     else:
-        sort = "artist"
-        rows = sorted(rows, key=lambda r: ((r.artist or "").casefold(), (r.title or "").casefold()))
+        filtered_albums.sort(key=lambda a: ((a["artist"] or "").casefold(), (a["album"] or "").casefold()))
+
+    non_album_rows = _sort_rows(
+        [r for r in all_rows if (r.kind, r.ident) not in album_row_keys and _matches(r)],
+        sort,
+    )
+    rows = non_album_rows if view == "non-albums" else _sort_rows([r for r in all_rows if _matches(r)], sort)
+
     return {
         "rows": rows,
+        "non_album_rows": non_album_rows,
+        "albums": filtered_albums,
         "filter": filter,
         "q": q,
         "sort": sort,
         "artist": artist,
+        "view": view,
         "stats": _library_stats(all_rows),
         "total_count": len(all_rows),
-        "missing_count": len(missing_rows),
-        "upgradable_count": len(upgradable_rows),
-        "unmatched_count": len(unmatched_rows),
-        "in_album_count": len(in_album_rows),
-        "no_album_count": len(no_album_rows),
+        "missing_count": len(missing_keys),
+        "upgradable_count": len(upgradable_keys),
+        "unmatched_count": len(unmatched_keys),
+        "in_album_count": len(in_album_keys),
+        "no_album_count": len(no_album_keys),
+        "albums_count": len(all_albums),
+        "non_album_count": len(all_rows) - len(album_row_keys),
     }
 
 
@@ -356,28 +469,10 @@ def _bulk_library_items(services, action: str, items: list[str]) -> None:
             continue
         if action == "redownload":
             if kind in ("spotify", "video"):
-                if jobs:
-                    try:
-                        _redownload(services, kind, ident, jobs, allow_upgrade=True)
-                    except HTTPException:
-                        continue
-                elif song is not None and song.video_id:
-                    path = _known_file(services, ident, jobs, song=song)
-                    if path is not None and services.music_dir is not None and inside_music(services.music_dir, path):
-                        move_to_recycle(services.music_dir, path)
-                    if kind == "spotify":
-                        services.library.forget_spotify(ident)
-                    else:
-                        services.library.forget_video(ident)
-                    spotify_url = (
-                        f"https://open.spotify.com/track/{song.spotify_id}"
-                        if song.spotify_id
-                        else None
-                    )
-                    services.worker.submit(
-                        song.video_id, song.artist, song.title,
-                        source="library", spotify_url=spotify_url, spotify_id=song.spotify_id,
-                    )
+                try:
+                    _redownload(services, kind, ident, jobs, allow_upgrade=True)
+                except HTTPException:
+                    continue
         elif action == "delete":
             if any(job.status in {"queued", "running"} for job in jobs):
                 continue
@@ -533,22 +628,56 @@ def delete_song(request: Request, kind: str, ident: str, scope: Annotated[str, F
 
 
 def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgrade: bool = False):
+    song = services.library.get_song_by_identifier(kind, ident)
     if not jobs:
-        raise HTTPException(status_code=404, detail="Unknown song")
+        if song is None:
+            raise HTTPException(status_code=404, detail="Unknown song")
+        path = _known_file(services, ident, jobs, song=song)
+        if path is not None:
+            if not allow_upgrade:
+                raise HTTPException(status_code=409, detail="The file is already on disk.")
+            if services.music_dir is not None and inside_music(services.music_dir, path):
+                move_to_recycle(services.music_dir, path)
+        require_download(services)
+        if song.audio_path is not None:
+            services.library.set_song_audio_path(song.id, None)
+        if song.spotify_id or kind == "spotify":
+            services.library.drop_archive_track(song.spotify_id or ident)
+        spotify_url = (
+            f"https://open.spotify.com/track/{song.spotify_id}"
+            if song.spotify_id
+            else None
+        )
+        job = services.worker.submit(
+            song.video_id or synthetic_mb_id(song.artist, song.title),
+            song.artist,
+            song.title,
+            source="library",
+            spotify_url=spotify_url,
+            spotify_id=song.spotify_id,
+            allow_missing=True,
+        )
+        if job is None:
+            raise HTTPException(status_code=409, detail="Already in the library.")
+        return queued(job)
+
     live = next((job for job in jobs if job.status in {"queued", "running"}), None)
     if live is not None:
         return queued(live)
-    path = _known_file(services, ident, jobs)
+    path = _known_file(services, ident, jobs, song=song)
     if path is not None:
         if not allow_upgrade:
             raise HTTPException(status_code=409, detail="The file is already on disk.")
         if services.music_dir is not None and inside_music(services.music_dir, path):
             move_to_recycle(services.music_dir, path)
     require_download(services)
-    if kind == "spotify":
-        services.library.forget_spotify(ident)
-    else:
-        services.library.forget_video(ident)
+    if song is not None:
+        if song.audio_path is not None:
+            services.library.set_song_audio_path(song.id, None)
+        if song.spotify_id or kind == "spotify":
+            services.library.drop_archive_track(song.spotify_id or ident)
+    elif kind == "spotify":
+        services.library.drop_archive_track(ident)
     failed = next((job for job in jobs if job.status == "failed"), None)
     if failed is not None:
         return queued(services.worker.retry(failed.id))
@@ -559,6 +688,7 @@ def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgra
     job = services.worker.submit(
         newest.video_id, newest.artist, newest.title,
         source="library", spotify_url=spotify_url, spotify_id=newest.spotify_id,
+        allow_missing=True,
     )
     if job is None:
         raise HTTPException(status_code=409, detail="Already in the library.")
@@ -571,7 +701,7 @@ def redownload_missing_route(request: Request):
     require_download(services)
     jobs_by_key = dict(_groups(services.library.list_jobs(limit=1000)))
     for row in _collect_rows(services):
-        if row.path or row.label in {"Queued", "Downloading"}:
+        if row.path or row.label in {"queued", "running"}:
             continue
         jobs = jobs_by_key.get((row.kind, row.ident), [])
         if jobs:
@@ -623,6 +753,161 @@ def _catalog_http_error(exc: CatalogError) -> HTTPException:
     return HTTPException(status_code=status, detail=msg)
 
 
+class AddTrackRequest(BaseModel):
+    title: str
+    artists: list[str] = []
+    artist: str = ""
+    album: str | None = None
+    album_type: str | None = None
+    mb_release_group_id: str | None = None
+    video_id: str | None = None
+    recording_id: str | None = None
+    cover_url: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
+
+
+class AddAlbumTrack(BaseModel):
+    title: str
+    artists: list[str] = []
+    artist: str = ""
+    video_id: str | None = None
+    recording_id: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
+
+
+class AddAlbumRequest(BaseModel):
+    rg_id: str | None = None
+    album: str = ""
+    artist: str = ""
+    album_type: str | None = None
+    cover_url: str | None = None
+    tracks: list[AddAlbumTrack] = []
+
+
+@router.post("/api/library/tracks", **API)
+def add_library_track(request: Request, body: AddTrackRequest):
+    artist = body.artist.strip() or ", ".join(a.strip() for a in body.artists if a.strip())
+    title = body.title.strip()
+    if not artist or not title:
+        raise HTTPException(status_code=400, detail="Artist and title are required")
+    services = get_services(request)
+    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, title, body.recording_id)
+    song = services.library.add_to_library(
+        artist,
+        title,
+        album=body.album or None,
+        album_type=body.album_type or None,
+        mb_release_group_id=body.mb_release_group_id or None,
+        video_id=video_id,
+        cover_url=body.cover_url or None,
+        track_number=body.track_number,
+        disc_number=body.disc_number,
+    )
+    return {"song": asdict(song)}
+
+
+@router.post("/api/library/albums", **API)
+def add_library_album(request: Request, body: AddAlbumRequest):
+    services = get_services(request)
+    fetched = []
+    if not body.tracks:
+        if not body.rg_id:
+            raise HTTPException(status_code=400, detail="Either rg_id or tracks is required")
+        try:
+            fetched = services.deezer.release_group_tracks(
+                body.rg_id,
+                album_title=body.album,
+                artist_name=body.artist,
+                album_type=body.album_type or "",
+            )
+        except DeezerError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    album_name = body.album.strip() or (fetched[0].album if fetched else "")
+    album_type = (body.album_type or (fetched[0].album_type if fetched else "") or "").lower() or None
+    cover_url = body.cover_url or (fetched[0].cover_url if fetched else None) or None
+
+    added = []
+    if body.tracks:
+        for tr in body.tracks:
+            tr_artist = tr.artist.strip() or ", ".join(a.strip() for a in tr.artists if a.strip()) or body.artist.strip()
+            tr_title = tr.title.strip()
+            if not tr_artist or not tr_title:
+                continue
+            tr_vid = (tr.video_id or "").strip() or synthetic_mb_id(tr_artist, tr_title, tr.recording_id)
+            added.append(
+                services.library.add_to_library(
+                    tr_artist,
+                    tr_title,
+                    album=album_name or None,
+                    album_type=album_type,
+                    mb_release_group_id=body.rg_id or None,
+                    video_id=tr_vid,
+                    cover_url=cover_url,
+                    track_number=tr.track_number,
+                    disc_number=tr.disc_number,
+                )
+            )
+    else:
+        for tr in fetched:
+            tr_artist = tr.artist or body.artist.strip()
+            tr_vid = synthetic_mb_id(tr_artist, tr.title, tr.recording_id)
+            added.append(
+                services.library.add_to_library(
+                    tr_artist,
+                    tr.title,
+                    album=tr.album or album_name or None,
+                    album_type=tr.album_type or album_type,
+                    mb_release_group_id=tr.rg_id or body.rg_id or None,
+                    video_id=tr_vid,
+                    cover_url=tr.cover_url or cover_url,
+                    track_number=tr.track_number,
+                    disc_number=tr.disc_number,
+                )
+            )
+    return {"added": len(added), "album": album_name, "tracks": [asdict(s) for s in added]}
+
+
+@router.get("/api/library/release-group/{rg_id}/tracks", **API)
+def release_group_tracks_route(request: Request, rg_id: str):
+    services = get_services(request)
+    try:
+        mb_tracks = services.deezer.release_group_tracks(rg_id)
+    except DeezerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    songs_with_audio = [s for s in services.library.list_songs() if s.audio_path]
+    owned_vids = {s.video_id for s in songs_with_audio if s.video_id}
+    owned_keys = {(s.artist_key, s.title_key) for s in songs_with_audio}
+
+    tracks = []
+    for tr in mb_tracks:
+        mb_vid = f"mb:{tr.recording_id}" if tr.recording_id else ""
+        owned = (
+            (bool(mb_vid) and mb_vid in owned_vids)
+            or (normalize(tr.artist), normalize(tr.title)) in owned_keys
+        )
+        active = bool(mb_vid and services.library.active_job(mb_vid) is not None)
+        tracks.append(
+            {
+                "recording_id": tr.recording_id,
+                "title": tr.title,
+                "artist": tr.artist,
+                "album": tr.album,
+                "rg_id": tr.rg_id,
+                "album_type": tr.album_type,
+                "track_number": tr.track_number,
+                "track_count": tr.track_count,
+                "cover_url": tr.cover_url,
+                "owned": owned,
+                "active": active,
+            }
+        )
+    return {"rg_id": rg_id, "tracks": tracks}
+
+
 @router.get("/api/library/artist-check", **API)
 def check_artist_releases(request: Request, artist: str = ""):
     query = artist.strip()
@@ -630,15 +915,60 @@ def check_artist_releases(request: Request, artist: str = ""):
         raise HTTPException(status_code=400, detail="Artist name is required")
     services = get_services(request)
     try:
+        mbid, mb_artist_name, groups = services.deezer.artist_release_groups(query)
+    except DeezerError as exc:
+        if not services.catalog.is_configured():
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        mbid, mb_artist_name, groups = None, "", []
+
+    if mbid is not None:
+        release_groups = [
+            {
+                "rg_id": rg.rg_id,
+                "title": rg.title,
+                "artist": rg.artist,
+                "primary_type": rg.primary_type,
+                "first_release_date": rg.first_release_date,
+                "cover_url": rg.cover_url,
+            }
+            for rg in groups
+        ]
+        return {
+            "found": True,
+            "source": "deezer",
+            "artist": mb_artist_name or query,
+            "mbid": mbid,
+            "channel_id": None,
+            "total": len(release_groups),
+            "release_groups": release_groups,
+            "tracks": [],
+        }
+
+    if not services.catalog.is_configured():
+        return {
+            "found": False,
+            "artist": query,
+            "channel_id": None,
+            "source": "ytm",
+            "total": 0,
+            "owned_count": 0,
+            "missing_count": 0,
+            "tracks": [],
+            "release_groups": [],
+        }
+
+    try:
         found = services.catalog.find_artist(query)
         if found is None:
             return {
                 "found": False,
+                "source": "ytm",
                 "artist": query,
                 "channel_id": None,
                 "total": 0,
                 "owned_count": 0,
                 "missing_count": 0,
+                "release_groups": [],
                 "tracks": [],
             }
         channel_id, _ = found
@@ -666,11 +996,13 @@ def check_artist_releases(request: Request, artist: str = ""):
         )
     return {
         "found": True,
+        "source": "ytm",
         "artist": resolved_name or query,
         "channel_id": channel_id,
         "total": len(tracks),
         "owned_count": owned_count,
         "missing_count": len(tracks) - owned_count,
+        "release_groups": [],
         "tracks": tracks,
     }
 

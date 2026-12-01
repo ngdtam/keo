@@ -314,8 +314,9 @@ def test_download_retries_a_failed_job_and_clears_the_lock(client, auth, library
     assert body["job"]["id"] == job.id
     assert body["job"]["status"] == "queued"
     assert len(library.list_jobs()) == 1
-    assert library.has_spotify("sp1") is False
-    assert library.is_owned_spotify("sp1") is False
+    assert library.has_spotify("sp1") is True
+    assert library.get_song_by_identifier("spotify", "sp1").audio_path is None
+    assert "sp1" not in library._archive_path.read_text(encoding="utf-8")
 
 
 def test_download_of_a_queued_song_returns_that_job(client, auth, library):
@@ -363,12 +364,16 @@ def test_download_queues_a_succeeded_song_whose_file_is_gone(client, auth, libra
     assert body["video_id"] == "vid1"
     assert body["spotify_id"] == "sp1"
     assert body["source"] == "library"
-    assert library.has_spotify("sp1") is False
-    assert library.is_owned_spotify("sp1") is False
+    assert library.has_spotify("sp1") is True
+    assert library.get_song_by_identifier("spotify", "sp1").audio_path is None
+    assert "sp1" not in library._archive_path.read_text(encoding="utf-8")
 
 
-def test_download_refuses_when_another_song_owns_the_title(client, auth, library):
+def test_download_refuses_when_another_song_owns_the_title(client, auth, library, tmp_path):
     library.mark_owned("vid-other", "A", "Song", "sp-other")
+    audio = tmp_path / "music" / "A - Song.opus"
+    audio.write_bytes(b"song")
+    library.set_audio_path("sp-other", str(audio))
     job = library.enqueue(
         "vid1", "A", "Song", source="manual", spotify_id="sp1", spotify_url=URL,
     )
@@ -386,7 +391,7 @@ def test_unknown_library_song_is_404(client, auth):
     assert response.json()["detail"] == "Unknown song"
 
 
-def test_video_download_retries_and_drops_the_songs_row(client, auth, library):
+def test_video_download_retries_and_preserves_the_songs_row(client, auth, library):
     library.mark_owned("vid1", "Đen", "No Match", None)
     job = library.enqueue("vid1", "Đen", "No Match", source="manual")
     library.finish(job.id, ok=False, error="boom")
@@ -394,7 +399,8 @@ def test_video_download_retries_and_drops_the_songs_row(client, auth, library):
     assert response.status_code == 200
     assert response.json()["job"]["id"] == job.id
     assert response.json()["job"]["status"] == "queued"
-    assert library.is_owned("vid1", "Đen", "No Match") is False
+    assert library.is_owned("vid1", "Đen", "No Match") is True
+    assert library.get_song_by_identifier("video", "vid1").audio_path is None
 
 
 def test_old_jobs_table_can_queue_a_library_download(tmp_path):
@@ -702,6 +708,37 @@ def test_library_missing_and_upgradable_filters_and_bulk_actions(logged_in, libr
     assert library.active_job("v_ok") is None
 
 
+def test_redownload_missing_skips_bookmarked_only_songs(logged_in, library, spotdl, probe, tmp_path):
+    from dataclasses import replace
+    from keo.cookies import ProbeResult
+
+    cookie = tmp_path / "cookies.txt"
+    cookie.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    probe.results.append(ProbeResult([{"format_id": "141"}], ""))
+    spotdl.settings = replace(spotdl.settings, format="opus", bitrate="256k", cookie_file=str(cookie))
+
+    # Bookmarked-only song: audio_path=None, no prior jobs
+    library.add_to_library(
+        "Bookmarked Artist",
+        "Bookmarked Track",
+        album="Bookmarked Album",
+        album_type="Album",
+        mb_release_group_id="rg_bm",
+        cover_url="https://cover.example/bm.jpg",
+    )
+
+    # Prior-downloaded missing song: job succeeded, no file
+    library.mark_owned("v_miss2", "A", "Missing Song", "sp_miss2")
+    j_miss = library.enqueue("v_miss2", "A", "Missing Song", source="manual", spotify_id="sp_miss2", spotify_url=URL)
+    library.finish(j_miss.id, ok=True)
+
+    res = logged_in.post("/library/redownload-missing", follow_redirects=False)
+    assert res.status_code == 303
+    assert library.active_job("v_miss2") is not None
+    jobs = library.list_jobs()
+    assert all(j.title != "Bookmarked Track" for j in jobs)
+
+
 def test_library_stats_search_and_sort(logged_in, library, tmp_path):
     music = tmp_path / "music"
     music.mkdir(parents=True, exist_ok=True)
@@ -888,3 +925,406 @@ def test_library_album_filters_artist_filter_and_ytm_checks(logged_in, library, 
     assert res_none.status_code == 200
     assert res_none.json()["found"] is False
 
+
+def test_library_groups_same_named_albums_by_different_artists(logged_in, library):
+    for i in range(1, 5):
+        library.add_to_library(
+            "Queen", f"Queen Track {i}", album="Greatest Hits", album_type="album"
+        )
+        library.add_to_library(
+            "Abba", f"Abba Track {i}", album="Greatest Hits", album_type="album"
+        )
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    albums = res.json()["albums"]
+    assert len(albums) == 2
+    artists = {a["artist"] for a in albums}
+    assert artists == {"Queen", "Abba"}
+    assert all(a["album"] == "Greatest Hits" for a in albums)
+    assert all(a["track_count"] == 4 for a in albums)
+
+
+def test_library_routes_singles_to_non_albums_and_full_albums_to_albums(logged_in, library):
+    for i in range(1, 3):
+        library.add_to_library(
+            "Single Artist",
+            f"Single Track {i}",
+            album="Two Track Single",
+            album_type="single",
+            mb_release_group_id="rg_single",
+        )
+    for i in range(1, 5):
+        library.add_to_library(
+            "Album Artist",
+            f"Album Track {i}",
+            album="Full Album",
+            album_type="album",
+            mb_release_group_id="rg_album",
+        )
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    data = res.json()
+    album_titles = [a["album"] for a in data["albums"]]
+    assert album_titles == ["Full Album"]
+
+    non_album_titles = {r["title"] for r in data["non_album_rows"]}
+    assert non_album_titles == {"Single Track 1", "Single Track 2"}
+
+    non_album_view = logged_in.get("/api/library?view=non-albums").json()
+    assert {r["title"] for r in non_album_view["rows"]} == {"Single Track 1", "Single Track 2"}
+
+
+def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, library, musicbrainz):
+    from keo.deezer import MBTrack
+
+    track_res = logged_in.post(
+        "/api/library/tracks",
+        json={
+            "title": "Standalone Song",
+            "artists": ["Artist One"],
+            "album": "Single Release",
+            "album_type": "single",
+            "mb_release_group_id": "rg_s1",
+            "cover_url": "https://coverartarchive.org/release-group/rg_s1/front-250",
+        },
+    )
+    assert track_res.status_code == 200
+    assert track_res.json()["song"]["title"] == "Standalone Song"
+    assert track_res.json()["song"]["audio_path"] is None
+
+    musicbrainz.release_tracks["rg_1989"] = [
+        MBTrack(
+            recording_id=f"rec{i}",
+            title=f"Track {i}",
+            artist="Taylor Swift",
+            album="1989",
+            rg_id="rg_1989",
+            album_type="album",
+            track_number=i,
+            track_count=4,
+            cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+        )
+        for i in range(1, 5)
+    ]
+    album_res = logged_in.post(
+        "/api/library/albums",
+        json={"rg_id": "rg_1989", "album": "1989", "artist": "Taylor Swift", "album_type": "album"},
+    )
+    assert album_res.status_code == 200
+    body = album_res.json()
+    assert body["added"] == 4
+    assert body["album"] == "1989"
+    assert len(body["tracks"]) == 4
+    assert library.list_jobs() == []
+
+
+def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, musicbrainz):
+    from keo.deezer import MBTrack, ReleaseGroup
+
+    musicbrainz.artists["taylor swift"] = (
+        "mbid_ts",
+        "Taylor Swift",
+        [
+            ReleaseGroup(
+                rg_id="rg_1989",
+                title="1989",
+                artist="Taylor Swift",
+                primary_type="Album",
+                first_release_date="2014-10-27",
+                cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+            )
+        ],
+    )
+    musicbrainz.release_tracks["rg_1989"] = [
+        MBTrack(
+            recording_id="rec1",
+            title="Blank Space",
+            artist="Taylor Swift",
+            album="1989",
+            rg_id="rg_1989",
+            album_type="album",
+            track_number=1,
+            track_count=2,
+            cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+        ),
+        MBTrack(
+            recording_id="rec2",
+            title="Style",
+            artist="Taylor Swift",
+            album="1989",
+            rg_id="rg_1989",
+            album_type="album",
+            track_number=2,
+            track_count=2,
+            cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
+        ),
+    ]
+    bookmarked = library.add_to_library("Taylor Swift", "Blank Space", album="1989", mb_release_group_id="rg_1989")
+    library.enqueue("mb:rec2", "Taylor Swift", "Style", source="manual")
+
+    art_res = logged_in.get("/api/library/artist-check?artist=Taylor%20Swift")
+    assert art_res.status_code == 200
+    art_data = art_res.json()
+    assert art_data["found"] is True
+    assert art_data["source"] == "deezer"
+    assert art_data["artist"] == "Taylor Swift"
+    assert len(art_data["release_groups"]) == 1
+    assert art_data["release_groups"][0]["rg_id"] == "rg_1989"
+
+    # Bookmarked-only track (audio_path=None) must report owned=False
+    rg_res = logged_in.get("/api/library/release-group/rg_1989/tracks")
+    assert rg_res.status_code == 200
+    tracks = rg_res.json()["tracks"]
+    assert len(tracks) == 2
+    assert tracks[0]["title"] == "Blank Space"
+    assert tracks[0]["owned"] is False
+    assert tracks[0]["active"] is False
+    assert tracks[1]["title"] == "Style"
+    assert tracks[1]["owned"] is False
+    assert tracks[1]["active"] is True
+
+    # Once audio_path is set, owned becomes True
+    library.set_audio_cache(
+        bookmarked.id,
+        audio_path="/music/Taylor Swift - Blank Space.opus",
+        mtime=1.0,
+        size=100,
+        card="OPUS",
+        details=(),
+        has_cover=False,
+    )
+    rg_res_owned = logged_in.get("/api/library/release-group/rg_1989/tracks")
+    assert rg_res_owned.status_code == 200
+    assert rg_res_owned.json()["tracks"][0]["owned"] is True
+
+
+def test_bookmark_track_and_album_assign_synthetic_mb_id_and_download_bookmarked_video(logged_in, library, musicbrainz):
+    from keo.deezer import MBTrack, synthetic_mb_id
+
+    # 1. Bookmarking a single track with recording_id stores mb:<recording_id>
+    res = logged_in.post(
+        "/api/library/tracks",
+        json={
+            "title": "Track One",
+            "artist": "Artist One",
+            "recording_id": "rec-track-1",
+            "album": "Album One",
+            "album_type": "album",
+            "mb_release_group_id": "rg-one",
+            "cover_url": "https://cover.example/one.jpg",
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["song"]["video_id"] == "mb:rec-track-1"
+
+    # 2. Bookmarking without recording_id stores deterministic synthetic_mb_id
+    res2 = logged_in.post(
+        "/api/library/tracks",
+        json={"title": "Track Two", "artist": "Artist One"},
+    )
+    assert res2.status_code == 200
+    assert res2.json()["song"]["video_id"] == synthetic_mb_id("Artist One", "Track Two")
+
+    # 3. Downloading a bookmarked track by /api/library/video/{id}/download queues instead of 404
+    dl = logged_in.post("/api/library/video/mb:rec-track-1/download")
+    assert dl.status_code == 200
+    assert dl.json()["job"]["video_id"] == "mb:rec-track-1"
+    assert dl.json()["job"]["status"] == "queued"
+
+    # 4. Bookmarking an album via rg_id assigns mb:<recording_id> to each fetched track
+    musicbrainz.release_tracks["rg-two"] = [
+        MBTrack(
+            recording_id="rec-a1",
+            title="Song A",
+            artist="Artist Two",
+            album="Album Two",
+            rg_id="rg-two",
+            album_type="album",
+            track_number=1,
+            track_count=1,
+            cover_url="https://cover.example/two.jpg",
+        )
+    ]
+    alb = logged_in.post(
+        "/api/library/albums",
+        json={"rg_id": "rg-two", "album": "Album Two", "artist": "Artist Two"},
+    )
+    assert alb.status_code == 200
+    assert alb.json()["tracks"][0]["video_id"] == "mb:rec-a1"
+
+
+def test_redownload_preserves_v10_album_metadata(logged_in, library, tmp_path):
+    song = library.add_to_library(
+        "Taylor Swift",
+        "Style",
+        album="1989",
+        album_type="album",
+        mb_release_group_id="rg_1989",
+        video_id="mb:rec-style",
+        cover_url="https://cover.example/1989.jpg",
+    )
+    library.mark_owned("mb:rec-style", "Taylor Swift", "Style", "sp-style")
+    audio = tmp_path / "music" / "Taylor Swift - Style.opus"
+    audio.write_bytes(b"old-audio")
+    library.set_audio_path("sp-style", str(audio))
+    job = library.enqueue("mb:rec-style", "Taylor Swift", "Style", source="library", spotify_id="sp-style")
+    library.finish(job.id, ok=True)
+
+    # Bulk redownload (upgrade) moves file to recycle, clears audio_path, and preserves album metadata
+    res = logged_in.post(
+        "/library/bulk",
+        data={"action": "redownload", "items": ["spotify:sp-style"]},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+    preserved = library.get_song(song.id)
+    assert preserved is not None
+    assert preserved.audio_path is None
+    assert preserved.album == "1989"
+    assert preserved.album_type == "album"
+    assert preserved.mb_release_group_id == "rg_1989"
+    assert preserved.cover_url == "https://cover.example/1989.jpg"
+
+
+def test_group_albums_groups_multi_artist_release_group_together(logged_in, library):
+    for i, artist in enumerate(["Artist A", "Artist B", "Artist C", "Artist D"], start=1):
+        library.add_to_library(
+            artist,
+            f"Track {i}",
+            album="Various Compilation",
+            album_type="album",
+            mb_release_group_id="rg-multi",
+            video_id=f"mb:rec-multi-{i}",
+            cover_url="https://cover.example/multi.jpg",
+        )
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["albums"]) == 1
+    assert data["albums"][0]["mb_release_group_id"] == "rg-multi"
+    assert data["albums"][0]["track_count"] == 4
+    assert data["non_album_count"] == 0
+
+
+def test_artist_check_unconfigured_ytm_when_musicbrainz_misses(logged_in, client, musicbrainz):
+    musicbrainz.artists["unknown artist"] = (None, "", [])
+
+    class UnconfiguredCatalog:
+        def is_configured(self):
+            return False
+
+        def find_artist(self, query):
+            raise AssertionError("find_artist should not be called when catalog is unconfigured")
+
+    client.app.state.services.catalog = UnconfiguredCatalog()
+    res = logged_in.get("/api/library/artist-check?artist=Unknown%20Artist")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["found"] is False
+    assert body["source"] == "ytm"
+    assert body["release_groups"] == []
+    assert body["tracks"] == []
+
+
+
+
+def test_album_type_routing_bookmarked_badge_and_track_order(logged_in, library):
+    # Partial album (2 tracks, album_type="album") stays in Albums, ordered by disc/track
+    library.add_to_library(
+        "Daft Punk",
+        "Track Two",
+        album="Tron EP",
+        album_type="ep",
+        mb_release_group_id="rg-ep",
+        video_id="mb:ep-2",
+        track_number=2,
+        disc_number=1,
+    )
+    library.add_to_library(
+        "Daft Punk",
+        "Track One",
+        album="Tron EP",
+        album_type="ep",
+        mb_release_group_id="rg-ep",
+        video_id="mb:ep-1",
+        track_number=1,
+        disc_number=1,
+    )
+    # 4-track single (album_type="single") stays in Non-albums
+    for i in range(1, 5):
+        library.add_to_library(
+            "Single Artist",
+            f"Remix {i}",
+            album="Maxi Single",
+            album_type="single",
+            mb_release_group_id="rg-single",
+            video_id=f"mb:s-{i}",
+            track_number=i,
+        )
+    # Failed job row -> red "Missing", while bookmarked-only -> blue "Bookmarked"
+    job = library.enqueue("mb:s-1", "Single Artist", "Remix 1", source="library")
+    library.finish(job.id, ok=False, error="boom")
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["albums"]) == 1
+    assert data["albums"][0]["album"] == "Tron EP"
+    assert [t["title"] for t in data["albums"][0]["tracks"]] == ["Track One", "Track Two"]
+    assert data["albums"][0]["tracks"][0]["color"] == "blue"
+    assert data["albums"][0]["tracks"][0]["label"] == "Bookmarked"
+
+    non_album_by_title = {r["title"]: r for r in data["non_album_rows"]}
+    assert "Remix 1" in non_album_by_title
+    assert non_album_by_title["Remix 1"]["color"] == "red"
+    assert non_album_by_title["Remix 1"]["label"] == "Missing"
+    assert non_album_by_title["Remix 2"]["color"] == "blue"
+    assert non_album_by_title["Remix 2"]["label"] == "Bookmarked"
+
+
+
+def test_collect_rows_merges_mid_download_spotify_candidate_with_bookmarked_song(logged_in, library):
+    library.add_to_library(
+        "Hngle",
+        "Tim Em",
+        album="Tim Em",
+        album_type="single",
+        video_id="mb:dz-1",
+    )
+    job = library.enqueue("mb:dz-1", "Hngle", "Tim Em", source="manual")
+    library.set_candidate(job.id, "https://open.spotify.com/track/sp-hngle", "sp-hngle")
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    rows = res.json()["non_album_rows"]
+    assert len(rows) == 1
+    assert rows[0]["color"] == "yellow"
+    assert rows[0]["label"] == "queued"
+    assert rows[0]["album"] == "Tim Em"
+
+
+
+def test_queued_and_running_jobs_not_counted_as_missing_and_detail_keeps_jobs(logged_in, library):
+    library.add_to_library(
+        "Hngle",
+        "Tim Em",
+        album="Tim Em",
+        album_type="single",
+        video_id="mb:dz-1",
+    )
+    job = library.enqueue("mb:dz-1", "Hngle", "Tim Em", source="library")
+    library.set_candidate(job.id, "https://open.spotify.com/track/sp-hngle", "sp-hngle")
+
+    lib_data = logged_in.get("/api/library").json()
+    assert lib_data["missing_count"] == 0
+    assert lib_data["non_album_rows"][0]["label"] == "queued"
+
+    dash_data = logged_in.get("/api/dashboard").json()
+    assert dash_data["missing_count"] == 0
+
+    detail = logged_in.get("/api/library/video/mb:dz-1")
+    assert detail.status_code == 200
+    assert len(detail.json()["jobs"]) == 1
+    assert detail.json()["song"]["label"] == "queued"
