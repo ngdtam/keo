@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -53,6 +54,21 @@ from keo.web.routes_settings import _context, _run_scheduled_task
 router = APIRouter()
 API = {"dependencies": [Depends(require_api)]}
 _YTM_AUTH_MAX_BYTES = 1_048_576
+_LOGIN_WINDOW_SECONDS = 60.0
+_LOGIN_MAX_FAILURES = 10
+
+
+def _login_failures(request: Request) -> dict[str, list[float]]:
+    store = getattr(request.app.state, "login_failures", None)
+    if store is None:
+        store = {}
+        request.app.state.login_failures = store
+    return store
+
+
+def _is_https(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
 
 
 class LoginRequest(BaseModel):
@@ -104,13 +120,16 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
-def _set_session_cookie(response: Response, token: str, user, *, remember: bool = True) -> None:
+def _set_session_cookie(
+    response: Response, request: Request, token: str, user, *, remember: bool = True
+) -> None:
     response.set_cookie(
         COOKIE_NAME,
         session_value(token, user),
         max_age=COOKIE_MAX_AGE if remember else None,
         httponly=True,
         samesite="lax",
+        secure=_is_https(request),
     )
 
 
@@ -146,7 +165,7 @@ def api_setup(request: Request, body: SetupRequest, response: Response):
         raise HTTPException(status_code=409, detail="Setup is already complete") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _set_session_cookie(response, services.token, user, remember=body.remember)
+    _set_session_cookie(response, request, services.token, user, remember=body.remember)
     return {"ok": True, "username": user.username, "api_key": user.api_key}
 
 
@@ -154,16 +173,30 @@ def api_setup(request: Request, body: SetupRequest, response: Response):
 def api_login(request: Request, body: LoginRequest, response: Response):
     services = get_services(request)
     ensure_services_auth_user(services)
+    client_ip = request.client.host if request.client else "unknown"
+    failures = _login_failures(request)
+    now = time.monotonic()
+    recent = [ts for ts in failures.get(client_ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
+    if len(recent) >= _LOGIN_MAX_FAILURES:
+        failures[client_ip] = recent
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed login attempts. Try again in a minute.",
+        )
+
     secret = body.password or body.token
     matched = services.library.verify_user(body.username, secret)
     if matched is None:
+        recent.append(now)
+        failures[client_ip] = recent
         detail = (
             "Invalid token"
             if (body.token and not body.password)
             else "Invalid username or password"
         )
         raise HTTPException(status_code=401, detail=detail)
-    _set_session_cookie(response, services.token, matched, remember=body.remember)
+    failures.pop(client_ip, None)
+    _set_session_cookie(response, request, services.token, matched, remember=body.remember)
     return {"ok": True, "username": matched.username}
 
 
@@ -178,7 +211,7 @@ def api_update_credentials(request: Request, body: CredentialsRequest, response:
     username, password = _validate_credentials(body)
     services = get_services(request)
     updated = services.library.update_credentials(username, password)
-    _set_session_cookie(response, services.token, updated, remember=True)
+    _set_session_cookie(response, request, services.token, updated, remember=True)
     return {"ok": True, "username": updated.username}
 
 
@@ -221,7 +254,7 @@ def _dashboard_stats(services) -> dict:
         attention.append({"href": href, "artist": job.artist, "title": job.title})
     all_rows = _collect_rows(services)
     library_size = _format_bytes(sum(r.size for r in all_rows if r.size))
-    missing_count = sum(1 for r in all_rows if not r.path and r.label not in {"Queued", "Downloading"})
+    missing_count = sum(1 for r in all_rows if not r.path and r.label not in {"queued", "running"})
     return {
         "review_count": len(services.library.list_review()),
         "library_count": len(all_rows),

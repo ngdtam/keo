@@ -1,4 +1,4 @@
-"""Search MusicBrainz (albums + songs) and YouTube Music."""
+"""Search Deezer (albums + songs) with YouTube Music fallback."""
 
 from __future__ import annotations
 
@@ -7,9 +7,8 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from keo.catalog import CatalogError
-from keo.deezer import DeezerError
+from keo.deezer import DeezerError, synthetic_mb_id
 from keo.match import normalize
-from keo.musicbrainz import synthetic_mb_id
 from keo.web.deps import get_services, require_api, song_json
 
 router = APIRouter(tags=["Search"])
@@ -27,6 +26,11 @@ def _annotate_search_results(services, songs: list[dict], albums: list[dict]) ->
         for s in all_songs
         if s.album
     }
+    active_vids = {
+        j.video_id
+        for j in services.library.list_jobs(limit=200)
+        if j.status in {"queued", "running"} and j.video_id
+    }
 
     for item in songs:
         artist = item.get("artist") or ", ".join(item.get("artists") or [])
@@ -36,7 +40,7 @@ def _annotate_search_results(services, songs: list[dict], albums: list[dict]) ->
         key = (normalize(artist), normalize(title))
         item["in_library"] = (bool(vid) and vid in library_videos) or key in library_keys
         item["owned"] = (bool(vid) and vid in owned_videos) or key in owned_keys
-        item["active"] = bool(vid) and services.library.active_job(vid) is not None
+        item["active"] = bool(vid) and vid in active_vids
 
     for alb in albums:
         rg_id = alb.get("rg_id") or ""

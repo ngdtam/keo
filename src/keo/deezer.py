@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
-
-from keo.musicbrainz import MBTrack, ReleaseGroup
 
 _BASE_URL = "https://api.deezer.com"
 _USER_AGENT = "keo/0.1.0 (https://github.com/ngdtam/keo)"
@@ -18,6 +18,39 @@ _REQUEST_TIMEOUT = 15
 
 class DeezerError(Exception):
     """Deezer Public API request failed."""
+
+
+@dataclass(frozen=True)
+class ReleaseGroup:
+    rg_id: str
+    title: str
+    artist: str
+    primary_type: str
+    first_release_date: str
+    cover_url: str
+
+
+@dataclass(frozen=True)
+class MBTrack:
+    recording_id: str
+    title: str
+    artist: str
+    album: str
+    rg_id: str
+    album_type: str
+    track_number: int
+    track_count: int
+    cover_url: str
+    disc_number: int = 1
+
+
+def synthetic_mb_id(artist: str, title: str, recording_id: str | None = None) -> str:
+    """Return a stable synthetic ``mb:`` identifier for external catalog tracks."""
+    rec = (recording_id or "").strip()
+    if rec:
+        return f"mb:{rec}"
+    digest = hashlib.sha1(f"{artist}\0{title}".encode("utf-8")).hexdigest()[:12]
+    return f"mb:{digest}"
 
 
 def _default_fetch(url: str) -> dict[str, Any]:

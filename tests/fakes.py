@@ -2,7 +2,7 @@
 
 from keo.catalog import CatalogError
 from keo.config import SpotdlSettings
-from keo.musicbrainz import MBTrack, MusicBrainzError, ReleaseGroup
+from keo.deezer import DeezerError, MBTrack, ReleaseGroup
 from keo.records import MoodRef, PlaylistRef, SongRow
 from keo.spotdl_cmd import Candidate, DownloadResult, Lookup
 
@@ -123,7 +123,7 @@ class FakeMusicBrainz:
 
     def _check(self):
         if self.fail:
-            raise MusicBrainzError("MusicBrainz request failed: offline")
+            raise DeezerError("Deezer request failed: offline")
 
     def artist_release_groups(self, query: str, limit: int = 50) -> tuple[str | None, str, list[ReleaseGroup]]:
         self._check()

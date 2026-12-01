@@ -14,9 +14,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from keo.catalog import CatalogError
+from keo.deezer import synthetic_mb_id
 from keo.history import decide, run_pull, sync_followed_artists, sync_watched_playlists
 from keo.library import Job
-from keo.musicbrainz import synthetic_mb_id
 from keo.web.deps import get_services, require_api, require_download, require_page
 
 log = logging.getLogger(__name__)

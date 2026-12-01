@@ -14,10 +14,9 @@ from pydantic import BaseModel
 
 from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
-from keo.deezer import DeezerError
+from keo.deezer import DeezerError, synthetic_mb_id
 from keo.library import Job, Song, inside_music, unique_title_file
 from keo.match import Name, is_close, normalize
-from keo.musicbrainz import synthetic_mb_id
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -159,7 +158,7 @@ def _matching_jobs(services, kind: str, ident: str) -> list[Job]:
         job for job in services.library.list_jobs(limit=1000)
         if (
             job.spotify_id == ident if kind == "spotify"
-            else (job.spotify_id is None and job.video_id == ident) if kind == "video"
+            else job.video_id == ident if kind == "video"
             else False
         )
     ]
@@ -333,7 +332,7 @@ def _library_page_data(
     settings = services.spotdl.settings
     all_rows = _collect_rows(services)
     missing_keys = {
-        (r.kind, r.ident) for r in all_rows if not r.path and r.label not in {"Queued", "Downloading"}
+        (r.kind, r.ident) for r in all_rows if not r.path and r.label not in {"queued", "running"}
     }
     upgradable_keys = {(r.kind, r.ident) for r in all_rows if _is_upgradable(r, settings)}
     unmatched_keys = {(r.kind, r.ident) for r in all_rows if r.kind == "song"}
@@ -702,7 +701,7 @@ def redownload_missing_route(request: Request):
     require_download(services)
     jobs_by_key = dict(_groups(services.library.list_jobs(limit=1000)))
     for row in _collect_rows(services):
-        if row.path or row.label in {"Queued", "Downloading"}:
+        if row.path or row.label in {"queued", "running"}:
             continue
         jobs = jobs_by_key.get((row.kind, row.ident), [])
         if jobs:

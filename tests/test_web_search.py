@@ -61,7 +61,7 @@ def test_youtube_music_failure_is_502(client, auth, catalog):
 
 
 def test_search_musicbrainz_returns_albums_and_songs(client, auth, musicbrainz):
-    from keo.musicbrainz import MBTrack, ReleaseGroup
+    from keo.deezer import MBTrack, ReleaseGroup
 
     musicbrainz.albums = [
         ReleaseGroup(
@@ -116,7 +116,7 @@ def test_search_ytm_source_and_musicbrainz_fallback(client, auth, musicbrainz, c
 
 
 def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, library):
-    from keo.musicbrainz import MBTrack, ReleaseGroup
+    from keo.deezer import MBTrack, ReleaseGroup
 
     musicbrainz.albums = [
         ReleaseGroup(

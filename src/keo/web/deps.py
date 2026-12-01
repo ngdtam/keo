@@ -17,7 +17,6 @@ from keo.deezer import Deezer
 from keo.history import HistoryProgress
 from keo.jobs import Worker
 from keo.library import Library
-from keo.musicbrainz import MusicBrainz
 from keo.records import SongRow
 from keo.spotdl_cmd import Spotdl
 from keo.web.auth import api_key_header, api_key_query, bearer_auth, is_authorized
@@ -61,7 +60,6 @@ class Services:
     notify_url: str = ""
     media_refresh_url: str = ""
     history_progress: HistoryProgress = field(default_factory=HistoryProgress)
-    musicbrainz: MusicBrainz = field(default_factory=MusicBrainz)
     deezer: Deezer = field(default_factory=Deezer)
 
 

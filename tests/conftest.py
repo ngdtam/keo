@@ -80,7 +80,6 @@ def client(catalog, musicbrainz, library, worker, spotdl, cookies, tmp_path):
         worker=worker,
         spotdl=spotdl,
         cookies=cookies,
-        musicbrainz=musicbrainz,
         deezer=musicbrainz,
         run_later=lambda fn: fn(),
         music_dir=music,

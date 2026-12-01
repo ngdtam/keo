@@ -977,7 +977,7 @@ def test_library_routes_singles_to_non_albums_and_full_albums_to_albums(logged_i
 
 
 def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, library, musicbrainz):
-    from keo.musicbrainz import MBTrack
+    from keo.deezer import MBTrack
 
     track_res = logged_in.post(
         "/api/library/tracks",
@@ -1021,7 +1021,7 @@ def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, librar
 
 
 def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, musicbrainz):
-    from keo.musicbrainz import MBTrack, ReleaseGroup
+    from keo.deezer import MBTrack, ReleaseGroup
 
     musicbrainz.artists["taylor swift"] = (
         "mbid_ts",
@@ -1101,7 +1101,7 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
 
 
 def test_bookmark_track_and_album_assign_synthetic_mb_id_and_download_bookmarked_video(logged_in, library, musicbrainz):
-    from keo.musicbrainz import MBTrack, synthetic_mb_id
+    from keo.deezer import MBTrack, synthetic_mb_id
 
     # 1. Bookmarking a single track with recording_id stores mb:<recording_id>
     res = logged_in.post(
@@ -1303,3 +1303,28 @@ def test_collect_rows_merges_mid_download_spotify_candidate_with_bookmarked_song
     assert rows[0]["color"] == "yellow"
     assert rows[0]["label"] == "queued"
     assert rows[0]["album"] == "Tim Em"
+
+
+
+def test_queued_and_running_jobs_not_counted_as_missing_and_detail_keeps_jobs(logged_in, library):
+    library.add_to_library(
+        "Hngle",
+        "Tim Em",
+        album="Tim Em",
+        album_type="single",
+        video_id="mb:dz-1",
+    )
+    job = library.enqueue("mb:dz-1", "Hngle", "Tim Em", source="library")
+    library.set_candidate(job.id, "https://open.spotify.com/track/sp-hngle", "sp-hngle")
+
+    lib_data = logged_in.get("/api/library").json()
+    assert lib_data["missing_count"] == 0
+    assert lib_data["non_album_rows"][0]["label"] == "queued"
+
+    dash_data = logged_in.get("/api/dashboard").json()
+    assert dash_data["missing_count"] == 0
+
+    detail = logged_in.get("/api/library/video/mb:dz-1")
+    assert detail.status_code == 200
+    assert len(detail.json()["jobs"]) == 1
+    assert detail.json()["song"]["label"] == "queued"
