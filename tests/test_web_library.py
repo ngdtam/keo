@@ -1282,3 +1282,24 @@ def test_album_type_routing_bookmarked_badge_and_track_order(logged_in, library)
     assert non_album_by_title["Remix 1"]["label"] == "Missing"
     assert non_album_by_title["Remix 2"]["color"] == "blue"
     assert non_album_by_title["Remix 2"]["label"] == "Bookmarked"
+
+
+
+def test_collect_rows_merges_mid_download_spotify_candidate_with_bookmarked_song(logged_in, library):
+    library.add_to_library(
+        "Hngle",
+        "Tim Em",
+        album="Tim Em",
+        album_type="single",
+        video_id="mb:dz-1",
+    )
+    job = library.enqueue("mb:dz-1", "Hngle", "Tim Em", source="manual")
+    library.set_candidate(job.id, "https://open.spotify.com/track/sp-hngle", "sp-hngle")
+
+    res = logged_in.get("/api/library")
+    assert res.status_code == 200
+    rows = res.json()["non_album_rows"]
+    assert len(rows) == 1
+    assert rows[0]["color"] == "yellow"
+    assert rows[0]["label"] == "queued"
+    assert rows[0]["album"] == "Tim Em"

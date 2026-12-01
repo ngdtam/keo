@@ -211,12 +211,23 @@ def _is_upgradable(row: SimpleNamespace, settings) -> bool:
 
 def _collect_rows(services) -> list[SimpleNamespace]:
     jobs_by_key = dict(_groups(services.library.list_jobs(limit=1000)))
+    key_by_video = {
+        job.video_id: key
+        for key, jobs in jobs_by_key.items()
+        for job in jobs
+        if job.video_id
+    }
     seen: set[tuple[str, str]] = set()
     rows = []
     for song in services.library.list_songs():
         key = _song_key(song)
         seen.add(key)
-        rows.append(_row(services, key, jobs_by_key.get(key, []), song=song))
+        matched_jobs = jobs_by_key.get(key, [])
+        if not matched_jobs and song.video_id and song.video_id in key_by_video:
+            alt_key = key_by_video[song.video_id]
+            seen.add(alt_key)
+            matched_jobs = jobs_by_key.get(alt_key, [])
+        rows.append(_row(services, key, matched_jobs, song=song))
     for key, jobs in jobs_by_key.items():
         if key not in seen:
             rows.append(_row(services, key, jobs))
