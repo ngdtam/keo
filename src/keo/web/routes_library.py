@@ -259,14 +259,38 @@ def _primary_artist(artist: str) -> str:
     return artist.split(",", 1)[0].strip() if artist else ""
 
 
+def _is_single_release(row: SimpleNamespace) -> bool:
+    # Untyped local files lack album_type; spotDL tags singles with album == title.
+    album = (row.album or "").strip()
+    if album.casefold() == "single":
+        return True
+    title = (row.title or "").strip()
+    if album.casefold() == title.casefold():
+        return True
+    norm_album = normalize(album)
+    return bool(norm_album) and norm_album == normalize(title)
+
+
 def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tuple[str, str]]]:
+    rg_by_name: dict[tuple[str, str], str] = {}
+    for row in all_rows:
+        album_name = (row.album or "").strip()
+        if album_name and row.mb_release_group_id:
+            rg_by_name.setdefault(
+                (album_name.casefold(), normalize(_primary_artist(row.artist))),
+                row.mb_release_group_id,
+            )
+
     grouped: dict[tuple[str, str], list[SimpleNamespace]] = {}
     for row in all_rows:
         album_name = (row.album or "").strip()
         if not album_name:
             continue
-        if row.mb_release_group_id:
-            key = ("rg", row.mb_release_group_id)
+        rg_id = row.mb_release_group_id or rg_by_name.get(
+            (album_name.casefold(), normalize(_primary_artist(row.artist)))
+        )
+        if rg_id:
+            key = ("rg", rg_id)
         else:
             key = (album_name.casefold(), normalize(_primary_artist(row.artist)))
         grouped.setdefault(key, []).append(row)
@@ -277,7 +301,10 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
         album_type = next(((r.album_type or "").lower() for r in group_rows if r.album_type), "")
         if album_type == "single":
             continue
-        if album_type not in {"album", "ep"} and len(group_rows) <= 3:
+        if album_type not in {"album", "ep"} and (
+            (group_rows[0].album or "").strip().casefold() == "single"
+            or (len(group_rows) == 1 and _is_single_release(group_rows[0]))
+        ):
             continue
         ordered_rows = sorted(
             group_rows,
@@ -786,6 +813,42 @@ class AddAlbumRequest(BaseModel):
     tracks: list[AddAlbumTrack] = []
 
 
+class SyncAlbumRequest(BaseModel):
+    album: str = ""
+    artist: str = ""
+    rg_id: str | None = None
+
+
+def _bookmark_deezer_tracks(
+    services,
+    fetched,
+    *,
+    album_name: str,
+    album_type: str | None,
+    rg_id: str | None,
+    cover_url: str | None,
+    fallback_artist: str,
+):
+    added = []
+    for tr in fetched:
+        tr_artist = tr.artist or fallback_artist
+        tr_vid = synthetic_mb_id(tr_artist, tr.title, tr.recording_id)
+        added.append(
+            services.library.add_to_library(
+                tr_artist,
+                tr.title,
+                album=tr.album or album_name or None,
+                album_type=tr.album_type or album_type,
+                mb_release_group_id=tr.rg_id or rg_id or None,
+                video_id=tr_vid,
+                cover_url=tr.cover_url or cover_url,
+                track_number=tr.track_number,
+                disc_number=tr.disc_number,
+            )
+        )
+    return added
+
+
 @router.post("/api/library/tracks", **API)
 def add_library_track(request: Request, body: AddTrackRequest):
     artist = body.artist.strip() or ", ".join(a.strip() for a in body.artists if a.strip())
@@ -851,23 +914,72 @@ def add_library_album(request: Request, body: AddAlbumRequest):
                 )
             )
     else:
-        for tr in fetched:
-            tr_artist = tr.artist or body.artist.strip()
-            tr_vid = synthetic_mb_id(tr_artist, tr.title, tr.recording_id)
-            added.append(
-                services.library.add_to_library(
-                    tr_artist,
-                    tr.title,
-                    album=tr.album or album_name or None,
-                    album_type=tr.album_type or album_type,
-                    mb_release_group_id=tr.rg_id or body.rg_id or None,
-                    video_id=tr_vid,
-                    cover_url=tr.cover_url or cover_url,
-                    track_number=tr.track_number,
-                    disc_number=tr.disc_number,
-                )
-            )
+        added = _bookmark_deezer_tracks(
+            services,
+            fetched,
+            album_name=album_name,
+            album_type=album_type,
+            rg_id=body.rg_id,
+            cover_url=cover_url,
+            fallback_artist=body.artist.strip(),
+        )
     return {"added": len(added), "album": album_name, "tracks": [asdict(s) for s in added]}
+
+
+@router.post("/api/library/albums/sync", **API)
+def sync_album_from_deezer(request: Request, body: SyncAlbumRequest):
+    services = get_services(request)
+    rg_id = (body.rg_id or "").strip()
+    album_query = body.album.strip()
+    artist_query = _primary_artist(body.artist)
+    if not rg_id and not album_query:
+        raise HTTPException(status_code=400, detail="Either rg_id or album is required")
+
+    matched = None
+    if not rg_id:
+        try:
+            candidates = services.deezer.search_albums(f"{artist_query} {album_query}".strip(), limit=10)
+        except DeezerError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        want_album = normalize(album_query)
+        want_artist = normalize(artist_query)
+        for cand in candidates:
+            if normalize(cand.title) != want_album:
+                continue
+            cand_artist = normalize(cand.artist)
+            if not want_artist or cand_artist == want_artist or want_artist in cand_artist or cand_artist in want_artist:
+                matched = cand
+                break
+        if matched is None:
+            return {"found": False, "rg_id": None, "album": album_query, "added": 0}
+        rg_id = matched.rg_id
+
+    try:
+        fetched = services.deezer.release_group_tracks(
+            rg_id,
+            album_title=matched.title if matched else album_query,
+            artist_name=matched.artist if matched else artist_query,
+            album_type=matched.primary_type if matched else "",
+        )
+    except DeezerError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    if not fetched:
+        return {"found": False, "rg_id": rg_id, "album": album_query, "added": 0}
+
+    album_name = (matched.title if matched else album_query) or fetched[0].album
+    album_type = ((matched.primary_type if matched else "") or fetched[0].album_type or "").lower() or None
+    cover_url = (matched.cover_url if matched else None) or fetched[0].cover_url or None
+    added = _bookmark_deezer_tracks(
+        services,
+        fetched,
+        album_name=album_name,
+        album_type=album_type,
+        rg_id=rg_id,
+        cover_url=cover_url,
+        fallback_artist=(matched.artist if matched else artist_query),
+    )
+    return {"found": True, "rg_id": rg_id, "album": album_name, "added": len(added)}
 
 
 @router.get("/api/library/release-group/{rg_id}/tracks", **API)

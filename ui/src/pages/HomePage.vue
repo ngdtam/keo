@@ -58,12 +58,26 @@ onMounted(async () => {
           </template>
         </UAlert>
 
-        <div v-if="data" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div v-if="!data && !error" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <UCard v-for="n in 3" :key="n">
+            <template #header>
+              <USkeleton class="h-5 w-24" />
+            </template>
+            <USkeleton class="h-8 w-32" />
+            <USkeleton class="mt-2 h-4 w-40" />
+          </UCard>
+        </div>
+
+        <div v-else-if="data" class="grid grid-cols-1 md:grid-cols-3 gap-4">
           <UCard>
             <template #header>
-              <span class="font-medium">Review</span>
+              <div class="flex items-center justify-between">
+                <span class="font-medium">Review</span>
+                <UIcon name="i-lucide-inbox" class="size-4 text-muted" />
+              </div>
             </template>
-            <p class="text-2xl font-semibold">{{ data.review_count }} waiting</p>
+            <p class="text-2xl font-semibold tabular-nums">{{ data.review_count }} waiting</p>
+            <p class="text-sm text-muted mt-1">Tracks queued for match check</p>
             <template #footer>
               <RouterLink to="/review" class="text-sm text-primary hover:underline">
                 Open review
@@ -73,10 +87,13 @@ onMounted(async () => {
 
           <UCard>
             <template #header>
-              <span class="font-medium">Library</span>
+              <div class="flex items-center justify-between">
+                <span class="font-medium">Library</span>
+                <UIcon name="i-lucide-library" class="size-4 text-muted" />
+              </div>
             </template>
-            <p class="text-2xl font-semibold">{{ data.library_count }} songs</p>
-            <p class="text-sm text-muted mt-1">
+            <p class="text-2xl font-semibold tabular-nums">{{ data.library_count }} songs</p>
+            <p class="text-sm text-muted mt-1 tabular-nums">
               {{ data.library_size }} · {{ data.missing_count }} missing
             </p>
             <template #footer>
@@ -88,9 +105,12 @@ onMounted(async () => {
 
           <UCard>
             <template #header>
-              <span class="font-medium">Jobs</span>
+              <div class="flex items-center justify-between">
+                <span class="font-medium">Jobs</span>
+                <UIcon name="i-lucide-activity" class="size-4 text-muted" />
+              </div>
             </template>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap gap-2 tabular-nums">
               <UBadge color="warning" variant="subtle">
                 {{ data.active_count }} queued or running
               </UBadge>
@@ -106,8 +126,8 @@ onMounted(async () => {
               </li>
             </ul>
             <template #footer>
-              <RouterLink to="/library" class="text-sm text-primary hover:underline">
-                Open library
+              <RouterLink to="/activity" class="text-sm text-primary hover:underline">
+                Open activity
               </RouterLink>
             </template>
           </UCard>

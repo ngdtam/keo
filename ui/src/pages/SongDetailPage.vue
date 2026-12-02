@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { TableColumn } from '@nuxt/ui'
+import type { BreadcrumbItem, DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { apiGet, apiPostForm, apiPostJson } from '../api'
 
 interface SongView {
   href: string
-  color: 'green' | 'red' | 'yellow'
+  color: 'green' | 'red' | 'yellow' | 'blue'
   label: string
   artist: string
   title: string
@@ -56,10 +56,59 @@ const loading = ref(false)
 const busy = ref('')
 const retryingId = ref<number | null>(null)
 const coverBroken = ref(false)
+const pendingDeleteScope = ref<'file' | 'library' | null>(null)
+
+const confirmDeleteOpen = computed({
+  get: () => pendingDeleteScope.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingDeleteScope.value = null
+  },
+})
 
 const radioVideoId = computed(() => {
   if (!data.value) return ''
   return data.value.song.video_id || (data.value.song.kind === 'video' ? data.value.song.ident : '')
+})
+
+const primaryArtist = computed(() => {
+  const artist = data.value?.song.artist ?? ''
+  return artist.split(',')[0]?.trim() || artist.trim()
+})
+
+const breadcrumbs = computed<BreadcrumbItem[]>(() => {
+  const items: BreadcrumbItem[] = [{ label: 'Library', to: '/library' }]
+  if (primaryArtist.value) {
+    items.push({
+      label: primaryArtist.value,
+      to: `/library?artist=${encodeURIComponent(primaryArtist.value)}`,
+    })
+  }
+  items.push({ label: data.value?.song.title || 'Song' })
+  return items
+})
+
+const moreMenuItems = computed<DropdownMenuItem[][]>(() => {
+  if (!data.value?.song.can_delete) return []
+  return [
+    [
+      {
+        label: 'Remove file',
+        icon: 'i-lucide-file-minus',
+        color: 'error',
+        onSelect: () => {
+          pendingDeleteScope.value = 'file'
+        },
+      },
+      {
+        label: 'Remove from library',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        onSelect: () => {
+          pendingDeleteScope.value = 'library'
+        },
+      },
+    ],
+  ]
 })
 
 const candidateQuery = ref('')
@@ -73,7 +122,7 @@ const jobColumns: TableColumn<JobLine>[] = [
   { id: 'actions', header: '' },
 ]
 
-function statusColor(color: SongView['color']): 'success' | 'error' | 'warning' {
+function statusColor(color: SongView['color']): 'success' | 'error' | 'warning' | 'info' {
   if (color === 'green') return 'success'
   if (color === 'yellow') return 'warning'
   if (color === 'blue') return 'info'
@@ -81,10 +130,32 @@ function statusColor(color: SongView['color']): 'success' | 'error' | 'warning' 
 }
 
 function jobBadgeColor(status: string): 'success' | 'error' | 'warning' | 'neutral' {
-  if (status === 'done' || status === 'completed') return 'success'
+  if (status === 'done' || status === 'completed' || status === 'succeeded') return 'success'
   if (status === 'failed') return 'error'
   if (status === 'running' || status === 'queued') return 'warning'
   return 'neutral'
+}
+
+async function copyText(text: string, label: string) {
+  if (!text) return
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.left = '-9999px'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    toast.add({ title: `${label} copied`, color: 'success' })
+  } catch {
+    toast.add({ title: `Failed to copy ${label.toLowerCase()}`, color: 'error' })
+  }
 }
 
 async function loadDetail(searchQ = '') {
@@ -148,8 +219,9 @@ async function downloadSong() {
   }
 }
 
-async function deleteSong(scope: 'file' | 'library') {
-  if (!data.value) return
+async function confirmDeleteSong() {
+  if (!data.value || !pendingDeleteScope.value) return
+  const scope = pendingDeleteScope.value
   busy.value = `delete-${scope}`
   try {
     await apiPostForm(
@@ -160,6 +232,7 @@ async function deleteSong(scope: 'file' | 'library') {
       title: scope === 'file' ? 'File moved to trash' : 'Removed from library',
       color: 'success',
     })
+    pendingDeleteScope.value = null
     await router.push('/library')
   } catch (err) {
     toast.add({
@@ -224,11 +297,12 @@ onMounted(() => {
 <template>
   <UDashboardPanel id="song-detail">
     <template #header>
-      <UDashboardNavbar :title="data?.song.title || 'Song'">
-        <template #right>
-          <UButton to="/library" variant="outline" color="neutral" size="sm" icon="i-lucide-arrow-left">
-            Back to Library
-          </UButton>
+      <UDashboardNavbar>
+        <template #title>
+          <UBreadcrumb
+            :items="breadcrumbs"
+            :ui="{ linkLabel: 'truncate max-w-32 sm:max-w-xs' }"
+          />
         </template>
       </UDashboardNavbar>
     </template>
@@ -237,9 +311,28 @@ onMounted(() => {
       <div class="flex flex-col gap-4">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
 
-        <UCard v-if="data">
-          <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div class="size-40 shrink-0 overflow-hidden rounded-lg bg-muted">
+        <template v-if="loading && !data">
+          <UCard>
+            <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <USkeleton class="size-44 sm:size-48 rounded-lg shrink-0" />
+              <div class="flex-1 space-y-3">
+                <USkeleton class="h-6 w-56" />
+                <USkeleton class="h-4 w-36" />
+                <div class="flex gap-2">
+                  <USkeleton class="h-6 w-20" />
+                  <USkeleton class="h-6 w-24" />
+                </div>
+              </div>
+            </div>
+          </UCard>
+          <UCard>
+            <USkeleton class="h-28 w-full" />
+          </UCard>
+        </template>
+
+        <UCard v-else-if="data">
+          <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <div class="size-44 sm:size-48 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-default shadow-sm">
               <img
                 v-if="data.song.cover && !coverBroken"
                 :src="data.song.cover"
@@ -248,29 +341,45 @@ onMounted(() => {
                 @error="coverBroken = true"
               />
               <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                <UIcon name="i-lucide-music" class="size-10" />
+                <UIcon name="i-lucide-music" class="size-12" />
               </div>
             </div>
 
-            <div class="flex flex-1 flex-col gap-2">
+            <div class="flex flex-1 flex-col gap-2.5 min-w-0">
               <div>
-                <h2 class="text-xl font-semibold">{{ data.song.title }}</h2>
-                <p class="text-sm text-muted">{{ data.song.artist }}</p>
+                <h1 class="text-xl font-semibold tracking-tight break-words">{{ data.song.title }}</h1>
+                <RouterLink
+                  v-if="primaryArtist"
+                  :to="`/library?artist=${encodeURIComponent(primaryArtist)}`"
+                  class="text-sm text-muted hover:text-highlighted hover:underline"
+                >
+                  {{ data.song.artist }}
+                </RouterLink>
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
                 <UBadge :color="statusColor(data.song.color)" variant="subtle">
                   {{ data.song.label }}
                 </UBadge>
-                <UBadge v-if="data.song.quality" color="neutral" variant="subtle">
+                <UBadge v-if="data.song.quality" color="neutral" variant="subtle" class="font-mono tabular-nums">
                   {{ data.song.quality }}
                 </UBadge>
-                <UBadge v-if="data.song.size_human" color="neutral" variant="subtle">
+                <UBadge v-if="data.song.size_human" color="neutral" variant="subtle" class="font-mono tabular-nums">
                   {{ data.song.size_human }}
                 </UBadge>
               </div>
 
               <div class="mt-2 flex flex-wrap items-center gap-2">
+                <UButton
+                  v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
+                  size="sm"
+                  color="primary"
+                  icon="i-lucide-download"
+                  :loading="busy === 'download'"
+                  @click="downloadSong"
+                >
+                  Download
+                </UButton>
                 <UButton
                   v-if="radioVideoId"
                   :to="`/songs/${encodeURIComponent(radioVideoId)}/radio`"
@@ -281,35 +390,17 @@ onMounted(() => {
                 >
                   Radio
                 </UButton>
-                <UButton
-                  v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
-                  size="sm"
-                  icon="i-lucide-download"
-                  :loading="busy === 'download'"
-                  @click="downloadSong"
-                >
-                  Download
-                </UButton>
-                <template v-if="data.song.can_delete">
+                <UDropdownMenu v-if="data.song.can_delete" :items="moreMenuItems">
                   <UButton
-                    color="error"
                     variant="outline"
+                    color="neutral"
                     size="sm"
-                    :loading="busy === 'delete-file'"
-                    @click="deleteSong('file')"
+                    icon="i-lucide-ellipsis"
+                    aria-label="More actions"
                   >
-                    Remove file
+                    More
                   </UButton>
-                  <UButton
-                    color="error"
-                    variant="outline"
-                    size="sm"
-                    :loading="busy === 'delete-library'"
-                    @click="deleteSong('library')"
-                  >
-                    Remove from library
-                  </UButton>
-                </template>
+                </UDropdownMenu>
               </div>
             </div>
           </div>
@@ -318,32 +409,85 @@ onMounted(() => {
         <div v-if="data" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <UCard>
             <template #header>
-              <h3 class="font-medium">Audio details</h3>
+              <h2 class="font-medium text-sm">Audio details</h2>
             </template>
 
-            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <template v-for="[label, value] in data.song.details" :key="label">
-                <dt class="text-muted">{{ label }}</dt>
-                <dd class="break-all">{{ value }}</dd>
-              </template>
-              <template v-if="data.song.path">
-                <dt class="text-muted">Path</dt>
-                <dd class="break-all font-mono text-xs">{{ data.song.path }}</dd>
-              </template>
-              <template v-if="data.song.spotify_id || data.song.kind === 'spotify'">
-                <dt class="text-muted">Spotify ID</dt>
-                <dd class="font-mono text-xs">{{ data.song.spotify_id || data.song.ident }}</dd>
-              </template>
-              <template v-if="data.song.video_id || data.song.kind === 'video'">
-                <dt class="text-muted">Video ID</dt>
-                <dd class="font-mono text-xs">{{ data.song.video_id || data.song.ident }}</dd>
-              </template>
-            </dl>
+            <div class="flex flex-col gap-4">
+              <div
+                v-if="data.song.details.length"
+                class="grid grid-cols-2 sm:grid-cols-4 gap-3"
+              >
+                <div
+                  v-for="[label, value] in data.song.details"
+                  :key="label"
+                  class="rounded-md border border-default bg-elevated/40 px-3 py-2 min-w-0"
+                >
+                  <p class="text-[11px] text-muted truncate">{{ label }}</p>
+                  <p class="mt-0.5 font-mono text-xs font-medium tabular-nums truncate" :title="value">
+                    {{ value }}
+                  </p>
+                </div>
+              </div>
+
+              <dl
+                v-if="data.song.path || data.song.spotify_id || data.song.kind === 'spotify' || data.song.video_id || data.song.kind === 'video'"
+                class="divide-y divide-default rounded-md border border-default text-xs"
+              >
+                <div v-if="data.song.path" class="flex items-center justify-between gap-2 px-3 py-2">
+                  <div class="min-w-0">
+                    <dt class="text-[11px] text-muted">Path</dt>
+                    <dd class="font-mono break-all">{{ data.song.path }}</dd>
+                  </div>
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-copy"
+                    aria-label="Copy path"
+                    @click="copyText(data.song.path, 'Path')"
+                  />
+                </div>
+                <div
+                  v-if="data.song.spotify_id || data.song.kind === 'spotify'"
+                  class="flex items-center justify-between gap-2 px-3 py-2"
+                >
+                  <div class="min-w-0">
+                    <dt class="text-[11px] text-muted">Spotify ID</dt>
+                    <dd class="font-mono truncate">{{ data.song.spotify_id || data.song.ident }}</dd>
+                  </div>
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-copy"
+                    aria-label="Copy Spotify ID"
+                    @click="copyText(data.song.spotify_id || data.song.ident, 'Spotify ID')"
+                  />
+                </div>
+                <div
+                  v-if="data.song.video_id || data.song.kind === 'video'"
+                  class="flex items-center justify-between gap-2 px-3 py-2"
+                >
+                  <div class="min-w-0">
+                    <dt class="text-[11px] text-muted">Video ID</dt>
+                    <dd class="font-mono truncate">{{ data.song.video_id || data.song.ident }}</dd>
+                  </div>
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-copy"
+                    aria-label="Copy Video ID"
+                    @click="copyText(data.song.video_id || data.song.ident, 'Video ID')"
+                  />
+                </div>
+              </dl>
+            </div>
           </UCard>
 
           <UCard v-if="data.song.kind === 'song'">
             <template #header>
-              <h3 class="font-medium">Link to YouTube Music song</h3>
+              <h2 class="font-medium text-sm">Link to YouTube Music song</h2>
             </template>
 
             <div class="flex flex-col gap-3">
@@ -365,7 +509,8 @@ onMounted(() => {
                   v-for="cand in data.candidates"
                   :key="cand.video_id"
                   type="button"
-                  class="flex w-full items-center justify-between rounded-md border border-default px-3 py-2 text-left text-sm hover:bg-elevated"
+                  class="flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
+                  :class="linkVideoId === cand.video_id ? 'border-primary bg-primary/5' : 'border-default'"
                   @click="selectCandidate(cand)"
                 >
                   <div class="min-w-0">
@@ -378,13 +523,21 @@ onMounted(() => {
                 </button>
               </div>
 
-              <form class="flex flex-col gap-2" @submit.prevent="linkSong">
-                <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="sm" required />
-                <UInput v-model="linkArtist" placeholder="Artist" size="sm" required />
-                <UInput v-model="linkTitle" placeholder="Title" size="sm" required />
-                <UButton type="submit" size="sm" :loading="busy === 'link'">
-                  Link
-                </UButton>
+              <form class="flex flex-col gap-2.5" @submit.prevent="linkSong">
+                <UFormField label="YouTube video ID" size="sm">
+                  <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="sm" required class="w-full" />
+                </UFormField>
+                <UFormField label="Artist" size="sm">
+                  <UInput v-model="linkArtist" placeholder="Artist" size="sm" required class="w-full" />
+                </UFormField>
+                <UFormField label="Title" size="sm">
+                  <UInput v-model="linkTitle" placeholder="Title" size="sm" required class="w-full" />
+                </UFormField>
+                <div>
+                  <UButton type="submit" size="sm" :loading="busy === 'link'">
+                    Link
+                  </UButton>
+                </div>
               </form>
             </div>
           </UCard>
@@ -392,12 +545,15 @@ onMounted(() => {
 
         <UCard v-if="data">
           <template #header>
-            <h3 class="font-medium">Download jobs</h3>
+            <h2 class="font-medium text-sm">Download jobs</h2>
           </template>
 
-          <div v-if="data.jobs.length === 0" class="text-sm text-muted">
-            No download jobs recorded.
-          </div>
+          <UEmpty
+            v-if="data.jobs.length === 0"
+            icon="i-lucide-download"
+            title="No download jobs recorded"
+            variant="naked"
+          />
 
           <UTable v-else :data="data.jobs" :columns="jobColumns">
             <template #status-cell="{ row }">
@@ -409,10 +565,31 @@ onMounted(() => {
             <template #line-cell="{ row }">
               <div class="space-y-1">
                 <p class="text-sm">{{ row.original.line }}</p>
-                <details v-if="row.original.error" class="text-xs text-muted">
-                  <summary class="cursor-pointer hover:underline">spotDL output</summary>
-                  <pre class="mt-1 whitespace-pre-wrap rounded bg-muted p-2 font-mono text-[11px]">{{ row.original.error }}</pre>
-                </details>
+                <UCollapsible v-if="row.original.error">
+                  <UButton
+                    size="xs"
+                    variant="link"
+                    color="neutral"
+                    icon="i-lucide-terminal"
+                    class="px-0"
+                  >
+                    spotDL output
+                  </UButton>
+                  <template #content>
+                    <div class="relative mt-1 rounded bg-muted p-2">
+                      <UButton
+                        size="xs"
+                        variant="ghost"
+                        color="neutral"
+                        icon="i-lucide-copy"
+                        aria-label="Copy spotDL output"
+                        class="absolute top-1 right-1"
+                        @click="copyText(row.original.error || '', 'Error output')"
+                      />
+                      <pre class="whitespace-pre-wrap pr-8 font-mono text-[11px] text-muted">{{ row.original.error }}</pre>
+                    </div>
+                  </template>
+                </UCollapsible>
               </div>
             </template>
 
@@ -430,6 +607,37 @@ onMounted(() => {
             </template>
           </UTable>
         </UCard>
+
+        <!-- Delete Confirmation Modal -->
+        <UModal
+          v-model:open="confirmDeleteOpen"
+          :title="pendingDeleteScope === 'file' ? 'Remove audio file?' : 'Remove from library?'"
+          :description="
+            pendingDeleteScope === 'file'
+              ? 'Moves the audio file to Trash while keeping the song tracked as missing.'
+              : 'Deletes the audio file (moved to Trash) and removes this song from your library.'
+          "
+        >
+          <template #footer="{ close }">
+            <div class="flex justify-end gap-2 w-full">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                :disabled="busy.startsWith('delete-')"
+                @click="close"
+              >
+                Cancel
+              </UButton>
+              <UButton
+                color="error"
+                :loading="busy.startsWith('delete-')"
+                @click="confirmDeleteSong"
+              >
+                {{ pendingDeleteScope === 'file' ? 'Remove file' : 'Remove from library' }}
+              </UButton>
+            </div>
+          </template>
+        </UModal>
       </div>
     </template>
   </UDashboardPanel>

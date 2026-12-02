@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiGet, apiPostJson } from '../api'
 import SongList, { type SongItem } from '../components/SongList.vue'
+import AlbumDetailSlideover, { type AlbumSlideoverTrack } from '../components/AlbumDetailSlideover.vue'
 
 interface SearchAlbum {
   rg_id: string
@@ -69,6 +70,16 @@ const modalError = ref('')
 const queueingTrackId = ref('')
 const addingTrackId = ref('')
 const addedTrackIds = reactive<Record<string, boolean>>({})
+
+const slideoverTracks = computed<(AlbumSlideoverTrack & { raw: ReleaseGroupTrack })[]>(() =>
+  modalTracks.value.map((track) => ({
+    key: track.recording_id || `${track.track_number}-${track.title}`,
+    trackNumber: track.track_number,
+    title: track.title,
+    artist: track.artist,
+    raw: track,
+  })),
+)
 
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -295,25 +306,39 @@ async function queueTrack(track: ReleaseGroupTrack) {
     <template #body>
       <div class="flex flex-col gap-6">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
-        <p v-if="searching" class="text-sm text-muted">Searching...</p>
+
+        <div v-if="searching" class="space-y-4">
+          <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            <div v-for="n in 5" :key="n" class="space-y-2">
+              <USkeleton class="aspect-square w-full rounded-lg" />
+              <USkeleton class="h-4 w-3/4" />
+              <USkeleton class="h-3 w-1/2" />
+            </div>
+          </div>
+          <div class="space-y-2">
+            <USkeleton v-for="n in 4" :key="n" class="h-14 w-full rounded-lg" />
+          </div>
+        </div>
+
         <template v-else-if="hasSearched">
-          <p
+          <UEmpty
             v-if="albums.length === 0 && songs.length === 0"
-            class="text-sm text-muted"
-          >
-            No results found.
-          </p>
+            icon="i-lucide-search-x"
+            title="No results found"
+            description="Try a different search term or switch between Deezer and YouTube Music."
+            variant="subtle"
+          />
 
           <section v-if="albums.length > 0" class="flex flex-col gap-3">
             <div class="flex items-center justify-between">
               <h2 class="text-sm font-semibold text-highlighted">Albums</h2>
-              <span class="text-xs text-muted">{{ albums.length }} found</span>
+              <span class="text-xs text-muted tabular-nums">{{ albums.length }} found</span>
             </div>
             <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               <div
                 v-for="album in albums"
                 :key="album.rg_id"
-                class="flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40"
+                class="group flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50"
               >
                 <div class="aspect-square w-full overflow-hidden bg-muted">
                   <img
@@ -321,7 +346,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                     :src="album.cover_url"
                     :alt="album.title"
                     loading="lazy"
-                    class="h-full w-full object-cover"
+                    class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                     @error="brokenCovers[album.rg_id] = true"
                   />
                   <div v-else class="flex h-full w-full items-center justify-center text-muted">
@@ -331,7 +356,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                 <div class="flex flex-1 flex-col gap-1 p-2.5">
                   <p class="truncate text-sm font-medium" :title="album.title">{{ album.title }}</p>
                   <p class="truncate text-xs text-muted" :title="album.artist">{{ album.artist }}</p>
-                  <p class="text-[11px] text-muted">
+                  <p class="text-[11px] text-muted tabular-nums">
                     {{ album.primary_type || 'Album' }}
                     <template v-if="album.first_release_date"> · {{ album.first_release_date.slice(0, 4) }}</template>
                   </p>
@@ -366,90 +391,80 @@ async function queueTrack(track: ReleaseGroupTrack) {
                 Songs
                 <span v-if="activeSource === 'ytm'" class="ml-1 text-xs font-normal text-muted">(YouTube Music)</span>
               </h2>
-              <span class="text-xs text-muted">{{ songs.length }} found</span>
+              <span class="text-xs text-muted tabular-nums">{{ songs.length }} found</span>
             </div>
             <SongList :songs="songs" empty-text="No songs found." />
           </section>
         </template>
       </div>
 
-      <UModal
+      <AlbumDetailSlideover
         v-model:open="albumModalOpen"
-        :title="modalAlbum ? `${modalAlbum.title} — ${modalAlbum.artist}` : 'Album tracks'"
-        :ui="{ content: 'sm:max-w-2xl' }"
+        :title="modalAlbum?.title ?? 'Album tracks'"
+        :artist="modalAlbum?.artist ?? ''"
+        :cover-url="modalAlbum?.cover_url ?? ''"
+        :subtitle="modalAlbum ? `${modalAlbum.primary_type || 'Album'}${modalAlbum.first_release_date ? ` · ${modalAlbum.first_release_date.slice(0, 4)}` : ''}` : ''"
+        :loading="modalLoading"
+        :error="modalError"
+        empty-text="No tracks found for this release group."
+        :tracks="slideoverTracks"
       >
-        <template #body>
-          <div class="flex flex-col gap-3">
-            <div v-if="modalAlbum" class="flex items-center justify-between gap-3">
-              <p class="text-xs text-muted">
-                {{ modalAlbum.primary_type || 'Album' }}
-                <template v-if="modalAlbum.first_release_date"> · {{ modalAlbum.first_release_date.slice(0, 4) }}</template>
-              </p>
-              <UButton
-                size="xs"
-                color="primary"
-                :disabled="addedAlbum[modalAlbum.rg_id] || addingAlbum[modalAlbum.rg_id]"
-                :loading="addingAlbum[modalAlbum.rg_id]"
-                @click="addAlbumToLibrary(modalAlbum)"
-              >
-                {{ addedAlbum[modalAlbum.rg_id] ? 'Added to library' : 'Add album to library' }}
-              </UButton>
-            </div>
-
-            <UAlert v-if="modalError" color="error" variant="subtle" :description="modalError" />
-            <div v-else-if="modalLoading" class="py-8 text-center text-sm text-muted">
-              Loading tracks...
-            </div>
-            <div v-else-if="modalTracks.length === 0" class="py-6 text-center text-sm text-muted">
-              No tracks found for this release group.
-            </div>
-            <div v-else class="max-h-96 divide-y divide-default overflow-y-auto rounded-lg border border-default">
-              <div
-                v-for="track in modalTracks"
-                :key="track.recording_id || `${track.track_number}-${track.title}`"
-                class="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-              >
-                <div class="min-w-0 flex-1">
-                  <p class="truncate font-medium">
-                    <span v-if="track.track_number" class="mr-1.5 text-xs text-muted">{{ track.track_number }}.</span>
-                    {{ track.title }}
-                  </p>
-                  <p class="truncate text-xs text-muted">{{ track.artist }}</p>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <UBadge v-if="track.owned" color="success" variant="subtle" size="xs">
-                    Owned
-                  </UBadge>
-                  <UBadge v-else-if="track.active" color="warning" variant="subtle" size="xs">
-                    Queued
-                  </UBadge>
-                  <template v-else>
-                    <UButton
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      :disabled="addedTrackIds[track.recording_id || track.title] || addingTrackId === (track.recording_id || track.title)"
-                      :loading="addingTrackId === (track.recording_id || track.title)"
-                      @click="addTrackToLibrary(track)"
-                    >
-                      {{ addedTrackIds[track.recording_id || track.title] ? 'Added' : 'Add' }}
-                    </UButton>
-                    <UButton
-                      size="xs"
-                      color="primary"
-                      variant="soft"
-                      :loading="queueingTrackId === (track.recording_id || track.title)"
-                      @click="queueTrack(track)"
-                    >
-                      Download
-                    </UButton>
-                  </template>
-                </div>
-              </div>
-            </div>
-          </div>
+        <template #header-action>
+          <UButton
+            v-if="modalAlbum"
+            size="sm"
+            color="primary"
+            :disabled="modalAlbum.in_library || addedAlbum[modalAlbum.rg_id] || addingAlbum[modalAlbum.rg_id]"
+            :loading="addingAlbum[modalAlbum.rg_id]"
+            @click="addAlbumToLibrary(modalAlbum)"
+          >
+            {{ modalAlbum.in_library || addedAlbum[modalAlbum.rg_id] ? 'In library' : 'Add album to library' }}
+          </UButton>
         </template>
-      </UModal>
+
+        <template #track-actions="{ track }">
+          <UBadge
+            v-if="(track as typeof slideoverTracks[number]).raw.owned"
+            color="success"
+            variant="subtle"
+            size="xs"
+          >
+            Owned
+          </UBadge>
+          <UBadge
+            v-else-if="(track as typeof slideoverTracks[number]).raw.active"
+            color="warning"
+            variant="subtle"
+            size="xs"
+          >
+            Queued
+          </UBadge>
+          <template v-else>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :disabled="
+                addedTrackIds[(track as typeof slideoverTracks[number]).raw.recording_id || track.title] ||
+                addingTrackId === ((track as typeof slideoverTracks[number]).raw.recording_id || track.title)
+              "
+              :loading="addingTrackId === ((track as typeof slideoverTracks[number]).raw.recording_id || track.title)"
+              @click="addTrackToLibrary((track as typeof slideoverTracks[number]).raw)"
+            >
+              {{ addedTrackIds[(track as typeof slideoverTracks[number]).raw.recording_id || track.title] ? 'Added' : 'Add' }}
+            </UButton>
+            <UButton
+              size="xs"
+              color="primary"
+              variant="soft"
+              :loading="queueingTrackId === ((track as typeof slideoverTracks[number]).raw.recording_id || track.title)"
+              @click="queueTrack((track as typeof slideoverTracks[number]).raw)"
+            >
+              Download
+            </UButton>
+          </template>
+        </template>
+      </AlbumDetailSlideover>
     </template>
   </UDashboardPanel>
 </template>

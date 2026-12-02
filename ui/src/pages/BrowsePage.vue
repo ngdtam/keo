@@ -85,26 +85,40 @@ watch(() => route.fullPath, load, { immediate: true })
     <template #body>
       <div class="flex flex-col gap-4">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
-        <p v-if="loading" class="text-sm text-muted">Loading...</p>
+
+        <div v-if="loading" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <USkeleton v-for="n in 8" :key="n" class="h-20 w-full rounded-lg" />
+        </div>
 
         <template v-else-if="!error">
-          <div
-            v-if="mode === 'playlists'"
-            class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-          >
-            <RouterLink
-              v-for="p in playlists"
-              :key="p.playlist_id"
-              :to="`/playlists/${encodeURIComponent(p.playlist_id)}`"
-              class="block"
-            >
-              <UCard class="h-full hover:ring-1 hover:ring-primary transition">
-                <p class="font-medium">{{ p.title || p.playlist_id }}</p>
-              </UCard>
-            </RouterLink>
-          </div>
+          <template v-if="mode === 'playlists'">
+            <UEmpty
+              v-if="playlists.length === 0"
+              icon="i-lucide-list-music"
+              title="No playlists found"
+              variant="subtle"
+            />
+            <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <RouterLink
+                v-for="p in playlists"
+                :key="p.playlist_id"
+                :to="`/playlists/${encodeURIComponent(p.playlist_id)}`"
+                class="block"
+              >
+                <UCard class="h-full transition-all duration-150 hover:-translate-y-0.5 hover:ring-1 hover:ring-primary">
+                  <p class="font-medium">{{ p.title || p.playlist_id }}</p>
+                </UCard>
+              </RouterLink>
+            </div>
+          </template>
 
           <div v-else-if="mode === 'moods'" class="flex flex-col gap-6">
+            <UEmpty
+              v-if="Object.keys(moodSections).length === 0"
+              icon="i-lucide-sparkles"
+              title="No moods available"
+              variant="subtle"
+            />
             <section v-for="(items, section) in moodSections" :key="section">
               <h2 class="text-base font-semibold mb-2">{{ section }}</h2>
               <div class="flex flex-wrap gap-2">

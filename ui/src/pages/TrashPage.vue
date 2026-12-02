@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { apiGet, apiPostForm } from '../api'
 
@@ -22,6 +22,14 @@ const items = ref<TrashItem[]>([])
 const error = ref('')
 const loading = ref(false)
 const busy = ref('')
+const pendingAction = ref<{ type: 'empty' } | { type: 'delete'; name: string } | null>(null)
+
+const confirmOpen = computed({
+  get: () => pendingAction.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingAction.value = null
+  },
+})
 
 const columns: TableColumn<TrashItem>[] = [
   { accessorKey: 'name', header: 'File' },
@@ -60,31 +68,36 @@ async function restoreItem(name: string) {
   }
 }
 
-async function deleteItem(name: string) {
-  busy.value = `delete:${name}`
+async function confirmDestructiveAction() {
+  const action = pendingAction.value
+  if (!action) return
+  if (action.type === 'empty') {
+    busy.value = 'empty'
+    try {
+      await apiPostForm('/library/trash/empty')
+      toast.add({ title: 'Trash emptied', color: 'success' })
+      pendingAction.value = null
+      await loadTrash()
+    } catch (err) {
+      toast.add({
+        title: err instanceof Error ? err.message : 'Failed to empty trash',
+        color: 'error',
+      })
+    } finally {
+      busy.value = ''
+    }
+    return
+  }
+
+  busy.value = `delete:${action.name}`
   try {
-    await apiPostForm('/library/trash/delete', { name })
-    toast.add({ title: `Deleted ${name}`, color: 'success' })
+    await apiPostForm('/library/trash/delete', { name: action.name })
+    toast.add({ title: `Deleted ${action.name}`, color: 'success' })
+    pendingAction.value = null
     await loadTrash()
   } catch (err) {
     toast.add({
       title: err instanceof Error ? err.message : 'Delete failed',
-      color: 'error',
-    })
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function emptyTrash() {
-  busy.value = 'empty'
-  try {
-    await apiPostForm('/library/trash/empty')
-    toast.add({ title: 'Trash emptied', color: 'success' })
-    await loadTrash()
-  } catch (err) {
-    toast.add({
-      title: err instanceof Error ? err.message : 'Failed to empty trash',
       color: 'error',
     })
   } finally {
@@ -110,8 +123,8 @@ onMounted(loadTrash)
               variant="outline"
               size="sm"
               icon="i-lucide-trash-2"
-              :loading="busy === 'empty'"
-              @click="emptyTrash"
+              :disabled="busy === 'empty'"
+              @click="pendingAction = { type: 'empty' }"
             >
               Empty trash
             </UButton>
@@ -134,11 +147,23 @@ onMounted(loadTrash)
         </p>
 
         <UCard>
-          <div v-if="!loading && items.length === 0" class="py-8 text-center text-sm text-muted">
-            Trash is empty.
-          </div>
+          <UEmpty
+            v-if="!loading && items.length === 0"
+            icon="i-lucide-trash-2"
+            title="Trash is empty"
+            description="Deleted audio files will appear here when recycle retention is active."
+            variant="naked"
+          />
 
           <UTable v-else :data="items" :columns="columns" :loading="loading">
+            <template #size_label-cell="{ row }">
+              <span class="font-mono text-xs text-muted tabular-nums">{{ row.original.size_label }}</span>
+            </template>
+
+            <template #deleted_at-cell="{ row }">
+              <span class="font-mono text-xs text-muted tabular-nums">{{ row.original.deleted_at }}</span>
+            </template>
+
             <template #actions-cell="{ row }">
               <div class="flex justify-end gap-2">
                 <UButton
@@ -154,8 +179,8 @@ onMounted(loadTrash)
                   size="xs"
                   color="error"
                   variant="outline"
-                  :loading="busy === `delete:${row.original.name}`"
-                  @click="deleteItem(row.original.name)"
+                  :disabled="busy === `delete:${row.original.name}`"
+                  @click="pendingAction = { type: 'delete', name: row.original.name }"
                 >
                   Delete permanently
                 </UButton>
@@ -163,6 +188,27 @@ onMounted(loadTrash)
             </template>
           </UTable>
         </UCard>
+
+        <UModal
+          v-model:open="confirmOpen"
+          :title="pendingAction?.type === 'empty' ? 'Empty trash?' : 'Delete file permanently?'"
+          :description="
+            pendingAction?.type === 'empty'
+              ? `This permanently deletes all ${items.length} file(s) in Trash. This cannot be undone.`
+              : `This permanently deletes ${pendingAction?.type === 'delete' ? pendingAction.name : ''}. This cannot be undone.`
+          "
+        >
+          <template #footer="{ close }">
+            <div class="flex justify-end gap-2 w-full">
+              <UButton color="neutral" variant="ghost" :disabled="busy !== ''" @click="close">
+                Cancel
+              </UButton>
+              <UButton color="error" :loading="busy !== ''" @click="confirmDestructiveAction">
+                {{ pendingAction?.type === 'empty' ? 'Empty trash' : 'Delete permanently' }}
+              </UButton>
+            </div>
+          </template>
+        </UModal>
       </div>
     </template>
   </UDashboardPanel>

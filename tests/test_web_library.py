@@ -1328,3 +1328,139 @@ def test_queued_and_running_jobs_not_counted_as_missing_and_detail_keeps_jobs(lo
     assert detail.status_code == 200
     assert len(detail.json()["jobs"]) == 1
     assert detail.json()["song"]["label"] == "queued"
+
+
+def test_group_albums_merges_local_tracks_into_bookmarked_release_group_and_keeps_small_local_eps(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    f1 = music / "Dương Domic - Mất Kết Nối.m4a"
+    f1.write_bytes(b"a")
+    f2 = music / "Dương Domic - Tràn Bộ Nhớ.m4a"
+    f2.write_bytes(b"b")
+
+    # 2 local scanned files without mb_release_group_id or album_type
+    s1 = library.upsert_scanned_song("Dương Domic", "Mất Kết Nối", str(f1))
+    library.set_audio_cache(s1.id, audio_path=str(f1), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="Dữ Liệu Quý")
+    s2 = library.upsert_scanned_song("Dương Domic", "Tràn Bộ Nhớ", str(f2))
+    library.set_audio_cache(s2.id, audio_path=str(f2), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="Dữ Liệu Quý")
+
+    # 2 Deezer-bookmarked tracks on the same EP
+    library.add_to_library(
+        "Dương Domic",
+        "Pin Dự Phòng",
+        album="Dữ Liệu Quý",
+        album_type="ep",
+        mb_release_group_id="971756071",
+        video_id="mb:3991289901",
+    )
+    library.add_to_library(
+        "Dương Domic",
+        "Chập Chờn",
+        album="Dữ Liệu Quý",
+        album_type="ep",
+        mb_release_group_id="971756071",
+        video_id="mb:3991289881",
+    )
+
+    # Plus a separate 2-track local EP without album_type or rg_id
+    f3 = music / "Local Artist - Ep1.m4a"
+    f3.write_bytes(b"c")
+    f4 = music / "Local Artist - Ep2.m4a"
+    f4.write_bytes(b"d")
+    s3 = library.upsert_scanned_song("Local Artist", "Ep1", str(f3))
+    library.set_audio_cache(s3.id, audio_path=str(f3), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="Small EP")
+    s4 = library.upsert_scanned_song("Local Artist", "Ep2", str(f4))
+    library.set_audio_cache(s4.id, audio_path=str(f4), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="Small EP")
+
+    data = logged_in.get("/api/library").json()
+    albums_by_name = {a["album"]: a for a in data["albums"]}
+    assert "Dữ Liệu Quý" in albums_by_name
+    ep = albums_by_name["Dữ Liệu Quý"]
+    assert ep["track_count"] == 4
+    assert ep["owned_count"] == 2
+    assert ep["missing_count"] == 2
+    assert "Small EP" in albums_by_name
+    assert albums_by_name["Small EP"]["track_count"] == 2
+    assert data["non_album_count"] == 0
+
+
+def test_sync_album_from_deezer_matches_local_album_and_avoids_featured_artist_dupes(logged_in, library, musicbrainz, tmp_path):
+    from keo.deezer import MBTrack, ReleaseGroup
+
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    f1 = music / "SOOBIN - giá như.m4a"
+    f1.write_bytes(b"a")
+    f2 = music / "SOOBIN, tlinh - Ai Mà Biết Được (feat. tlinh).m4a"
+    f2.write_bytes(b"b")
+
+    s1 = library.upsert_scanned_song("SOOBIN", "giá như", str(f1))
+    library.set_audio_cache(s1.id, audio_path=str(f1), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="BẬT NÓ LÊN")
+    s2 = library.upsert_scanned_song("SOOBIN, tlinh", "Ai Mà Biết Được (feat. tlinh)", str(f2))
+    library.set_audio_cache(s2.id, audio_path=str(f2), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="BẬT NÓ LÊN")
+
+    musicbrainz.albums = [
+        ReleaseGroup(
+            rg_id="dz-bat-no-len",
+            title="Bật Nó Lên",
+            artist="SOOBIN",
+            primary_type="album",
+            first_release_date="2024-06-25",
+            cover_url="https://cover.example/bnl.jpg",
+        )
+    ]
+    musicbrainz.release_tracks["dz-bat-no-len"] = [
+        MBTrack("t1", "Intro", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 1, 4, "https://cover.example/bnl.jpg"),
+        MBTrack("t2", "giá như", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 2, 4, "https://cover.example/bnl.jpg"),
+        MBTrack("t3", "Ai Mà Biết Được (feat. tlinh)", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 3, 4, "https://cover.example/bnl.jpg"),
+        MBTrack("t4", "Bật Nó Lên", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 4, 4, "https://cover.example/bnl.jpg"),
+    ]
+
+    res = logged_in.post("/api/library/albums/sync", json={"album": "BẬT NÓ LÊN", "artist": "SOOBIN"})
+    assert res.status_code == 200
+    assert res.json() == {"found": True, "rg_id": "dz-bat-no-len", "album": "Bật Nó Lên", "added": 4}
+
+    lib_data = logged_in.get("/api/library").json()
+    assert len(lib_data["albums"]) == 1
+    alb = lib_data["albums"][0]
+    assert alb["track_count"] == 4
+    assert alb["owned_count"] == 2
+    assert alb["missing_count"] == 2
+    assert [t["title"] for t in alb["tracks"]] == ["Intro", "giá như", "Ai Mà Biết Được (feat. tlinh)", "Bật Nó Lên"]
+
+    miss_res = logged_in.post("/api/library/albums/sync", json={"album": "Does Not Exist", "artist": "Nobody"})
+    assert miss_res.status_code == 200
+    assert miss_res.json() == {"found": False, "rg_id": None, "album": "Does Not Exist", "added": 0}
+
+
+def test_single_local_track_with_real_album_routes_to_albums_while_singles_stay_non_album(
+    logged_in, library, tmp_path
+):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    cases = [
+        ("HIEUTHUHAI, marzuz", "Exit Sign", "Ai Cũng Phải Bắt Đầu Từ Đâu Đó"),
+        ("JustaTee", "Forget About Her", "KOSMIK"),
+        ("Dangrangto, DONAL", "MOIEM", "MOIEM"),
+        ("Low G, Thắng", "An Thần (feat. Thắng)", "An Thần"),
+        ("Artist X", "Loose Track", "Single"),
+        ("Artist Y", "No Tag Track", ""),
+    ]
+    for idx, (artist, title, album) in enumerate(cases):
+        f = music / f"track_{idx}.m4a"
+        f.write_bytes(b"a")
+        s = library.upsert_scanned_song(artist, title, str(f))
+        library.set_audio_cache(
+            s.id, audio_path=str(f), mtime=1.0, size=1, card="AAC", details=(), has_cover=False, album=album or None
+        )
+
+    data = logged_in.get("/api/library").json()
+    assert {a["album"] for a in data["albums"]} == {"Ai Cũng Phải Bắt Đầu Từ Đâu Đó", "KOSMIK"}
+    assert {r["title"] for r in data["non_album_rows"]} == {
+        "MOIEM",
+        "An Thần (feat. Thắng)",
+        "Loose Track",
+        "No Tag Track",
+    }
+    assert data["albums_count"] == 2
+    assert data["non_album_count"] == 4

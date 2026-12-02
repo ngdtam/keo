@@ -112,20 +112,10 @@ async function runPost(key: string, url: string, form?: Record<string, string | 
   }
 }
 
-function onCookieChange(ev: Event) {
-  const input = ev.target as HTMLInputElement
-  cookieFile.value = input.files?.[0] ?? null
-}
-
 async function uploadCookie() {
   if (!cookieFile.value) return
   await runPost('cookie-upload', '/settings/cookie', { cookie: cookieFile.value }, 'Cookie uploaded')
   cookieFile.value = null
-}
-
-function onYtmFileChange(ev: Event) {
-  const input = ev.target as HTMLInputElement
-  ytmAuthFile.value = input.files?.[0] ?? null
 }
 
 watch(ytmMode, () => {
@@ -257,7 +247,18 @@ onMounted(loadSettings)
     <template #body>
       <div class="flex flex-col gap-4">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
-        <p v-if="loading && !data" class="text-sm text-muted">Loading settings…</p>
+
+        <div v-if="loading && !data" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <UCard v-for="n in 4" :key="n">
+            <template #header>
+              <USkeleton class="h-4 w-36" />
+            </template>
+            <div class="space-y-3">
+              <USkeleton class="h-9 w-full" />
+              <USkeleton class="h-9 w-2/3" />
+            </div>
+          </UCard>
+        </div>
 
         <div v-else-if="data" class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
           <!-- Left column -->
@@ -402,7 +403,7 @@ onMounted(loadSettings)
 
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">YouTube Music & Cookies</span>
+                <span class="font-medium text-sm">YouTube Music &amp; Cookies</span>
               </template>
 
               <div class="flex flex-col gap-3">
@@ -435,31 +436,39 @@ onMounted(loadSettings)
 
                 <p class="text-sm text-muted">{{ data.cookie_line }}</p>
 
-                <form class="flex flex-wrap items-center gap-2" @submit.prevent="uploadCookie">
-                  <input
-                    type="file"
-                    accept=".txt,text/plain"
-                    class="text-xs file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-elevated"
-                    @change="onCookieChange"
-                  />
-                  <UButton
-                    type="submit"
-                    size="xs"
-                    color="primary"
-                    :disabled="!cookieFile || !data.config_writable"
-                    :loading="busy === 'cookie-upload'"
-                  >
-                    Upload cookie
-                  </UButton>
-                  <UButton
-                    size="xs"
+                <form class="flex flex-col gap-2" @submit.prevent="uploadCookie">
+                  <UFileUpload
+                    v-model="cookieFile"
+                    variant="area"
+                    layout="list"
+                    size="sm"
                     color="neutral"
-                    variant="outline"
-                    :loading="busy === 'cookie-check'"
-                    @click="runPost('cookie-check', '/settings/cookie/check', undefined, 'Cookie checked')"
-                  >
-                    Check cookie now
-                  </UButton>
+                    accept=".txt,text/plain"
+                    label="Select cookies.txt"
+                    description="Drop file here or click to browse"
+                    class="w-full"
+                    :disabled="!data.config_writable"
+                  />
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UButton
+                      type="submit"
+                      size="xs"
+                      color="primary"
+                      :disabled="!cookieFile || !data.config_writable"
+                      :loading="busy === 'cookie-upload'"
+                    >
+                      Upload cookie
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :loading="busy === 'cookie-check'"
+                      @click="runPost('cookie-check', '/settings/cookie/check', undefined, 'Cookie checked')"
+                    >
+                      Check cookie now
+                    </UButton>
+                  </div>
                 </form>
 
                 <div class="border-t border-default pt-3 flex flex-col gap-3">
@@ -516,11 +525,16 @@ onMounted(loadSettings)
                     </div>
 
                     <div v-else class="flex flex-col gap-2">
-                      <input
-                        type="file"
+                      <UFileUpload
+                        v-model="ytmAuthFile"
+                        variant="area"
+                        layout="list"
+                        size="sm"
+                        color="neutral"
                         accept=".json,application/json"
-                        class="text-xs file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:bg-elevated"
-                        @change="onYtmFileChange"
+                        label="Select browser.json"
+                        description="Drop file here or click to browse"
+                        class="w-full"
                       />
                     </div>
 
@@ -569,7 +583,7 @@ onMounted(loadSettings)
                   />
                 </div>
 
-                <p class="text-xs text-muted">
+                <p class="text-xs text-muted tabular-nums">
                   Last backup: {{ data.last_backup ?? 'Never' }}
                 </p>
 
@@ -590,7 +604,7 @@ onMounted(loadSettings)
                     :loading="busy === 'updates'"
                     @click="runPost('updates', '/settings/check-updates', undefined, 'Checked for updates')"
                   >
-                    Check yt-dlp & spotDL updates
+                    Check yt-dlp &amp; spotDL updates
                   </UButton>
                 </div>
               </div>
@@ -612,7 +626,7 @@ onMounted(loadSettings)
                 >
                   <div>
                     <p class="text-sm font-medium">{{ task.name }}</p>
-                    <p class="text-xs text-muted">
+                    <p class="text-xs text-muted tabular-nums">
                       Every {{ task.interval_hours }}h · Last run: {{ task.last_run ?? 'Never' }}
                     </p>
                   </div>
@@ -641,7 +655,7 @@ onMounted(loadSettings)
           <div class="flex flex-col gap-4">
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Audio & spotDL</span>
+                <span class="font-medium text-sm">Audio &amp; spotDL</span>
               </template>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -673,7 +687,7 @@ onMounted(loadSettings)
 
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Integrations & Recycle bin</span>
+                <span class="font-medium text-sm">Integrations &amp; Recycle bin</span>
               </template>
 
               <div class="flex flex-col gap-4">

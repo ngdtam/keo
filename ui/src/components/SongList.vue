@@ -33,6 +33,7 @@ const loading = reactive<Record<string, boolean>>({})
 const queued = reactive<Record<string, boolean>>({})
 const adding = reactive<Record<string, boolean>>({})
 const added = reactive<Record<string, boolean>>({})
+const brokenCovers = reactive<Record<string, boolean>>({})
 
 function songKey(song: SongItem): string {
   return song.video_id || song.recording_id || `${song.title}::${song.artists.join(',')}`
@@ -90,51 +91,75 @@ async function addToLibrary(song: SongItem) {
 </script>
 
 <template>
-  <p v-if="songs.length === 0" class="text-sm text-muted">
-    {{ emptyText }}
-  </p>
+  <UEmpty
+    v-if="songs.length === 0"
+    icon="i-lucide-music"
+    :title="emptyText"
+    variant="subtle"
+  />
 
-  <div v-else class="flex flex-col gap-2">
-    <UCard v-for="song in songs" :key="songKey(song)">
-      <div class="flex items-center justify-between gap-4">
-        <div class="min-w-0 flex-1">
-          <p class="font-medium truncate">{{ song.title }}</p>
-          <p class="text-sm text-muted truncate">
-            {{ song.artists.length ? song.artists.join(', ') : song.artist }}
-            <template v-if="song.album"> · {{ song.album }}</template>
-          </p>
+  <div v-else class="divide-y divide-default rounded-lg border border-default bg-default">
+    <div
+      v-for="song in songs"
+      :key="songKey(song)"
+      class="flex flex-col gap-2 px-3 py-2.5 hover:bg-elevated/40 transition-colors"
+    >
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <div class="size-10 shrink-0 overflow-hidden rounded bg-muted">
+            <img
+              v-if="song.cover_url && !brokenCovers[song.cover_url]"
+              :src="song.cover_url"
+              :alt="song.title"
+              loading="lazy"
+              class="h-full w-full object-cover"
+              @error="brokenCovers[song.cover_url] = true"
+            />
+            <div v-else class="flex h-full w-full items-center justify-center text-muted">
+              <UIcon name="i-lucide-music" class="size-4" />
+            </div>
+          </div>
+
+          <div class="min-w-0 flex-1">
+            <p class="font-medium text-sm truncate">{{ song.title }}</p>
+            <p class="text-xs text-muted truncate">
+              {{ song.artists.length ? song.artists.join(', ') : song.artist }}
+              <template v-if="song.album"> · {{ song.album }}</template>
+            </p>
+          </div>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
-          <UButton
-            v-if="song.video_id"
-            variant="ghost"
-            color="neutral"
-            size="sm"
-            :to="`/songs/${encodeURIComponent(song.video_id)}/radio`"
-          >
-            Radio
-          </UButton>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <UTooltip v-if="song.video_id" text="Radio">
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              icon="i-lucide-radio"
+              aria-label="Radio"
+              :to="`/songs/${encodeURIComponent(song.video_id)}/radio`"
+            />
+          </UTooltip>
           <UButton
             variant="outline"
             color="neutral"
-            size="sm"
+            size="xs"
             :disabled="song.in_library || song.owned || added[songKey(song)] || adding[songKey(song)]"
             :loading="adding[songKey(song)]"
             @click="addToLibrary(song)"
           >
             {{ song.in_library || song.owned || added[songKey(song)] ? 'In library' : 'Add to library' }}
           </UButton>
-          <UBadge v-if="song.owned" color="success" variant="subtle" size="sm">
+          <UBadge v-if="song.owned" color="success" variant="subtle" size="xs">
             Owned
           </UBadge>
-          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle" size="sm">
+          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle" size="xs">
             Queued
           </UBadge>
           <UButton
             v-else
             color="primary"
-            size="sm"
+            size="xs"
             :disabled="loading[songKey(song)]"
             :loading="loading[songKey(song)]"
             @click="download(song)"
@@ -143,7 +168,7 @@ async function addToLibrary(song: SongItem) {
           </UButton>
         </div>
       </div>
-      <UProgress v-if="queued[songKey(song)]" size="xs" color="primary" class="mt-2" />
-    </UCard>
+      <UProgress v-if="queued[songKey(song)]" size="xs" color="primary" />
+    </div>
   </div>
 </template>

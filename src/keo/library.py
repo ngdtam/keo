@@ -895,6 +895,20 @@ class Library:
                     "SELECT * FROM songs WHERE artist_key = ? AND title_key = ?",
                     (norm_artist, norm_title),
                 ).fetchone()
+            if row is None and album:
+                # Match featured-artist local files (e.g. "SOOBIN, tlinh") against main-artist release tracks ("SOOBIN").
+                want_tokens = set(norm_artist.split())
+                want_album = album.strip().casefold()
+                for cand in self._db.execute(
+                    "SELECT * FROM songs WHERE title_key = ? AND album IS NOT NULL",
+                    (norm_title,),
+                ).fetchall():
+                    cand_tokens = set((cand["artist_key"] or "").split())
+                    if (cand["album"] or "").strip().casefold() == want_album and want_tokens and cand_tokens and (
+                        want_tokens <= cand_tokens or cand_tokens <= want_tokens
+                    ):
+                        row = cand
+                        break
             if row is not None:
                 new_vid = video_id if (video_id and row["video_id"] is None) else None
                 self._db.execute(

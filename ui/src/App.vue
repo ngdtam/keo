@@ -85,8 +85,15 @@ async function signOut() {
     <UDashboardGroup v-else>
       <UDashboardSidebar collapsible resizable>
         <template #header="{ collapsed }">
-          <RouterLink to="/" class="font-semibold text-base tracking-tight px-1">
-            {{ collapsed ? 'K' : 'Kéo' }}
+          <RouterLink
+            to="/"
+            class="flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
+            aria-label="Kéo"
+          >
+            <span class="size-6 shrink-0 rounded-md bg-primary/15 text-primary flex items-center justify-center">
+              <UIcon name="i-lucide-disc-3" class="size-4" />
+            </span>
+            <span v-if="!collapsed" class="truncate">Kéo</span>
           </RouterLink>
           <UDashboardSidebarCollapse class="ms-auto" />
         </template>
