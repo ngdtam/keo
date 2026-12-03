@@ -9,7 +9,7 @@ description = "Kéo searches YouTube Music and downloads songs with spotDL."
 requires-python = ">=3.11,<3.16"
 dependencies = [
     "fastapi>=0.115,<1",
-    "uvicorn[standard]>=0.23.2,<0.24",
+    "uvicorn[standard]>=0.23.2,<1",
     "python-multipart>=0.0.18",
     "ytmusicapi>=1.12.1,!=1.12.2,!=1.12.3,<2",
     "spotdl>=4.6,<5",
@@ -27,7 +27,7 @@ keo-reset-password = "keo.reset_password:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-keo = ["web/templates/*.html", "web/static/*", "web/ui_dist/**/*"]
+keo = ["web/ui_dist/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

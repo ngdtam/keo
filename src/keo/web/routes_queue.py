@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from keo.catalog import CatalogError
 from keo.deezer import synthetic_mb_id
-from keo.history import decide, run_pull, sync_followed_artists, sync_watched_playlists
+from keo.history import run_pull, sync_followed_artists, sync_watched_playlists
 from keo.library import Job
 from keo.web.deps import get_services, require_api, require_download, require_page
 
@@ -84,19 +84,19 @@ def _review_candidates(services, video_id: str, q: str = "") -> tuple:
     return row, query, candidates, error
 
 
-@router.post("/review/{video_id}/pick", **PAGE)
-def review_pick_submit(
-    request: Request,
+def _pick_review_candidate(
+    services,
     video_id: str,
-    chosen_video_id: Annotated[str, Form()],
-    artist: Annotated[str, Form()],
-    title: Annotated[str, Form()],
-):
-    services = get_services(request)
+    chosen_video_id: str,
+    artist: str,
+    title: str,
+) -> dict:
     require_download(services)
-    services.worker.submit(chosen_video_id.strip(), artist.strip(), title.strip(), source="review")
+    job = services.worker.submit(
+        chosen_video_id.strip(), artist.strip(), title.strip(), source="review"
+    )
     services.library.dismiss(video_id)
-    return RedirectResponse("/review", status_code=303)
+    return queued(job)
 
 
 def _extract_playlist_id(raw: str) -> str:
@@ -121,35 +121,6 @@ def _watch_playlist(services, playlist_id: str, auto_queue: bool = False) -> tup
         pass
     services.library.watch_playlist(pid, title, auto_queue=auto_queue)
     return pid, title
-
-
-@router.post("/review/playlists/watch", **PAGE)
-def watch_playlist_route(
-    request: Request,
-    playlist_id: Annotated[str, Form()],
-    auto_queue: Annotated[bool, Form()] = False,
-):
-    services = get_services(request)
-    try:
-        _watch_playlist(services, playlist_id, auto_queue=auto_queue)
-    except HTTPException:
-        pass
-    return RedirectResponse("/review", status_code=303)
-
-
-@router.post("/review/playlists/sync", **PAGE)
-def sync_watched_playlists_route(request: Request):
-    services = get_services(request)
-    sync_watched_playlists(
-        catalog=services.catalog, library=services.library, worker=services.worker
-    )
-    return RedirectResponse("/review", status_code=303)
-
-
-@router.post("/review/playlists/{playlist_id}/unwatch", **PAGE)
-def unwatch_playlist_route(request: Request, playlist_id: str):
-    get_services(request).library.unwatch_playlist(playlist_id)
-    return RedirectResponse("/review", status_code=303)
 
 
 def _extract_channel_id(raw: str) -> str | None:
@@ -184,29 +155,6 @@ def _follow_artist(services, artist: str) -> tuple[str, str]:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
     services.library.follow_artist(cid, name)
     return cid, name
-
-
-@router.post("/review/artists/follow", **PAGE)
-def follow_artist_route(request: Request, artist: Annotated[str, Form()]):
-    services = get_services(request)
-    try:
-        _follow_artist(services, artist)
-    except HTTPException:
-        pass
-    return RedirectResponse("/review", status_code=303)
-
-
-@router.post("/review/artists/sync", **PAGE)
-def sync_followed_artists_route(request: Request):
-    services = get_services(request)
-    sync_followed_artists(catalog=services.catalog, library=services.library)
-    return RedirectResponse("/review", status_code=303)
-
-
-@router.post("/review/artists/{channel_id}/unfollow", **PAGE)
-def unfollow_artist_route(request: Request, channel_id: str):
-    get_services(request).library.unfollow_artist(channel_id)
-    return RedirectResponse("/review", status_code=303)
 
 
 def _activity_events(services) -> list[dict]:

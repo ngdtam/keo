@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { apiGet, apiPostForm, apiPostJson } from '../api'
+import { apiDelete, apiGet, apiPostJson } from '../api'
 
 interface ReviewRow {
   video_id: string
@@ -227,9 +227,9 @@ async function watchPlaylist() {
   if (!pid) return
   busy.value = 'watch-playlist'
   try {
-    await apiPostForm('/review/playlists/watch', {
+    await apiPostJson('/api/review/playlists', {
       playlist_id: pid,
-      auto_queue: playlistAutoQueue.value ? 'true' : 'false',
+      auto_queue: playlistAutoQueue.value,
     })
     playlistInput.value = ''
     playlistAutoQueue.value = false
@@ -245,7 +245,7 @@ async function watchPlaylist() {
 async function syncPlaylists() {
   busy.value = 'sync-playlists'
   try {
-    await apiPostForm('/review/playlists/sync')
+    await apiPostJson('/api/review/playlists/sync')
     toast.add({ title: 'Playlists synced', color: 'success' })
     await loadReview()
   } catch (err) {
@@ -258,7 +258,7 @@ async function syncPlaylists() {
 async function unwatchPlaylist(playlistId: string) {
   busy.value = `unwatch:${playlistId}`
   try {
-    await apiPostForm(`/review/playlists/${encodeURIComponent(playlistId)}/unwatch`)
+    await apiDelete(`/api/review/playlists/${encodeURIComponent(playlistId)}`)
     await loadReview()
   } catch (err) {
     showError(err, 'Failed to unwatch playlist')
@@ -272,7 +272,7 @@ async function followArtist() {
   if (!artist) return
   busy.value = 'follow-artist'
   try {
-    await apiPostForm('/review/artists/follow', { artist })
+    await apiPostJson('/api/review/artists', { artist })
     artistInput.value = ''
     toast.add({ title: 'Artist followed', color: 'success' })
     await loadReview()
@@ -286,7 +286,7 @@ async function followArtist() {
 async function syncArtists() {
   busy.value = 'sync-artists'
   try {
-    await apiPostForm('/review/artists/sync')
+    await apiPostJson('/api/review/artists/sync')
     toast.add({ title: 'Artists synced', color: 'success' })
     await loadReview()
   } catch (err) {
@@ -299,7 +299,7 @@ async function syncArtists() {
 async function unfollowArtist(channelId: string) {
   busy.value = `unfollow:${channelId}`
   try {
-    await apiPostForm(`/review/artists/${encodeURIComponent(channelId)}/unfollow`)
+    await apiDelete(`/api/review/artists/${encodeURIComponent(channelId)}`)
     await loadReview()
   } catch (err) {
     showError(err, 'Failed to unfollow artist')
@@ -312,7 +312,7 @@ async function pickCandidate(candidate: SongCandidate) {
   if (!videoId.value) return
   busy.value = `pick:${candidate.video_id}`
   try {
-    await apiPostForm(`/review/${encodeURIComponent(videoId.value)}/pick`, {
+    await apiPostJson(`/api/review/${encodeURIComponent(videoId.value)}/pick`, {
       chosen_video_id: candidate.video_id,
       artist: candidate.artists[0] ?? '',
       title: candidate.title,

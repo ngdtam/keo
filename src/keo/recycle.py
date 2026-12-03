@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from keo.library import AUDIO_EXT, Library
-from keo.scan import scan
+from keo.scan import scan_file
 
 RECYCLE_DIR = ".recycle"
 
@@ -88,7 +88,7 @@ def restore_from_recycle(music_dir: Path, filename: str, library: Library) -> Pa
     lyrics = src.with_suffix(".lrc")
     if lyrics.is_file():
         shutil.move(str(lyrics), str(dest.with_suffix(".lrc")))
-    scan(music_dir, library)
+    scan_file(dest, library)
     return dest
 
 

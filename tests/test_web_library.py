@@ -26,21 +26,22 @@ def test_job_without_spotify_has_api_detail(logged_in, library):
     assert res.json()["song"]["ident"] == "vid1"
 
 
-def test_unique_title_file_is_saved(logged_in, library, tmp_path):
-    library.mark_owned("vid1", "Sơn Tùng M-TP", "Đừng Làm Trái Tim Anh Đau", "sp1")
-    job = library.enqueue(
-        "vid1", "Sơn Tùng M-TP", "Đừng Làm Trái Tim Anh Đau",
-        source="manual", spotify_id="sp1", spotify_url=URL,
-    )
+def test_missing_audio_path_does_not_guess_by_title(logged_in, library, tmp_path):
+    library.mark_owned("vid1", "Artist A", "Intro", "sp1")
+    job = library.enqueue("vid1", "Artist A", "Intro", source="manual", spotify_id="sp1", spotify_url=URL)
     library.claim_next()
     library.finish(job.id, ok=True)
-    audio = tmp_path / "music" / "Sơn Tùng M-TP - Đừng Làm Trái Tim Anh Đau.opus"
-    audio.write_bytes(b"song")
+    other = tmp_path / "music" / "Artist B - Intro.opus"
+    other.write_bytes(b"other-artist-song")
     song = logged_in.get("/api/library/spotify/sp1").json()["song"]
-    assert song["label"] == "On disk"
-    assert song["color"] == "green"
-    assert song["path"] == str(audio)
-    assert library.audio_path("sp1") == str(audio)
+    assert song["label"] == "Missing"
+    assert library.audio_path("sp1") is None
+
+    # Deleting the missing song must not move another artist's file to .recycle
+    del_res = logged_in.delete("/api/library/spotify/sp1?scope=library")
+    assert del_res.status_code == 200
+    assert other.is_file()
+    assert not (tmp_path / "music" / ".recycle" / "Artist B - Intro.opus").exists()
 
 
 def test_two_title_matches_are_not_saved(logged_in, library, tmp_path):
@@ -76,8 +77,8 @@ def test_delete_clears_the_file_and_the_lock(logged_in, library, worker, tmp_pat
     audio.with_suffix(".lrc").write_text("words", encoding="utf-8")
     library.set_audio_path("sp1", str(audio))
     library._archive_path.write_text(URL + "\n", encoding="utf-8")
-    response = logged_in.post("/library/spotify/sp1/delete", follow_redirects=False)
-    assert response.status_code == 303
+    response = logged_in.delete("/api/library/spotify/sp1")
+    assert response.status_code == 200
     assert not audio.exists()
     assert not audio.with_suffix(".lrc").exists()
     assert URL not in library._archive_path.read_text(encoding="utf-8")
@@ -94,10 +95,8 @@ def test_remove_file_scope_keeps_the_job(logged_in, library, tmp_path):
     audio = tmp_path / "music" / "A - Song.opus"
     audio.write_bytes(b"song")
     library.set_audio_path("sp1", str(audio))
-    response = logged_in.post(
-        "/library/spotify/sp1/delete", data={"scope": "file"}, follow_redirects=False,
-    )
-    assert response.status_code == 303
+    response = logged_in.delete("/api/library/spotify/sp1?scope=file")
+    assert response.status_code == 200
     assert not audio.exists()
     assert library.get_job(job.id) is not None
     assert logged_in.get("/api/library").json()["rows"][0]["label"] == "Missing"
@@ -116,10 +115,8 @@ def test_remove_from_library_drops_the_card(logged_in, library, tmp_path):
     library.set_audio_path("sp1", str(audio))
     library._archive_path.write_text(URL + "\n", encoding="utf-8")
     other = library.enqueue("vid2", "B", "Other Song", source="manual", spotify_id="sp2", spotify_url=URL)
-    response = logged_in.post(
-        "/library/spotify/sp1/delete", data={"scope": "library"}, follow_redirects=False,
-    )
-    assert response.status_code == 303
+    response = logged_in.delete("/api/library/spotify/sp1?scope=library")
+    assert response.status_code == 200
     assert not audio.exists()
     assert not audio.with_suffix(".lrc").exists()
     assert URL not in library._archive_path.read_text(encoding="utf-8")
@@ -137,10 +134,8 @@ def test_remove_from_library_without_a_file(logged_in, library):
     )
     library.claim_next()
     library.finish(job.id, ok=True)
-    response = logged_in.post(
-        "/library/spotify/sp1/delete", data={"scope": "library"}, follow_redirects=False,
-    )
-    assert response.status_code == 303
+    response = logged_in.delete("/api/library/spotify/sp1?scope=library")
+    assert response.status_code == 200
     assert library.get_job(job.id) is None
     assert logged_in.get("/api/library").json()["rows"] == []
 
@@ -152,7 +147,7 @@ def test_remove_from_library_refuses_a_queued_job(logged_in, library, tmp_path):
     audio.write_bytes(b"song")
     library.set_audio_path("sp1", str(audio))
     library._archive_path.write_text(URL + "\n", encoding="utf-8")
-    response = logged_in.post("/library/spotify/sp1/delete", data={"scope": "library"})
+    response = logged_in.delete("/api/library/spotify/sp1?scope=library")
     assert response.status_code == 409
     assert "This song is still downloading." in response.text
     assert audio.read_bytes() == b"song"
@@ -168,7 +163,7 @@ def test_delete_refuses_a_path_outside_the_music_folder(logged_in, library, tmp_
     outside.write_bytes(b"keep")
     library.set_audio_path("sp1", str(outside))
     library._archive_path.write_text(URL + "\n", encoding="utf-8")
-    response = logged_in.post("/library/spotify/sp1/delete")
+    response = logged_in.delete("/api/library/spotify/sp1")
     assert response.status_code == 400
     assert outside.read_bytes() == b"keep"
     assert URL in library._archive_path.read_text(encoding="utf-8")
@@ -494,8 +489,8 @@ def test_delete_video_song_scope_file(logged_in, library, tmp_path):
     audio.with_suffix(".lrc").write_text("lyrics", encoding="utf-8")
     library.set_audio_path("vid_yt", str(audio))
 
-    resp = logged_in.post("/library/video/vid_yt/delete", data={"scope": "file"}, follow_redirects=False)
-    assert resp.status_code == 303
+    resp = logged_in.delete("/api/library/video/vid_yt?scope=file")
+    assert resp.status_code == 200
     assert not audio.exists()
     assert not audio.with_suffix(".lrc").exists()
     assert library.get_job(job.id) is not None
@@ -511,8 +506,8 @@ def test_delete_video_song_scope_library(logged_in, library, tmp_path):
     audio.with_suffix(".lrc").write_text("lyrics", encoding="utf-8")
     library.set_audio_path("vid_yt", str(audio))
 
-    resp = logged_in.post("/library/video/vid_yt/delete", data={"scope": "library"}, follow_redirects=False)
-    assert resp.status_code == 303
+    resp = logged_in.delete("/api/library/video/vid_yt?scope=library")
+    assert resp.status_code == 200
     assert not audio.exists()
     assert not audio.with_suffix(".lrc").exists()
     assert library.get_job(job.id) is None
@@ -527,8 +522,8 @@ def test_library_shows_more_than_100_songs_and_deletes_oldest(logged_in, library
     titles = {r["title"] for r in logged_in.get("/api/library").json()["rows"]}
     assert "Title 0" in titles
     assert "Title 104" in titles
-    resp = logged_in.post("/library/spotify/sp0/delete", follow_redirects=False)
-    assert resp.status_code == 303
+    resp = logged_in.delete("/api/library/spotify/sp0")
+    assert resp.status_code == 200
     assert not library.has_spotify("sp0")
 
 
@@ -558,16 +553,16 @@ def test_library_uses_cached_metadata_without_opening_files(logged_in, library, 
 def test_rescan_button_and_manual_song_page_and_delete(logged_in, library, tmp_path):
     audio = tmp_path / "music" / "Manual Artist - Manual Song.mp3"
     audio.write_bytes(b"mp3")
-    resp = logged_in.post("/library/rescan", follow_redirects=False)
-    assert resp.status_code == 303
+    resp = logged_in.post("/api/library/rescan")
+    assert resp.status_code == 200
     rows = logged_in.get("/api/library").json()["rows"]
     assert rows[0]["title"] == "Manual Song"
     song = library.list_songs()[0]
     detail = logged_in.get(f"/api/library/song/{song.id}")
     assert detail.status_code == 200
     assert detail.json()["song"]["artist"] == "Manual Artist"
-    delete = logged_in.post(f"/library/song/{song.id}/delete", data={"scope": "library"}, follow_redirects=False)
-    assert delete.status_code == 303
+    delete = logged_in.delete(f"/api/library/song/{song.id}?scope=library")
+    assert delete.status_code == 200
     assert not audio.exists()
     assert library.list_songs() == []
 
@@ -577,10 +572,10 @@ def test_delete_moves_to_recycle_and_trash_restore_delete_empty(logged_in, libra
     audio = music / "Trash Artist - Trash Song.mp3"
     audio.write_bytes(b"mp3")
     audio.with_suffix(".lrc").write_text("words", encoding="utf-8")
-    logged_in.post("/library/rescan")
+    logged_in.post("/api/library/rescan")
     song = library.list_songs()[0]
 
-    logged_in.post(f"/library/song/{song.id}/delete", data={"scope": "library"}, follow_redirects=False)
+    logged_in.delete(f"/api/library/song/{song.id}?scope=library")
     assert not audio.exists()
     assert (music / ".recycle" / "Trash Artist - Trash Song.mp3").is_file()
     assert (music / ".recycle" / "Trash Artist - Trash Song.lrc").is_file()
@@ -593,32 +588,27 @@ def test_delete_moves_to_recycle_and_trash_restore_delete_empty(logged_in, libra
     assert "bytes" not in items[0]["size_label"]
 
     restore = logged_in.post(
-        "/library/trash/restore",
-        data={"name": "Trash Artist - Trash Song.mp3"},
-        follow_redirects=False,
+        "/api/library/trash/restore",
+        json={"name": "Trash Artist - Trash Song.mp3"},
     )
-    assert restore.status_code == 303
+    assert restore.status_code == 200
     assert audio.is_file()
     assert audio.with_suffix(".lrc").is_file()
     assert len(library.list_songs()) == 1
 
     song2 = library.list_songs()[0]
-    logged_in.post(f"/library/song/{song2.id}/delete", data={"scope": "library"})
-    perm = logged_in.post(
-        "/library/trash/delete",
-        data={"name": "Trash Artist - Trash Song.mp3"},
-        follow_redirects=False,
-    )
-    assert perm.status_code == 303
+    logged_in.delete(f"/api/library/song/{song2.id}?scope=library")
+    perm = logged_in.delete("/api/library/trash/Trash%20Artist%20-%20Trash%20Song.mp3")
+    assert perm.status_code == 200
     assert not (music / ".recycle" / "Trash Artist - Trash Song.mp3").exists()
 
     extra = music / "Extra - Song.mp3"
     extra.write_bytes(b"mp3")
-    logged_in.post("/library/rescan")
+    logged_in.post("/api/library/rescan")
     song3 = library.list_songs()[0]
-    logged_in.post(f"/library/song/{song3.id}/delete", data={"scope": "library"})
-    empty = logged_in.post("/library/trash/empty", follow_redirects=False)
-    assert empty.status_code == 303
+    logged_in.delete(f"/api/library/song/{song3.id}?scope=library")
+    empty = logged_in.delete("/api/library/trash")
+    assert empty.status_code == 200
     assert logged_in.get("/api/library/trash").json()["items"] == []
 
 
@@ -632,9 +622,9 @@ def test_library_organize_route_moves_files_and_redirects(logged_in, library, sp
     audio.with_suffix(".lrc").write_text("[00:00] lyrics", encoding="utf-8")
     spotdl.settings = replace(spotdl.settings, output_template="{artist}/{title}.{output-ext}")
 
-    logged_in.post("/library/rescan")
-    res = logged_in.post("/library/organize", follow_redirects=False)
-    assert res.status_code == 303
+    logged_in.post("/api/library/rescan")
+    res = logged_in.post("/api/library/organize")
+    assert res.status_code == 200
     assert (music / "Low G" / "An Thần.mp3").is_file()
     assert (music / "Low G" / "An Thần.lrc").is_file()
     assert not audio.exists()
@@ -696,19 +686,19 @@ def test_library_missing_and_upgradable_filters_and_bulk_actions(logged_in, libr
     assert "Missing Song" not in upg_titles
     assert "Good Quality" not in upg_titles
 
-    res_miss = logged_in.post("/library/redownload-missing", follow_redirects=False)
-    assert res_miss.status_code == 303
+    res_miss = logged_in.post("/api/library/redownload-missing")
+    assert res_miss.status_code == 200
     assert library.active_job("v_miss") is not None
 
-    res_upg = logged_in.post("/library/upgrade-all", follow_redirects=False)
-    assert res_upg.status_code == 303
+    res_upg = logged_in.post("/api/library/upgrade-all")
+    assert res_upg.status_code == 200
     assert not low_file.exists()
     assert (music / ".recycle" / "B - Low Quality.mp3").is_file()
     assert library.active_job("v_low") is not None
     assert library.active_job("v_ok") is None
 
 
-def test_redownload_missing_skips_bookmarked_only_songs(logged_in, library, spotdl, probe, tmp_path):
+def test_redownload_missing_queues_bookmarked_songs(logged_in, library, spotdl, probe, tmp_path):
     from dataclasses import replace
     from keo.cookies import ProbeResult
 
@@ -732,11 +722,11 @@ def test_redownload_missing_skips_bookmarked_only_songs(logged_in, library, spot
     j_miss = library.enqueue("v_miss2", "A", "Missing Song", source="manual", spotify_id="sp_miss2", spotify_url=URL)
     library.finish(j_miss.id, ok=True)
 
-    res = logged_in.post("/library/redownload-missing", follow_redirects=False)
-    assert res.status_code == 303
+    res = logged_in.post("/api/library/redownload-missing")
+    assert res.status_code == 200
     assert library.active_job("v_miss2") is not None
     jobs = library.list_jobs()
-    assert all(j.title != "Bookmarked Track" for j in jobs)
+    assert any(j.title == "Bookmarked Track" and j.status == "queued" for j in jobs)
 
 
 def test_library_stats_search_and_sort(logged_in, library, tmp_path):
@@ -804,21 +794,19 @@ def test_library_bulk_redownload_and_delete(logged_in, library, tmp_path):
     library.set_audio_cache(s2.id, audio_path=str(f2), mtime=1.0, size=1, card="MP3", details=(), has_cover=False)
 
     res_del = logged_in.post(
-        "/library/bulk",
-        data={"action": "delete", "items": ["spotify:sp1"]},
-        follow_redirects=False,
+        "/api/library/bulk",
+        json={"action": "delete", "items": ["spotify:sp1"]},
     )
-    assert res_del.status_code == 303
+    assert res_del.status_code == 200
     assert not f1.exists()
     assert (music / ".recycle" / "A - One.mp3").is_file()
     assert library.get_song_by_identifier("spotify", "sp1") is None
 
     res_redl = logged_in.post(
-        "/library/bulk",
-        data={"action": "redownload", "items": ["spotify:sp2"]},
-        follow_redirects=False,
+        "/api/library/bulk",
+        json={"action": "redownload", "items": ["spotify:sp2"]},
     )
-    assert res_redl.status_code == 303
+    assert res_redl.status_code == 200
     assert library.active_job("v2") is not None
 
 
@@ -835,11 +823,10 @@ def test_library_unmatched_filter_and_link_song(logged_in, library, tmp_path):
     assert any(r["title"] == "unknown_track" for r in res.json()["rows"])
 
     link_res = logged_in.post(
-        f"/library/song/{song.id}/link",
-        data={"video_id": "ytm123", "artist": "Den", "title": "Bai Nay Chill Phet"},
-        follow_redirects=False,
+        f"/api/library/song/{song.id}/link",
+        json={"video_id": "ytm123", "artist": "Den", "title": "Bai Nay Chill Phet"},
     )
-    assert link_res.status_code == 303
+    assert link_res.status_code == 200
     linked = library.get_song_by_identifier("video", "ytm123")
     assert linked is not None
     assert linked.artist == "Den"
@@ -1174,11 +1161,10 @@ def test_redownload_preserves_v10_album_metadata(logged_in, library, tmp_path):
 
     # Bulk redownload (upgrade) moves file to recycle, clears audio_path, and preserves album metadata
     res = logged_in.post(
-        "/library/bulk",
-        data={"action": "redownload", "items": ["spotify:sp-style"]},
-        follow_redirects=False,
+        "/api/library/bulk",
+        json={"action": "redownload", "items": ["spotify:sp-style"]},
     )
-    assert res.status_code == 303
+    assert res.status_code == 200
     preserved = library.get_song(song.id)
     assert preserved is not None
     assert preserved.audio_path is None
@@ -1464,3 +1450,104 @@ def test_single_local_track_with_real_album_routes_to_albums_while_singles_stay_
     }
     assert data["albums_count"] == 2
     assert data["non_album_count"] == 4
+
+
+def test_cover_etag_304_and_local_cache(logged_in, library, tmp_path, monkeypatch):
+    logged_in.app.state.services.data_dir = tmp_path / "data"
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    audio = music / "Artist - Cover.mp3"
+    audio.write_bytes(b"mp3")
+    song = library.upsert_scanned_song("Artist", "Cover", str(audio))
+    library.set_audio_cache(
+        song.id, audio_path=str(audio), mtime=1234.5, size=3, card="MP3", details=(), has_cover=True
+    )
+
+    calls = 0
+
+    def fake_cover(path):
+        nonlocal calls
+        calls += 1
+        return b"\x89PNG\r\n\x1a\n", "image/png"
+
+    monkeypatch.setattr("keo.web.routes_library.cover_bytes", fake_cover)
+
+    first = logged_in.get(f"/api/library/song/{song.id}/cover")
+    assert first.status_code == 200
+    assert first.headers["cache-control"] == "private, max-age=86400"
+    etag = first.headers["etag"]
+    assert calls == 1
+
+    # Second fetch hits local data/covers cache without re-reading /music
+    second = logged_in.get(f"/api/library/song/{song.id}/cover")
+    assert second.status_code == 200
+    assert second.content == first.content
+    assert calls == 1
+
+    # Conditional request returns 304 Not Modified
+    not_mod = logged_in.get(f"/api/library/song/{song.id}/cover", headers={"If-None-Match": etag})
+    assert not_mod.status_code == 304
+
+
+def test_album_grouping_uses_album_artist_and_trims_payload_with_fts(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    for idx, (artist, title) in enumerate((("Main", "Track 1"), ("Main, Guest", "Track 2")), start=1):
+        f = music / f"t{idx}.mp3"
+        f.write_bytes(b"x")
+        s = library.upsert_scanned_song(artist, title, str(f), album="Collab LP")
+        library.set_audio_cache(
+            s.id,
+            audio_path=str(f),
+            mtime=1.0,
+            size=1,
+            card="MP3",
+            details=(),
+            has_cover=False,
+            album="Collab LP",
+            album_artist="Main",
+            track_number=idx,
+            disc_number=1,
+        )
+    library.add_to_library("Sơn Tùng", "Lạc Trôi", album="Single")
+
+    albums_view = logged_in.get("/api/library?view=albums").json()
+    assert len(albums_view["albums"]) == 1
+    assert albums_view["albums"][0]["track_count"] == 2
+    assert albums_view["rows"] == []
+    assert albums_view["non_album_rows"] == []
+
+    non_album_view = logged_in.get("/api/library?view=non-albums&q=lac").json()
+    assert non_album_view["albums"] == []
+    assert [r["title"] for r in non_album_view["rows"]] == ["Lạc Trôi"]
+
+    paged = logged_in.get("/api/library?view=all&limit=1&offset=1").json()
+    assert len(paged["rows"]) == 1
+
+
+def test_release_group_tracks_disc_number_and_json_library_actions(logged_in, library, musicbrainz, tmp_path):
+    from keo.deezer import MBTrack
+
+    musicbrainz.release_tracks["rg_disc"] = [
+        MBTrack("r1", "Disc 2 Opener", "Artist", "Double LP", "rg_disc", "Album", 1, 2, "https://c/1.jpg", disc_number=2),
+    ]
+    rg_res = logged_in.get("/api/library/release-group/rg_disc/tracks")
+    assert rg_res.status_code == 200
+    assert rg_res.json()["tracks"][0]["disc_number"] == 2
+
+    # JSON redownload-missing & link endpoints
+    library.add_to_library("Bookmarked", "Song", video_id="mb:s1")
+    miss = logged_in.post("/api/library/redownload-missing")
+    assert miss.status_code == 200
+    assert miss.json()["queued"] == 1
+
+    f = tmp_path / "music" / "Unlinked - Song.mp3"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"audio")
+    unlinked = library.upsert_scanned_song("Unlinked", "Song", str(f))
+    linked = logged_in.post(
+        f"/api/library/song/{unlinked.id}/link",
+        json={"video_id": "yt_linked", "artist": "Linked", "title": "Song"},
+    )
+    assert linked.status_code == 200
+    assert linked.json() == {"ok": True, "video_id": "yt_linked"}

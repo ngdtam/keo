@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from keo.history import Scheduler, decide, is_due, run_pull
+from keo.history import Scheduler, is_due, run_pull
 from keo.records import HistoryItem
 from tests.fakes import QUERY, candidate
 
@@ -104,20 +104,6 @@ def test_run_pull_updates_progress(catalog, library, worker, spotdl):
     assert snapshots[0]["current"] == 0
     assert snapshots[0]["total"] == 1
     assert prog.snapshot()["active"] is False
-
-
-def test_decide_weak_match_goes_to_review(library, worker, spotdl):
-    spotdl.candidates[QUERY] = candidate(name="Một Bài Khác", artist="Ai Đó")
-    assert decide("vid1", "Sơn Tùng M-TP", "Lạc Trôi", library=library, worker=worker, spotdl=spotdl, cookies=worker.cookies) == "review"
-    row = library.get_review("vid1")
-    assert (row.reason, row.candidate_title, row.spotify_id) == ("weak_match", "Một Bài Khác", "sp1")
-    assert library.active_job("vid1") is None
-
-
-def test_decide_no_metadata_goes_to_review(library, worker, spotdl):
-    assert decide("vid1", "Sơn Tùng M-TP", "Lạc Trôi", library=library, worker=worker, spotdl=spotdl, cookies=worker.cookies) == "review"
-    row = library.get_review("vid1")
-    assert (row.reason, row.spotify_url) == ("no_metadata", None)
 
 
 def test_owned_song_is_skipped(catalog, library, worker, spotdl):

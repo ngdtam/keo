@@ -172,3 +172,32 @@ def test_save_integrations_persists_notify_and_media_refresh_urls(env):
 
     with pytest.raises(ConfigError, match="http"):
         save_integrations(cfg, "ftp://bad", "")
+
+
+def test_concurrent_config_writes_preserve_all_updates(env, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from pathlib import Path
+    from keo.config import save_choice, save_integrations, save_recycle_days
+
+    cookies = tmp_path / "cookies.txt"
+    cookies.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
+    base = SpotdlSettings(cookie_file=str(cookies))
+    cfg = Path(env["KEO_CONFIG"])
+    cfg.write_text(f'cookie_file = "{cookies}"\nformat = "mp3"\nrecycle_days = 7\n', encoding="utf-8")
+
+    def worker(idx: int) -> None:
+        if idx % 3 == 0:
+            save_choice(cfg, base, "format", "opus")
+        elif idx % 3 == 1:
+            save_recycle_days(cfg, "14")
+        else:
+            save_integrations(cfg, "https://ntfy.sh/keo", "http://navidrome:4533/rest/startScan")
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(worker, range(18)))
+
+    loaded = load_settings(env)
+    assert loaded.spotdl.format == "opus"
+    assert loaded.recycle_days == 14
+    assert loaded.notify_url == "https://ntfy.sh/keo"
+    assert loaded.media_refresh_url == "http://navidrome:4533/rest/startScan"

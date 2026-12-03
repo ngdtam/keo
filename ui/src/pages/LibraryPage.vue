@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DropdownMenuItem, TableColumn, TableRow, TabsItem } from '@nuxt/ui'
-import { apiGet, apiPostForm, apiPostJson } from '../api'
+import { apiGet, apiPostJson } from '../api'
 import SourceBadge from '../components/SourceBadge.vue'
 import AlbumDetailSlideover, { type AlbumSlideoverTrack } from '../components/AlbumDetailSlideover.vue'
 
@@ -13,9 +13,12 @@ interface LibraryRow {
   artist: string
   title: string
   album: string
+  album_artist?: string
   mb_release_group_id: string
   cover_url: string
   album_type: string
+  track_number?: number | null
+  disc_number?: number | null
   path: string
   size: number | null
   size_human: string
@@ -91,6 +94,7 @@ interface ReleaseGroupTrack {
   rg_id: string
   album_type: string
   track_number: number
+  disc_number?: number
   track_count: number
   cover_url: string
   owned: boolean
@@ -200,7 +204,7 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-lucide-folder-sync',
       disabled: busy.value !== '',
       onSelect: () => {
-        void runAction('organize', '/library/organize', 'Library organized')
+        void runAction('organize', '/api/library/organize', 'Library organized')
       },
     },
   ],
@@ -231,11 +235,113 @@ const nonAlbumColumns: TableColumn<LibraryRow>[] = [
   { id: 'actions', header: '' },
 ]
 
-const visibleAlbums = computed(() => data.value?.albums ?? [])
-const visibleRows = computed(() => data.value?.non_album_rows ?? data.value?.rows ?? [])
+const listContainerRef = ref<HTMLElement | null>(null)
+const scrollY = ref(0)
+const viewportH = ref(900)
+const containerWidth = ref(1200)
+const containerTop = ref(0)
+
+let scrollTarget: HTMLElement | Window = window
+
+function findScrollParent(el: HTMLElement | null): HTMLElement | Window {
+  let cur = el?.parentElement ?? null
+  while (cur) {
+    const oy = window.getComputedStyle(cur).overflowY
+    if (oy === 'auto' || oy === 'scroll') return cur
+    cur = cur.parentElement
+  }
+  return window
+}
+
+function measureVirtualViewport() {
+  const el = listContainerRef.value
+  const nextTarget = findScrollParent(el)
+  if (nextTarget !== scrollTarget) {
+    scrollTarget.removeEventListener('scroll', scheduleMeasure)
+    scrollTarget = nextTarget
+    scrollTarget.addEventListener('scroll', scheduleMeasure, { passive: true })
+  }
+  scrollY.value = scrollTarget instanceof Window ? window.scrollY : scrollTarget.scrollTop
+  viewportH.value = scrollTarget instanceof Window ? (window.innerHeight || 900) : scrollTarget.clientHeight
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const targetTop = scrollTarget instanceof Window ? 0 : scrollTarget.getBoundingClientRect().top
+    containerWidth.value = rect.width || 1200
+    containerTop.value = rect.top - targetTop
+  }
+}
+
+let rafId = 0
+function scheduleMeasure() {
+  if (rafId) return
+  rafId = window.requestAnimationFrame(() => {
+    rafId = 0
+    measureVirtualViewport()
+  })
+}
+
+function virtualWindow(total: number, cols: number, rowHeight: number) {
+  if (total <= 120) {
+    return { start: 0, end: total, padTop: 0, padBottom: 0 }
+  }
+  const safeCols = Math.max(1, cols)
+  const totalRows = Math.ceil(total / safeCols)
+  const scrolledInto = Math.max(0, -containerTop.value)
+  const overscan = 3
+  const startRow = Math.max(0, Math.floor(scrolledInto / rowHeight) - overscan)
+  const visibleCount = Math.ceil(viewportH.value / rowHeight) + overscan * 2
+  const endRow = Math.min(totalRows, startRow + visibleCount)
+  return {
+    start: startRow * safeCols,
+    end: Math.min(total, endRow * safeCols),
+    padTop: startRow * rowHeight,
+    padBottom: Math.max(0, (totalRows - endRow) * rowHeight),
+  }
+}
+
+const gridCols = computed(() => Math.max(1, Math.floor((containerWidth.value + 16) / (coverSize.value + 16))))
+
+const allVisibleAlbums = computed(() => data.value?.albums ?? [])
+const allVisibleRows = computed(() =>
+  libraryView.value === 'non-albums'
+    ? (data.value?.rows?.length ? data.value.rows : data.value?.non_album_rows) ?? []
+    : (data.value?.non_album_rows?.length ? data.value.non_album_rows : data.value?.rows) ?? [],
+)
+const albumWindow = computed(() =>
+  viewMode.value === 'grid'
+    ? virtualWindow(allVisibleAlbums.value.length, gridCols.value, coverSize.value + 84)
+    : virtualWindow(allVisibleAlbums.value.length, 1, 57),
+)
+const rowWindow = computed(() =>
+  viewMode.value === 'grid'
+    ? virtualWindow(allVisibleRows.value.length, gridCols.value, coverSize.value + 84)
+    : virtualWindow(allVisibleRows.value.length, 1, 57),
+)
+const visibleAlbums = computed(() =>
+  allVisibleAlbums.value.slice(albumWindow.value.start, albumWindow.value.end),
+)
+const visibleRows = computed(() =>
+  allVisibleRows.value.slice(rowWindow.value.start, rowWindow.value.end),
+)
+
+onMounted(() => {
+  measureVirtualViewport()
+  scrollTarget.addEventListener('scroll', scheduleMeasure, { passive: true })
+  window.addEventListener('resize', scheduleMeasure, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  scrollTarget.removeEventListener('scroll', scheduleMeasure)
+  window.removeEventListener('resize', scheduleMeasure)
+  if (rafId) window.cancelAnimationFrame(rafId)
+})
+
+watch([data, viewMode, libraryView, coverSize], () => {
+  nextTick(measureVirtualViewport)
+})
 
 const selectedAlbum = computed(
-  () => visibleAlbums.value.find((a) => a.key === selectedAlbumKey.value) ?? null,
+  () => allVisibleAlbums.value.find((a) => a.key === selectedAlbumKey.value) ?? null,
 )
 const albumDetailOpen = computed({
   get: () => selectedAlbum.value !== null,
@@ -247,7 +353,7 @@ const albumDetailOpen = computed({
 const selectedAlbumTracks = computed<(AlbumSlideoverTrack & { raw: LibraryRow })[]>(() =>
   (selectedAlbum.value?.tracks ?? []).map((track, idx) => ({
     key: itemKey(track),
-    trackNumber: idx + 1,
+    trackNumber: track.track_number ?? idx + 1,
     title: track.title,
     artist: track.artist,
     href: track.href,
@@ -391,7 +497,7 @@ async function loadLibrary() {
     if (search.value.trim()) params.set('q', search.value.trim())
     if (sort.value && sort.value !== 'artist') params.set('sort', sort.value)
     if (artistFilter.value.trim()) params.set('artist', artistFilter.value.trim())
-    if (libraryView.value === 'non-albums') params.set('view', 'non-albums')
+    params.set('view', libraryView.value)
     const qs = params.toString()
     data.value = await apiGet<LibraryResponse>(`/api/library${qs ? `?${qs}` : ''}`)
   } catch (err) {
@@ -507,6 +613,8 @@ async function addRgTrackToLibrary(rg: ReleaseGroupItem, track: ReleaseGroupTrac
       album_type: track.album_type || rg.primary_type,
       mb_release_group_id: track.rg_id || rg.rg_id,
       cover_url: track.cover_url || rg.cover_url,
+      track_number: track.track_number ?? null,
+      disc_number: track.disc_number ?? 1,
     })
     addedRgTracks[key] = true
     toast.add({ title: `Added ${track.title} to library`, color: 'success' })
@@ -672,7 +780,7 @@ function onSortChange() {
 async function runAction(key: string, url: string, successTitle: string) {
   busy.value = key
   try {
-    await apiPostForm(url)
+    await apiPostJson(url)
     toast.add({ title: successTitle, color: 'success' })
     await loadLibrary()
   } catch (err) {
@@ -710,7 +818,7 @@ async function runBulk(action: 'redownload' | 'delete') {
   if (selected.value.length === 0) return
   busy.value = `bulk-${action}`
   try {
-    await apiPostForm('/library/bulk', {
+    await apiPostJson('/api/library/bulk', {
       action,
       items: selected.value,
     })
@@ -749,7 +857,7 @@ onMounted(loadLibrary)
               color="primary"
               icon="i-lucide-download"
               :loading="busy === 'redownload-missing'"
-              @click="runAction('redownload-missing', '/library/redownload-missing', 'Queued missing downloads')"
+              @click="runAction('redownload-missing', '/api/library/redownload-missing', 'Queued missing downloads')"
             >
               Re-download missing
             </UButton>
@@ -760,7 +868,7 @@ onMounted(loadLibrary)
               variant="soft"
               icon="i-lucide-arrow-up-circle"
               :loading="busy === 'upgrade-all'"
-              @click="runAction('upgrade-all', '/library/upgrade-all', 'Queued upgrades')"
+              @click="runAction('upgrade-all', '/api/library/upgrade-all', 'Queued upgrades')"
             >
               Upgrade all
             </UButton>
@@ -770,7 +878,7 @@ onMounted(loadLibrary)
               color="neutral"
               icon="i-lucide-refresh-cw"
               :loading="busy === 'rescan'"
-              @click="runAction('rescan', '/library/rescan', 'Library rescanned')"
+              @click="runAction('rescan', '/api/library/rescan', 'Library rescanned')"
             >
               Rescan
             </UButton>
@@ -910,7 +1018,7 @@ onMounted(loadLibrary)
         <!-- Albums view -->
         <template v-else-if="libraryView === 'albums'">
           <UEmpty
-            v-if="data && visibleAlbums.length === 0 && !loading"
+            v-if="data && allVisibleAlbums.length === 0 && !loading"
             icon="i-lucide-disc-3"
             title="No albums match the current filter"
             :description="data.non_album_count > 0 ? `You have ${data.non_album_count} non-album tracks.` : 'Try adjusting your search or filter.'"
@@ -918,13 +1026,17 @@ onMounted(loadLibrary)
           />
 
           <div
-            v-else-if="data && visibleAlbums.length > 0 && viewMode === 'grid'"
-            class="grid gap-4"
-            :style="{
-              '--cover': `${coverSize}px`,
-              gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
-            }"
+            v-else-if="data && allVisibleAlbums.length > 0 && viewMode === 'grid'"
+            ref="listContainerRef"
+            :style="{ paddingTop: `${albumWindow.padTop}px`, paddingBottom: `${albumWindow.padBottom}px` }"
           >
+            <div
+              class="grid gap-4"
+              :style="{
+                '--cover': `${coverSize}px`,
+                gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
+              }"
+            >
             <div
               v-for="album in visibleAlbums"
               :key="album.key"
@@ -969,9 +1081,14 @@ onMounted(loadLibrary)
               </div>
             </div>
           </div>
+          </div>
 
+          <div
+            v-else-if="data && allVisibleAlbums.length > 0"
+            ref="listContainerRef"
+            :style="{ paddingTop: `${albumWindow.padTop}px`, paddingBottom: `${albumWindow.padBottom}px` }"
+          >
           <UTable
-            v-else-if="data && visibleAlbums.length > 0"
             :data="visibleAlbums"
             :columns="albumColumns"
             :loading="loading"
@@ -1044,25 +1161,30 @@ onMounted(loadLibrary)
               </div>
             </template>
           </UTable>
+          </div>
         </template>
 
         <!-- Non-albums view -->
         <template v-else>
           <UEmpty
-            v-if="data && visibleRows.length === 0 && !loading"
+            v-if="data && allVisibleRows.length === 0 && !loading"
             icon="i-lucide-music"
             title="No songs match the current filter"
             description="Try clearing your search or switching filters."
           />
 
           <div
-            v-else-if="data && visibleRows.length > 0 && viewMode === 'grid'"
-            class="grid gap-4"
-            :style="{
-              '--cover': `${coverSize}px`,
-              gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
-            }"
+            v-else-if="data && allVisibleRows.length > 0 && viewMode === 'grid'"
+            ref="listContainerRef"
+            :style="{ paddingTop: `${rowWindow.padTop}px`, paddingBottom: `${rowWindow.padBottom}px` }"
           >
+            <div
+              class="grid gap-4"
+              :style="{
+                '--cover': `${coverSize}px`,
+                gridTemplateColumns: 'repeat(auto-fill, minmax(var(--cover, 160px), 1fr))',
+              }"
+            >
             <div
               v-for="row in visibleRows"
               :key="itemKey(row)"
@@ -1147,9 +1269,14 @@ onMounted(loadLibrary)
               </div>
             </div>
           </div>
+          </div>
 
+          <div
+            v-else-if="data && allVisibleRows.length > 0"
+            ref="listContainerRef"
+            :style="{ paddingTop: `${rowWindow.padTop}px`, paddingBottom: `${rowWindow.padBottom}px` }"
+          >
           <UTable
-            v-else-if="data && visibleRows.length > 0"
             :data="visibleRows"
             :columns="nonAlbumColumns"
             :loading="loading"
@@ -1259,6 +1386,7 @@ onMounted(loadLibrary)
               </div>
             </template>
           </UTable>
+          </div>
         </template>
 
         <div

@@ -160,7 +160,7 @@ def test_count_today_counts_only_today(library):
         HistoryItem("vid2", "C", "D", "Yesterday"),
     ]
     pull_id = library.record_pull("2026-11-07T23:00:00+07:00", "ok", None, items)
-    counts = {count.video_id: count.plays for count in library.count_today(pull_id)}
+    counts = {count.video_id: count.plays for count in library.count_recent(pull_id, labels=("Today",))}
     assert counts == {"vid1": 3, "vid2": 1}
     assert library.has_ok_pull_on("2026-11-07")
     assert not library.has_ok_pull_on("2026-11-08")
@@ -374,7 +374,9 @@ def test_migrates_v9_db_to_v10_preserving_rows(tmp_path):
     assert songs[0].album_type is None
     assert songs[0].track_number is None
     assert songs[0].disc_number is None
-    assert sqlite3.connect(db_path).execute("PRAGMA user_version").fetchone()[0] == 11
+    from keo.library import LATEST_VERSION
+
+    assert sqlite3.connect(db_path).execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
 
 
 def test_add_to_library_inserts_and_deduplicates(library):
@@ -403,7 +405,7 @@ def test_add_to_library_inserts_and_deduplicates(library):
     second = library.add_to_library(
         "taylor swift",
         "blank space",
-        album="Different Album",
+        album="1989",
         album_type="Album",
         mb_release_group_id="rg1",
         video_id="v123",
@@ -418,6 +420,30 @@ def test_add_to_library_inserts_and_deduplicates(library):
     assert second.mb_release_group_id == "rg1"
     assert second.video_id == "v123"
     assert second.cover_url == "https://cover.example/1.jpg"
+
+    deluxe = library.add_to_library(
+        "Taylor Swift",
+        "Blank Space",
+        album="1989 (Deluxe)",
+        album_type="Album",
+    )
+    assert deluxe.id != first.id
+    assert len(library.list_songs()) == 2
+
+
+def test_artists_overlap_avoids_false_positives(library):
+    for vid, artist, title, sp in (
+        ("v1", "Alex Warren", "Carry You Home", "sp1"),
+        ("v2", "Mariah Carey", "Fantasy", "sp2"),
+        ("v3", "Fred again..", "Delilah", "sp3"),
+        ("v4", "DC Talk", "Jesus Freak", "sp4"),
+    ):
+        library.mark_owned(vid, artist, title, sp)
+
+    assert not library.is_owned("v_new1", "Warren Zeiders", "Carry You Home")
+    assert not library.is_owned("v_new2", "Max", "Fantasy")
+    assert not library.is_owned("v_new3", "Ed", "Delilah")
+    assert not library.is_owned("v_new4", "AC/DC", "Jesus Freak")
 
 
 def test_mark_owned_updates_bookmarked_song_in_place(library):

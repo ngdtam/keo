@@ -29,6 +29,7 @@ interface ReleaseGroupTrack {
   rg_id: string
   album_type: string
   track_number: number
+  disc_number?: number
   track_count: number
   cover_url: string
   owned: boolean
@@ -225,6 +226,8 @@ async function addTrackToLibrary(track: ReleaseGroupTrack) {
       album_type: track.album_type || modalAlbum.value?.primary_type || null,
       mb_release_group_id: track.rg_id || modalAlbum.value?.rg_id || null,
       cover_url: track.cover_url || modalAlbum.value?.cover_url || null,
+      track_number: track.track_number ?? null,
+      disc_number: track.disc_number ?? 1,
     })
     addedTrackIds[key] = true
     toast.add({ title: `Added ${track.title} to library`, color: 'success' })

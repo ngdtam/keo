@@ -43,6 +43,17 @@ export async function apiPostJson<T>(url: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>
 }
 
+export async function apiDelete<T = void>(url: string): Promise<T> {
+  const res = await handleResponse(
+    await fetch(url, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    }),
+  )
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
 export async function apiPostForm(
   url: string,
   data?: Record<string, string | string[] | File | Blob>,

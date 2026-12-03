@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -53,13 +52,7 @@ def _youtube_dl():
     try:
         from yt_dlp import YoutubeDL
     except ImportError:
-        root = Path(__file__).resolve().parents[2] / "sources" / "yt-dlp-2026.10.26"
-        if str(root) not in sys.path:
-            sys.path.insert(0, str(root))
-        try:
-            from yt_dlp import YoutubeDL
-        except ImportError:
-            return None
+        return None
     return YoutubeDL
 
 

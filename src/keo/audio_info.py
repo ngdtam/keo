@@ -174,15 +174,7 @@ def load(path: Path) -> AudioView | None:
     return view
 
 
-def cover_bytes(path: Path) -> tuple[bytes, str] | None:
-    try:
-        from mutagen import File
-    except ImportError:
-        return None
-    try:
-        audio = File(path)
-    except Exception:
-        return None
+def cover_from_audio(audio) -> tuple[bytes, str] | None:
     if audio is None:
         return None
     pictures = getattr(audio, "pictures", None) or []
@@ -205,3 +197,15 @@ def cover_bytes(path: Path) -> tuple[bytes, str] | None:
             frame = tags[key]
             return frame.data, getattr(frame, "mime", None) or "image/jpeg"
     return None
+
+
+def cover_bytes(path: Path) -> tuple[bytes, str] | None:
+    try:
+        from mutagen import File
+    except ImportError:
+        return None
+    try:
+        audio = File(path)
+    except Exception:
+        return None
+    return cover_from_audio(audio)

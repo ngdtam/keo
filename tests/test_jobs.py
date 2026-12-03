@@ -401,3 +401,91 @@ def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(lib
     assert updated.mb_release_group_id == "rg-x"
 
 
+def test_youtube_fallback_writes_bookmarked_album_tags_and_uses_printed_path(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    music = tmp_path / "music"
+    music.mkdir()
+    song = library.add_to_library(
+        "Main Artist, Feat",
+        "Deep Cut",
+        album="Studio LP",
+        video_id="yt123",
+        track_number=7,
+        disc_number=2,
+    )
+    library.set_song_scan_tags(song.id, album_artist="Main Artist")
+
+    target_file = music / "custom_subdir" / "Main Artist, Feat - Deep Cut.mp3"
+    written_tags = []
+
+    def fake_runner(args, **kwargs):
+        assert "--no-simulate" in args
+        assert "--print" in args and "after_move:filepath" in args
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        target_file.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{target_file}\n", stderr="")
+
+    monkeypatch.setattr(
+        "keo.jobs.write_tags",
+        lambda path, **kw: written_tags.append((path, kw)),
+    )
+    yt_worker = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_runner)
+    job = yt_worker.submit("yt123", "Main Artist, Feat", "Deep Cut", source="youtube", allow_missing=True)
+    assert job is not None
+    assert yt_worker.run_once() is True
+    assert written_tags == [
+        (
+            target_file,
+            {
+                "artist": "Main Artist, Feat",
+                "title": "Deep Cut",
+                "album": "Studio LP",
+                "album_artist": "Main Artist",
+                "track_number": 7,
+                "disc_number": 2,
+            },
+        )
+    ]
+    assert library.get_song(song.id).audio_path == str(target_file)
+
+
+def test_youtube_fallback_writes_lrclib_lrc_when_enabled(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    music = tmp_path / "music"
+    music.mkdir()
+    spotdl.settings = replace(spotdl.settings, generate_lrc=True, lyrics=("synced",))
+    song = library.add_to_library(
+        "Đen",
+        "Lối Nhỏ",
+        album="Show Của Đen",
+        video_id="ytlrc",
+    )
+    target_file = music / "Đen - Lối Nhỏ.mp3"
+
+    def fake_runner(args, **kwargs):
+        target_file.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{target_file}\n", stderr="")
+
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: None)
+    monkeypatch.setattr("keo.jobs.read_audio_duration", lambda path: 240.0)
+    calls = []
+    monkeypatch.setattr(
+        "keo.jobs.fetch_lrclib_lrc",
+        lambda artist, title, *, album="", duration=None: (
+            calls.append((artist, title, album, duration)) or "[00:05.00] Lối nhỏ\n"
+        ),
+    )
+
+    yt_worker = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_runner)
+    job = yt_worker.submit("ytlrc", "Đen", "Lối Nhỏ", source="youtube", allow_missing=True)
+    assert job is not None
+    assert yt_worker.run_once() is True
+    assert calls == [("Đen", "Lối Nhỏ", "Show Của Đen", 240.0)]
+    assert target_file.with_suffix(".lrc").read_text(encoding="utf-8") == "[00:05.00] Lối nhỏ\n"
+    assert library.get_song(song.id).audio_path == str(target_file)
+
+

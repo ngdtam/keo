@@ -11,7 +11,7 @@ import tempfile
 import time
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 import ytmusicapi
 from ytmusicapi.exceptions import YTMusicError
@@ -36,29 +36,43 @@ from keo.web.routes_library import (
     _empty_trash,
     _format_bytes,
     _library_page_data,
+    _link_song_item,
     _organize_library,
     _plan_organize,
+    _redownload_missing,
     _rescan_library,
     _restore_trash_item,
     _song_cover_response,
     _song_view,
+    _upgrade_all,
 )
 from keo.web.routes_queue import (
     _activity_events,
     _follow_artist,
+    _pick_review_candidate,
     _review_candidates,
     _watch_playlist,
 )
-from keo.web.routes_settings import _context, _run_scheduled_task
+from keo.web.routes_settings import (
+    _apply_setting,
+    _check_cookie,
+    _check_updates,
+    _context,
+    _run_backup,
+    _run_scheduled_task,
+    _save_cookie_bytes,
+    _save_integrations_setting,
+)
 
 router = APIRouter()
 API = {"dependencies": [Depends(require_api)]}
 _YTM_AUTH_MAX_BYTES = 1_048_576
 _LOGIN_WINDOW_SECONDS = 60.0
 _LOGIN_MAX_FAILURES = 10
+_LOGIN_MAX_KEYS = 500
 
 
-def _login_failures(request: Request) -> dict[str, list[float]]:
+def _login_failures(request: Request) -> dict[tuple[str, str], list[float]]:
     store = getattr(request.app.state, "login_failures", None)
     if store is None:
         store = {}
@@ -84,6 +98,10 @@ class CredentialsRequest(BaseModel):
     password_confirmation: str
 
 
+class UpdateCredentialsRequest(CredentialsRequest):
+    current_password: str = ""
+
+
 class SetupRequest(CredentialsRequest):
     remember: bool = True
 
@@ -104,6 +122,18 @@ class WatchPlaylistRequest(BaseModel):
 
 class FollowArtistRequest(BaseModel):
     artist: str
+
+
+class LinkSongRequest(BaseModel):
+    video_id: str
+    artist: str
+    title: str
+
+
+class ReviewPickRequest(BaseModel):
+    chosen_video_id: str
+    artist: str
+    title: str
 
 
 def _json_safe(value: Any) -> Any:
@@ -174,11 +204,16 @@ def api_login(request: Request, body: LoginRequest, response: Response):
     services = get_services(request)
     ensure_services_auth_user(services)
     client_ip = request.client.host if request.client else "unknown"
+    fail_key = (client_ip, body.username.strip().lower())
     failures = _login_failures(request)
     now = time.monotonic()
-    recent = [ts for ts in failures.get(client_ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
+    if len(failures) > _LOGIN_MAX_KEYS:
+        expired = [k for k, ts_list in failures.items() if not any(now - ts < _LOGIN_WINDOW_SECONDS for ts in ts_list)]
+        for k in expired:
+            failures.pop(k, None)
+    recent = [ts for ts in failures.get(fail_key, []) if now - ts < _LOGIN_WINDOW_SECONDS]
     if len(recent) >= _LOGIN_MAX_FAILURES:
-        failures[client_ip] = recent
+        failures[fail_key] = recent
         raise HTTPException(
             status_code=429,
             detail="Too many failed login attempts. Try again in a minute.",
@@ -188,14 +223,14 @@ def api_login(request: Request, body: LoginRequest, response: Response):
     matched = services.library.verify_user(body.username, secret)
     if matched is None:
         recent.append(now)
-        failures[client_ip] = recent
+        failures[fail_key] = recent
         detail = (
             "Invalid token"
             if (body.token and not body.password)
             else "Invalid username or password"
         )
         raise HTTPException(status_code=401, detail=detail)
-    failures.pop(client_ip, None)
+    failures.pop(fail_key, None)
     _set_session_cookie(response, request, services.token, matched, remember=body.remember)
     return {"ok": True, "username": matched.username}
 
@@ -207,9 +242,13 @@ def api_logout(response: Response):
 
 
 @router.post("/api/auth/credentials", **API, tags=["Auth"])
-def api_update_credentials(request: Request, body: CredentialsRequest, response: Response):
-    username, password = _validate_credentials(body)
+def api_update_credentials(request: Request, body: UpdateCredentialsRequest, response: Response):
     services = get_services(request)
+    existing = services.library.get_auth_user()
+    if existing is not None and existing.password_hash:
+        if not body.current_password or services.library.verify_user(existing.username, body.current_password) is None:
+            raise HTTPException(status_code=403, detail="Current password is incorrect")
+    username, password = _validate_credentials(body)
     updated = services.library.update_credentials(username, password)
     _set_session_cookie(response, request, services.token, updated, remember=True)
     return {"ok": True, "username": updated.username}
@@ -291,9 +330,18 @@ def api_library(
     sort: str = "artist",
     artist: str = "",
     view: str = "all",
+    limit: int = 0,
+    offset: int = 0,
 ):
     data = _library_page_data(
-        get_services(request), filter=filter, q=q, sort=sort, artist=artist, view=view
+        get_services(request),
+        filter=filter,
+        q=q,
+        sort=sort,
+        artist=artist,
+        view=view,
+        limit=limit,
+        offset=offset,
     )
     data["rows"] = [vars(r) for r in data["rows"]]
     data["non_album_rows"] = [vars(r) for r in data["non_album_rows"]]
@@ -323,6 +371,26 @@ def api_library_rescan(request: Request):
 def api_library_organize(request: Request):
     moved = _organize_library(get_services(request))
     return {"ok": True, "moved": moved}
+
+
+@router.post("/api/library/redownload-missing", **API, tags=["Library"])
+def api_library_redownload_missing(request: Request):
+    queued_count = _redownload_missing(get_services(request))
+    return {"ok": True, "queued": queued_count}
+
+
+@router.post("/api/library/upgrade-all", **API, tags=["Library"])
+def api_library_upgrade_all(request: Request):
+    queued_count = _upgrade_all(get_services(request))
+    return {"ok": True, "queued": queued_count}
+
+
+@router.post("/api/library/song/{ident}/link", **API, tags=["Library"])
+def api_library_link_song(request: Request, ident: str, body: LinkSongRequest):
+    linked = _link_song_item(
+        get_services(request), ident, body.video_id, body.artist, body.title
+    )
+    return {"ok": True, "video_id": linked.video_id}
 
 
 @router.post("/api/library/bulk", **API, tags=["Library"])
@@ -369,7 +437,7 @@ def api_library_trash_delete(request: Request, name: str):
 
 @router.get("/api/library/{kind}/{ident}/cover", **API, tags=["Library"])
 def api_library_cover(request: Request, kind: str, ident: str):
-    return _song_cover_response(get_services(request), kind, ident)
+    return _song_cover_response(get_services(request), kind, ident, request=request)
 
 
 @router.get("/api/library/{kind}/{ident}", **API, tags=["Library"])
@@ -418,6 +486,13 @@ def api_review_candidates(request: Request, video_id: str, q: str = ""):
         "candidates": [song_json(c) for c in candidates],
         "error": error,
     }
+
+
+@router.post("/api/review/{video_id}/pick", **API, tags=["Queue"])
+def api_review_pick(request: Request, video_id: str, body: ReviewPickRequest):
+    return _pick_review_candidate(
+        get_services(request), video_id, body.chosen_video_id, body.artist, body.title
+    )
 
 
 @router.get("/api/activity", **API, tags=["Queue"])
@@ -576,3 +651,56 @@ async def api_settings_ytm(request: Request):
 def api_run_task(request: Request, name: str):
     _run_scheduled_task(get_services(request), name)
     return {"ok": True, "task": name}
+
+
+class SettingChoiceRequest(BaseModel):
+    name: str
+    value: str
+
+
+class IntegrationsRequest(BaseModel):
+    notify_url: str = ""
+    media_refresh_url: str = ""
+
+
+@router.post("/api/settings", **API, tags=["Settings"])
+def api_save_setting(request: Request, body: SettingChoiceRequest):
+    services = get_services(request)
+    _apply_setting(services, body.name, body.value)
+    return {"ok": True, "name": body.name, "value": body.value}
+
+
+@router.post("/api/settings/cookie", **API, tags=["Settings"])
+async def api_upload_cookie(request: Request, cookie: UploadFile):
+    services = get_services(request)
+    path = _save_cookie_bytes(services, await cookie.read())
+    return {"ok": True, "cookie_file": path}
+
+
+@router.post("/api/settings/cookie/check", **API, tags=["Settings"])
+def api_check_cookie(request: Request):
+    services = get_services(request)
+    return {"ok": True, "cookie_line": _check_cookie(services)}
+
+
+@router.post("/api/settings/integrations", **API, tags=["Settings"])
+def api_save_integrations(request: Request, body: IntegrationsRequest):
+    services = get_services(request)
+    notify, refresh = _save_integrations_setting(services, body.notify_url, body.media_refresh_url)
+    return {"ok": True, "notify_url": notify, "media_refresh_url": refresh}
+
+
+@router.post("/api/settings/backup", **API, tags=["Settings"])
+def api_run_backup(request: Request):
+    services = get_services(request)
+    return {"ok": True, "last_backup": _run_backup(services)}
+
+
+@router.post("/api/settings/check-updates", **API, tags=["Settings"])
+def api_check_updates(request: Request):
+    services = get_services(request)
+    updates = _check_updates(services)
+    return {
+        "ok": True,
+        "updates": [asdict(item) if is_dataclass(item) else item for item in updates],
+    }

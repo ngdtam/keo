@@ -110,9 +110,21 @@ def test_write_tags_sets_artist_and_title_and_ignores_bad_files(tmp_path, monkey
 
     import mutagen
     monkeypatch.setattr(mutagen, "File", lambda p, easy=True: FakeAudio())
-    write_tags(bad, artist="Đen", title="Lối Nhỏ")
+    write_tags(
+        bad,
+        artist="Đen",
+        title="Lối Nhỏ",
+        album="Show Của Đen",
+        album_artist="Đen",
+        track_number=3,
+        disc_number=1,
+    )
     assert fake_tags["artist"] == ["Đen"]
     assert fake_tags["title"] == ["Lối Nhỏ"]
+    assert fake_tags["album"] == ["Show Của Đen"]
+    assert fake_tags["albumartist"] == ["Đen"]
+    assert fake_tags["tracknumber"] == ["3"]
+    assert fake_tags["discnumber"] == ["1"]
     assert fake_tags["_saved"] is True
 
 
@@ -134,4 +146,39 @@ def test_build_yt_dlp_args_uses_ytsearch_for_synthetic_mb_id(tmp_path):
     music_dir = tmp_path / "music"
     args = build_yt_dlp_args("mb:rec1", "Artist", "Title", music_dir)
     assert args[-1] == "ytsearch1:Artist - Title"
+
+
+def test_fetch_lrclib_lrc_queries_synced_lyrics_and_handles_misses():
+    import io
+    import json
+    from keo.youtube_dl import fetch_lrclib_lrc
+
+    seen = []
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_opener(req, timeout=0):
+        seen.append((req.full_url, dict(req.header_items()), timeout))
+        return FakeResp(json.dumps({"syncedLyrics": "[00:01.00] Line one"}).encode("utf-8"))
+
+    lrc = fetch_lrclib_lrc("Đen", "Lối Nhỏ", album="Show", duration=245.6, opener=fake_opener)
+    assert lrc == "[00:01.00] Line one\n"
+    url, headers, timeout = seen[0]
+    assert "artist_name=%C4%90en" in url
+    assert "track_name=L%E1%BB%91i+Nh%E1%BB%8F" in url
+    assert "album_name=Show" in url
+    assert "duration=246" in url
+    assert "User-agent" in headers
+    assert timeout > 0
+
+    def failing_opener(req, timeout=0):
+        raise OSError("offline")
+
+    assert fetch_lrclib_lrc("Đen", "Lối Nhỏ", opener=failing_opener) is None
+    assert fetch_lrclib_lrc("", "Lối Nhỏ", opener=fake_opener) is None
 

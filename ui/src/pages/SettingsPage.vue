@@ -49,6 +49,7 @@ const error = ref('')
 const busy = ref('')
 
 const accountUsername = ref('')
+const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
 const confirmResetKey = ref(false)
@@ -99,11 +100,29 @@ async function loadSettings() {
   }
 }
 
-async function runPost(key: string, url: string, form?: Record<string, string | File>, msg?: string) {
+async function runAction(
+  key: string,
+  url: string,
+  body?: Record<string, unknown>,
+  msg?: string,
+) {
   busy.value = key
   try {
-    await apiPostForm(url, form)
+    await apiPostJson(url, body)
     if (msg) toast.add({ title: msg, color: 'success' })
+    await loadSettings()
+  } catch (err) {
+    showError(err, 'Request failed')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function runJsonTask(taskName: string) {
+  busy.value = `task:${taskName}`
+  try {
+    await apiPostJson(`/api/settings/tasks/${encodeURIComponent(taskName)}/run`)
+    toast.add({ title: `Ran ${taskName}`, color: 'success' })
     await loadSettings()
   } catch (err) {
     showError(err, 'Request failed')
@@ -114,8 +133,17 @@ async function runPost(key: string, url: string, form?: Record<string, string | 
 
 async function uploadCookie() {
   if (!cookieFile.value) return
-  await runPost('cookie-upload', '/settings/cookie', { cookie: cookieFile.value }, 'Cookie uploaded')
-  cookieFile.value = null
+  busy.value = 'cookie-upload'
+  try {
+    await apiPostForm('/api/settings/cookie', { cookie: cookieFile.value })
+    toast.add({ title: 'Cookie uploaded', color: 'success' })
+    cookieFile.value = null
+    await loadSettings()
+  } catch (err) {
+    showError(err, 'Request failed')
+  } finally {
+    busy.value = ''
+  }
 }
 
 watch(ytmMode, () => {
@@ -156,6 +184,10 @@ async function saveCredentials() {
     toast.add({ title: 'Username is required', color: 'error' })
     return
   }
+  if (!currentPassword.value) {
+    toast.add({ title: 'Current password is required', color: 'error' })
+    return
+  }
   if (!newPassword.value.trim()) {
     toast.add({ title: 'Password is required', color: 'error' })
     return
@@ -168,9 +200,11 @@ async function saveCredentials() {
   try {
     await apiPostJson('/api/auth/credentials', {
       username: trimmedUsername,
+      current_password: currentPassword.value,
       password: newPassword.value,
       password_confirmation: confirmPassword.value,
     })
+    currentPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
     toast.add({ title: 'Credentials updated', color: 'success' })
@@ -275,6 +309,16 @@ onMounted(loadSettings)
                       v-model="accountUsername"
                       name="username"
                       autocomplete="username"
+                      required
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <UFormField label="Current password">
+                    <UInput
+                      v-model="currentPassword"
+                      name="current_password"
+                      type="password"
+                      autocomplete="current-password"
                       required
                       class="w-full"
                     />
@@ -464,7 +508,7 @@ onMounted(loadSettings)
                       color="neutral"
                       variant="outline"
                       :loading="busy === 'cookie-check'"
-                      @click="runPost('cookie-check', '/settings/cookie/check', undefined, 'Cookie checked')"
+                      @click="runAction('cookie-check', '/api/settings/cookie/check', undefined, 'Cookie checked')"
                     >
                       Check cookie now
                     </UButton>
@@ -593,7 +637,7 @@ onMounted(loadSettings)
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'backup'"
-                    @click="runPost('backup', '/settings/backup', undefined, 'Backup created')"
+                    @click="runAction('backup', '/api/settings/backup', undefined, 'Backup created')"
                   >
                     Run backup now
                   </UButton>
@@ -602,7 +646,7 @@ onMounted(loadSettings)
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'updates'"
-                    @click="runPost('updates', '/settings/check-updates', undefined, 'Checked for updates')"
+                    @click="runAction('updates', '/api/settings/check-updates', undefined, 'Checked for updates')"
                   >
                     Check yt-dlp &amp; spotDL updates
                   </UButton>
@@ -635,14 +679,7 @@ onMounted(loadSettings)
                     color="neutral"
                     variant="outline"
                     :loading="busy === `task:${task.name}`"
-                    @click="
-                      runPost(
-                        `task:${task.name}`,
-                        `/settings/tasks/${encodeURIComponent(task.name)}/run`,
-                        undefined,
-                        `Ran ${task.name}`,
-                      )
-                    "
+                    @click="runJsonTask(task.name)"
                   >
                     Run now
                   </UButton>
@@ -670,10 +707,10 @@ onMounted(loadSettings)
                       :variant="choice.selected ? 'solid' : 'outline'"
                       :disabled="choice.disabled || !data.config_writable || busy !== ''"
                       @click="
-                        runPost(
+                        runAction(
                           `choice:${choice.name}:${choice.value}`,
-                          '/settings',
-                          { [choice.name]: choice.value },
+                          '/api/settings',
+                          { name: choice.name, value: choice.value },
                           'Setting saved',
                         )
                       "
@@ -702,10 +739,10 @@ onMounted(loadSettings)
                       :variant="choice.selected ? 'solid' : 'outline'"
                       :disabled="choice.disabled || !data.config_writable || busy !== ''"
                       @click="
-                        runPost(
+                        runAction(
                           `recycle:${choice.value}`,
-                          '/settings',
-                          { recycle_days: choice.value },
+                          '/api/settings',
+                          { name: 'recycle_days', value: choice.value },
                           'Retention saved',
                         )
                       "
@@ -718,9 +755,9 @@ onMounted(loadSettings)
                 <form
                   class="flex flex-col gap-3"
                   @submit.prevent="
-                    runPost(
+                    runAction(
                       'integrations',
-                      '/settings/integrations',
+                      '/api/settings/integrations',
                       { notify_url: notifyUrl, media_refresh_url: mediaRefreshUrl },
                       'Integrations saved',
                     )

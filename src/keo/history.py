@@ -17,7 +17,6 @@ from keo.catalog import Catalog, CatalogError
 from keo.cookies import CookieGate
 from keo.jobs import Worker
 from keo.library import Library
-from keo.match import Name, is_close
 from keo.recycle import cleanup_recycle
 from keo.scan import scan
 from keo.system import backup_data, last_backup_date
@@ -77,48 +76,6 @@ class HistoryProgress:
                 "total": self.total,
                 "percent": pct,
             }
-
-
-def decide(
-    video_id: str,
-    artist: str,
-    title: str,
-    *,
-    library: Library,
-    worker: Worker,
-    spotdl: Spotdl,
-    cookies: CookieGate,
-    source: str = "history",
-    replace_review: bool = False,
-) -> str:
-    candidate = spotdl.lookup(f"{artist} - {title}").candidate
-    if candidate is None:
-        log.info("No Spotify metadata found for '%s - %s' (%s) -> review (no_metadata)", artist, title, video_id)
-        library.add_review(video_id, artist, title, reason="no_metadata", replace=replace_review)
-        return "review"
-    if library.is_owned_spotify(candidate.song_id):
-        log.info("Spotify candidate '%s - %s' (%s) already owned in library -> mark_owned", candidate.primary_artist, candidate.name, candidate.song_id)
-        library.mark_owned(video_id, artist, title, candidate.song_id)
-        return "owned"
-    reason = (
-        "close_match"
-        if is_close(Name(artist, title), Name(candidate.primary_artist, candidate.name))
-        else "weak_match"
-    )
-    log.info(
-        "Matched '%s - %s' (%s) -> '%s - %s' (%s) [%s] -> review",
-        artist, title, video_id, candidate.primary_artist, candidate.name, candidate.song_id, reason,
-    )
-    library.add_review(
-        video_id, artist, title,
-        reason=reason,
-        candidate_artist=candidate.primary_artist,
-        candidate_title=candidate.name,
-        spotify_url=candidate.url,
-        spotify_id=candidate.song_id,
-        replace=replace_review,
-    )
-    return "review"
 
 
 def run_pull(

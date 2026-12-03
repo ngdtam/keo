@@ -16,7 +16,11 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
 COPY --from=ui /ui_dist ./src/keo/web/ui_dist
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . \
+    && useradd -m -u 1000 -s /bin/sh keo \
+    && mkdir -p /music /data /config /secrets \
+    && chown -R 1000:1000 /app /music /data /config /secrets
+USER 1000:1000
 ENV KEO_MUSIC_DIR=/music \
     KEO_DATA_DIR=/data \
     KEO_CONFIG=/config/keo.toml \

@@ -81,3 +81,22 @@ def test_delete_empty_and_cleanup_retention(tmp_path):
     assert empty_recycle(music) == 1
     assert list_recycle(music) == []
 
+
+def test_restore_indexes_only_restored_file(tmp_path, library):
+    music = tmp_path / "music"
+    music.mkdir()
+    target = music / "Artist One - Target Song.mp3"
+    target.write_bytes(b"target")
+    trashed = move_to_recycle(music, target)
+
+    # Create an unrelated audio file in music_dir; restoring one trashed file
+    # must index only the restored file rather than triggering a full directory scan.
+    sibling = music / "Other Artist - Untracked.mp3"
+    sibling.write_bytes(b"other")
+
+    restored = restore_from_recycle(music, trashed.name, library)
+    assert restored == music / trashed.name
+    paths = {s.audio_path for s in library.list_songs() if s.audio_path}
+    assert str(restored) in paths
+    assert str(sibling) not in paths
+

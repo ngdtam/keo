@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { BreadcrumbItem, DropdownMenuItem, TableColumn } from '@nuxt/ui'
-import { apiGet, apiPostForm, apiPostJson } from '../api'
+import { apiDelete, apiGet, apiPostJson } from '../api'
 
 interface SongView {
   href: string
@@ -224,9 +224,8 @@ async function confirmDeleteSong() {
   const scope = pendingDeleteScope.value
   busy.value = `delete-${scope}`
   try {
-    await apiPostForm(
-      `/library/${data.value.song.kind}/${encodeURIComponent(data.value.song.ident)}/delete`,
-      { scope },
+    await apiDelete(
+      `/api/library/${data.value.song.kind}/${encodeURIComponent(data.value.song.ident)}?scope=${encodeURIComponent(scope)}`,
     )
     toast.add({
       title: scope === 'file' ? 'File moved to trash' : 'Removed from library',
@@ -248,7 +247,7 @@ async function linkSong() {
   if (!data.value) return
   busy.value = 'link'
   try {
-    await apiPostForm(`/library/song/${encodeURIComponent(data.value.song.ident)}/link`, {
+    await apiPostJson(`/api/library/song/${encodeURIComponent(data.value.song.ident)}/link`, {
       video_id: linkVideoId.value.trim(),
       artist: linkArtist.value.trim(),
       title: linkTitle.value.trim(),

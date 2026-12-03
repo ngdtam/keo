@@ -48,6 +48,22 @@ def test_scan_clears_deleted_files_and_handles_corrupt_tags(library, tmp_path):
     assert library.list_songs()[0].audio_path is None
 
 
+def test_scan_skips_clear_when_mount_empty_for_tracked_library(library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir()
+    for i in range(5):
+        (music / f"Artist {i} - Song {i}.mp3").write_bytes(b"audio")
+    res = scan(music, library, audio_loader=lambda p: None, cover_checker=lambda p: False)
+    assert res == ScanResult(added=5, updated=0, missing=0)
+
+    # Simulate an unmounted NAS share (empty directory)
+    for f in music.iterdir():
+        f.unlink()
+    res2 = scan(music, library, audio_loader=lambda p: None, cover_checker=lambda p: False)
+    assert res2 == ScanResult(added=0, updated=0, missing=0)
+    assert all(s.audio_path is not None for s in library.list_songs())
+
+
 def test_list_audio_finds_nested_artist_folders_and_skips_recycle(tmp_path):
     from keo.library import list_audio
 
@@ -220,6 +236,42 @@ def test_scan_recovers_spotify_id_from_woas_tag(library, tmp_path, monkeypatch):
     scan(music, library, audio_loader=lambda p: None, cover_checker=lambda p: False)
     song = library.list_songs()[0]
     assert song.spotify_id == "4uLU6hMCjMI75M1A2tKUQC"
+
+
+def test_scan_extracts_album_artist_track_and_disc_numbers(library, tmp_path, monkeypatch):
+    import types
+    import mutagen
+
+    music = tmp_path / "music"
+    music.mkdir()
+    audio = music / "Feat Track.mp3"
+    audio.write_bytes(b"audio")
+
+    opens = []
+
+    def fake_file(path, easy=False):
+        opens.append(easy)
+        if easy:
+            return types.SimpleNamespace(
+                tags={
+                    "artist": ["Main Artist, Guest"],
+                    "albumartist": ["Main Artist"],
+                    "title": ["Track Four"],
+                    "album": ["Big Album"],
+                    "tracknumber": ["4/12"],
+                    "discnumber": ["2/2"],
+                }
+            )
+        return types.SimpleNamespace(tags={})
+
+    monkeypatch.setattr(mutagen, "File", fake_file)
+    scan(music, library, audio_loader=lambda p: None, cover_checker=lambda p: False)
+    song = library.list_songs()[0]
+    assert song.album == "Big Album"
+    assert song.album_artist == "Main Artist"
+    assert song.track_number == 4
+    assert song.disc_number == 2
+    assert opens.count(True) == 1
 
 
 

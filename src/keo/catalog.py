@@ -48,7 +48,7 @@ def open_ytmusic(auth_path: Path, client_id: str, client_secret: str) -> YTMusic
 
 class Catalog:
     def __init__(self, ytm: Any = None) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._ytm = ytm
 
     def is_configured(self) -> bool:
@@ -172,11 +172,14 @@ class Catalog:
         return items
 
     def _call(self, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-        self._require_ytm()
-        try:
-            return fn(*args, **kwargs)
-        except Exception as exc:
-            raise CatalogError(f"YouTube Music request failed: {exc}") from exc
+        with self._lock:
+            ytm = self._ytm
+            if ytm is None:
+                raise CatalogError(_UNCONFIGURED_MSG)
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:
+                raise CatalogError(f"YouTube Music request failed: {exc}") from exc
 
 
 def _song(item: dict[str, Any]) -> SongRow | None:

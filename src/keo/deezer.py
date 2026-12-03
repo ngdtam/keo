@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,23 +64,37 @@ def _default_fetch(url: str) -> dict[str, Any]:
 class Deezer:
     """Metadata client for Deezer Public API returning ReleaseGroup and MBTrack shapes."""
 
-    def __init__(self, fetcher: Callable[[str], dict[str, Any]] | None = None) -> None:
+    def __init__(
+        self,
+        fetcher: Callable[[str], dict[str, Any]] | None = None,
+        *,
+        min_interval: float | None = None,
+    ) -> None:
         self._fetcher = fetcher or _default_fetch
+        self._min_interval = (0.0 if fetcher is not None else 0.12) if min_interval is None else min_interval
+        self._rate_lock = threading.Lock()
+        self._last_request = 0.0
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         url = f"{_BASE_URL}/{path.lstrip('/')}"
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"
-        try:
-            data = self._fetcher(url)
-        except (
-            urllib.error.HTTPError,
-            urllib.error.URLError,
-            TimeoutError,
-            OSError,
-            ValueError,
-        ) as exc:
-            raise DeezerError(f"Deezer request failed: {exc}") from exc
+        with self._rate_lock:
+            if self._min_interval > 0:
+                wait = self._min_interval - (time.monotonic() - self._last_request)
+                if wait > 0:
+                    time.sleep(wait)
+            self._last_request = time.monotonic()
+            try:
+                data = self._fetcher(url)
+            except (
+                urllib.error.HTTPError,
+                urllib.error.URLError,
+                TimeoutError,
+                OSError,
+                ValueError,
+            ) as exc:
+                raise DeezerError(f"Deezer request failed: {exc}") from exc
         if isinstance(data, dict) and isinstance(data.get("error"), dict):
             msg = data["error"].get("message") or data["error"].get("type") or "API error"
             raise DeezerError(f"Deezer API error: {msg}")

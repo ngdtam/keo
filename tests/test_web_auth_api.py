@@ -229,29 +229,35 @@ def test_login_username_password_remember_and_credentials_update(client):
     assert old_cookie
 
     # Validation errors on credentials update
+    wrong_cur = client.post(
+        "/api/auth/credentials",
+        json={"username": "tam", "current_password": "wrong", "password": "newpassword", "password_confirmation": "newpassword"},
+    )
+    assert wrong_cur.status_code == 403
+
     mismatch = client.post(
         "/api/auth/credentials",
-        json={"username": "tam", "password": "newpassword", "password_confirmation": "different"},
+        json={"username": "tam", "current_password": TOKEN, "password": "newpassword", "password_confirmation": "different"},
     )
     assert mismatch.status_code == 400
     assert "match" in mismatch.json()["detail"].lower()
 
     blank = client.post(
         "/api/auth/credentials",
-        json={"username": "   ", "password": "newpassword", "password_confirmation": "newpassword"},
+        json={"username": "   ", "current_password": TOKEN, "password": "newpassword", "password_confirmation": "newpassword"},
     )
     assert blank.status_code == 400
 
     blank_pw = client.post(
         "/api/auth/credentials",
-        json={"username": "tam", "password": "   ", "password_confirmation": "   "},
+        json={"username": "tam", "current_password": TOKEN, "password": "   ", "password_confirmation": "   "},
     )
     assert blank_pw.status_code == 400
 
     # Valid credentials update refreshes cookie and updates username
     upd = client.post(
         "/api/auth/credentials",
-        json={"username": "  Tam ", "password": "newpassword", "password_confirmation": "newpassword"},
+        json={"username": "  Tam ", "current_password": TOKEN, "password": "newpassword", "password_confirmation": "newpassword"},
     )
     assert upd.status_code == 200
     assert upd.json() == {"ok": True, "username": "tam"}
@@ -523,6 +529,9 @@ def test_login_rate_limit_and_https_secure_cookie(tmp_path):
             assert res.status_code == 401
         blocked = c.post("/api/auth/login", json={"username": "admin", "password": "correct-password"})
         assert blocked.status_code == 429
+        # Throttling one username does not lock out another username from the same proxy IP
+        other = c.post("/api/auth/login", json={"username": "other", "password": "wrong"})
+        assert other.status_code == 401
 
         # Fresh app instance / HTTPS header sets Secure cookie flag
         with TestClient(create_app(services)) as c_https:

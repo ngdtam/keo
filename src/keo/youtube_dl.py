@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
 import subprocess
+import urllib.parse
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
 Runner = Callable[..., subprocess.CompletedProcess]
 DOWNLOAD_TIMEOUT_SECONDS = 600
+LRCLIB_URL = "https://lrclib.net/api/get"
+LRCLIB_USER_AGENT = "keo/0.1.0 (https://github.com/ngdtam/keo)"
+LRCLIB_TIMEOUT_SECONDS = 8
 
 
 @dataclass(frozen=True)
@@ -57,7 +64,16 @@ def format_output_template(
     return f"{'/'.join(parts)}.%(ext)s"
 
 
-def write_tags(path: Path, *, artist: str, title: str) -> None:
+def write_tags(
+    path: Path,
+    *,
+    artist: str = "",
+    title: str = "",
+    album: str = "",
+    album_artist: str = "",
+    track_number: int | None = None,
+    disc_number: int | None = None,
+) -> None:
     try:
         import mutagen
         audio = mutagen.File(path, easy=True)
@@ -67,9 +83,49 @@ def write_tags(path: Path, *, artist: str, title: str) -> None:
             audio.tags["artist"] = [artist]
         if title:
             audio.tags["title"] = [title]
+        if album:
+            audio.tags["album"] = [album]
+        if album_artist:
+            audio.tags["albumartist"] = [album_artist]
+        if track_number is not None and track_number > 0:
+            audio.tags["tracknumber"] = [str(track_number)]
+        if disc_number is not None and disc_number > 0:
+            audio.tags["discnumber"] = [str(disc_number)]
         audio.save()
     except Exception:
         log.debug("Could not write tags on %s", path, exc_info=True)
+
+
+def resolve_yt_dlp_output(
+    output: str,
+    music_dir: Path,
+    *,
+    artist: str,
+    title: str,
+    audio_format: str = "mp3",
+    output_template: str = "{artists} - {title}.{output-ext}",
+    max_filename_length: int = 0,
+) -> Path | None:
+    root = music_dir.resolve()
+    for line in reversed(output.splitlines()):
+        text = line.strip()
+        if not text:
+            continue
+        cand = Path(text)
+        try:
+            resolved = cand.resolve()
+        except OSError:
+            continue
+        if (resolved == root or root in resolved.parents) and cand.is_file():
+            return cand
+    rel = format_output_template(
+        output_template, artist, title, max_length=max_filename_length
+    )
+    if rel.endswith(".%(ext)s") and "%(" not in rel[:-8]:
+        expected = music_dir / (rel[:-8] + f".{audio_format}")
+        if expected.is_file():
+            return expected
+    return None
 
 
 def build_yt_dlp_args(
@@ -92,6 +148,8 @@ def build_yt_dlp_args(
     args = [
         binary,
         "--no-progress",
+        "--no-simulate",
+        "--print", "after_move:filepath",
         "--extract-audio",
         "--audio-format", audio_format,
         "--audio-quality", "0",
@@ -147,4 +205,59 @@ def download_youtube_audio(
         return DownloadResult(ok=False, output=f"YouTube download timed out after {DOWNLOAD_TIMEOUT_SECONDS}s")
     except Exception as exc:
         return DownloadResult(ok=False, output=f"Failed to run yt-dlp: {exc}")
+
+
+def read_audio_duration(path: Path) -> float | None:
+    """Return audio duration in seconds using Mutagen, or ``None`` if unavailable."""
+    try:
+        import mutagen
+
+        audio = mutagen.File(str(path))
+    except Exception:
+        return None
+    info = getattr(audio, "info", None) if audio is not None else None
+    length = getattr(info, "length", None) if info is not None else None
+    if isinstance(length, (int, float)) and length > 0:
+        return float(length)
+    return None
+
+
+def fetch_lrclib_lrc(
+    artist: str,
+    title: str,
+    *,
+    album: str = "",
+    duration: float | None = None,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> str | None:
+    """Fetch synced ``.lrc`` lyrics from LRCLIB (zero-key); return ``None`` on miss or error."""
+    artist_clean = artist.strip()
+    title_clean = title.strip()
+    if not artist_clean or not title_clean:
+        return None
+    params: dict[str, str] = {
+        "artist_name": artist_clean,
+        "track_name": title_clean,
+    }
+    if album.strip():
+        params["album_name"] = album.strip()
+    if duration is not None and duration > 0:
+        params["duration"] = str(int(round(duration)))
+    url = f"{LRCLIB_URL}?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": LRCLIB_USER_AGENT, "Accept": "application/json"},
+    )
+    try:
+        with opener(req, timeout=LRCLIB_TIMEOUT_SECONDS) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        log.debug("LRCLIB lookup missed for '%s - %s': %s", artist_clean, title_clean, exc)
+        return None
+    if not isinstance(payload, dict):
+        return None
+    synced = payload.get("syncedLyrics")
+    if isinstance(synced, str) and synced.strip():
+        return synced.rstrip() + "\n"
+    return None
 

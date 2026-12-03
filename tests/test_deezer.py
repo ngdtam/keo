@@ -76,3 +76,20 @@ def test_deezer_search_and_error_wrapping():
     net_dz = Deezer(fetcher=lambda _u: (_ for _ in ()).throw(urllib.error.URLError("down")))
     with pytest.raises(DeezerError):
         net_dz.search_albums("test")
+
+
+def test_deezer_rate_limits_bursts():
+    import time
+
+    times = []
+
+    def fake_fetch(url):
+        times.append(time.monotonic())
+        return {"data": []}
+
+    dz = Deezer(fetcher=fake_fetch, min_interval=0.04)
+    for _ in range(3):
+        dz.search_albums("test")
+    assert len(times) == 3
+    assert times[1] - times[0] >= 0.03
+    assert times[2] - times[1] >= 0.03

@@ -62,7 +62,7 @@ def test_settings_api_names_a_missing_header_and_hides_its_value(page):
 
 
 def test_premium_tap_without_a_cookie_file_changes_nothing(page, config_file, spotdl):
-    response = page.post("/settings", data={"format": "opus"})
+    response = page.post("/api/settings", json={"name": "format", "value": "opus"})
     assert response.status_code == 400
     assert "cookie" in response.json()["detail"].lower()
     assert config_file.read_text(encoding="utf-8") == '# keep this\nformat = "mp3"\nbitrate = "128k"\n'
@@ -70,9 +70,9 @@ def test_premium_tap_without_a_cookie_file_changes_nothing(page, config_file, sp
 
 
 def test_a_normal_tap_saves_the_line_and_the_next_download(page, config_file, spotdl):
-    response = page.post("/settings", data={"format": "ogg"}, follow_redirects=False)
-    assert response.status_code == 303
-    assert response.headers["location"] == "/settings"
+    response = page.post("/api/settings", json={"name": "format", "value": "ogg"})
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
     assert config_file.read_text(encoding="utf-8") == (
         '# keep this\nformat = "ogg"\nbitrate = "128k"\n'
     )
@@ -88,11 +88,10 @@ def test_current_premium_choice_without_a_cookie_file_is_shown(page, spotdl):
 def test_cookie_upload_writes_the_file_and_hides_the_bytes(page, config_file, spotdl, probe):
     probe.results.append(ProbeResult([{"format_id": "141"}], ""))
     response = page.post(
-        "/settings/cookie",
+        "/api/settings/cookie",
         files={"cookie": ("cookies.txt", b"cookie-marker", "text/plain")},
-        follow_redirects=False,
     )
-    assert response.status_code == 303
+    assert response.status_code == 200
     stored = config_file.parent / "cookies.txt"
     assert stored.read_bytes() == b"cookie-marker"
     assert f'cookie_file = "{stored}"' in config_file.read_text(encoding="utf-8")
@@ -105,11 +104,11 @@ def test_cookie_upload_writes_the_file_and_hides_the_bytes(page, config_file, sp
 
 def test_empty_or_huge_cookie_upload_changes_nothing(page, config_file, probe):
     before = config_file.read_text(encoding="utf-8")
-    empty = page.post("/settings/cookie", files={"cookie": ("cookies.txt", b"  \n", "text/plain")})
+    empty = page.post("/api/settings/cookie", files={"cookie": ("cookies.txt", b"  \n", "text/plain")})
     assert empty.status_code == 400
     assert empty.json()["detail"] == "The file is empty."
     huge = page.post(
-        "/settings/cookie",
+        "/api/settings/cookie",
         files={"cookie": ("cookies.txt", b"x" * 1048577, "text/plain")},
     )
     assert huge.status_code == 400
@@ -123,8 +122,8 @@ def test_opus_is_saved_when_the_cookie_file_exists(page, config_file, spotdl, tm
     cookies = tmp_path / "cookies.txt"
     cookies.write_text("cookies", encoding="utf-8")
     spotdl.settings = SpotdlSettings(cookie_file=str(cookies))
-    response = page.post("/settings", data={"format": "opus"}, follow_redirects=False)
-    assert response.status_code == 303
+    response = page.post("/api/settings", json={"name": "format", "value": "opus"})
+    assert response.status_code == 200
     assert 'format = "opus"' in config_file.read_text(encoding="utf-8")
     assert "# keep this" in config_file.read_text(encoding="utf-8")
     assert spotdl.settings.format == "opus"
@@ -132,9 +131,8 @@ def test_opus_is_saved_when_the_cookie_file_exists(page, config_file, spotdl, tm
 
 
 def test_check_cookie_without_a_file_does_not_probe(page, probe):
-    response = page.post("/settings/cookie/check", follow_redirects=False)
-    assert response.status_code == 303
-    assert response.headers["location"] == "/settings"
+    response = page.post("/api/settings/cookie/check")
+    assert response.status_code == 200
     assert page.get("/api/settings").json()["cookie_line"] == "Cookie file missing"
     assert probe.calls == []
 
@@ -144,8 +142,8 @@ def test_check_cookie_stores_a_free_verdict(page, config_file, spotdl, probe, tm
     path.write_text("a", encoding="utf-8")
     spotdl.settings = SpotdlSettings(cookie_file=str(path))
     probe.results.append(ProbeResult([{"format_id": "251"}], ""))
-    response = page.post("/settings/cookie/check", follow_redirects=False)
-    assert response.status_code == 303
+    response = page.post("/api/settings/cookie/check")
+    assert response.status_code == 200
     assert "Account is not Premium" in page.get("/api/settings").json()["cookie_line"]
     assert probe.calls == [str(path)]
 
@@ -155,15 +153,15 @@ def test_a_failed_check_keeps_the_failed_line(page, spotdl, probe, tmp_path):
     path.write_text("a", encoding="utf-8")
     spotdl.settings = SpotdlSettings(format="opus", cookie_file=str(path))
     probe.results.append(ProbeResult(None, "timed out"))
-    page.post("/settings/cookie/check", follow_redirects=False)
+    page.post("/api/settings/cookie/check")
     data = page.get("/api/settings").json()
     assert "Cookie check failed" in data["cookie_line"]
     assert not any("format is opus, which needs a cookie file" in w for w in data["warnings"])
 
 
 def test_settings_saves_recycle_days(page, config_file):
-    resp = page.post("/settings", data={"recycle_days": "30"}, follow_redirects=False)
-    assert resp.status_code == 303
+    resp = page.post("/api/settings", json={"name": "recycle_days", "value": "30"})
+    assert resp.status_code == 200
     assert "recycle_days = 30" in config_file.read_text(encoding="utf-8")
     assert page.app.state.services.recycle_days == 30
     assert page.get("/api/settings").json()["recycle_days"] == 30
@@ -171,14 +169,13 @@ def test_settings_saves_recycle_days(page, config_file):
 
 def test_settings_integrations_saves_urls(page, config_file):
     resp = page.post(
-        "/settings/integrations",
-        data={
+        "/api/settings/integrations",
+        json={
             "notify_url": "https://ntfy.sh/keo-alerts",
             "media_refresh_url": "http://localhost:4533/rest/startScan",
         },
-        follow_redirects=False,
     )
-    assert resp.status_code == 303
+    assert resp.status_code == 200
     assert page.app.state.services.notify_url == "https://ntfy.sh/keo-alerts"
     assert page.app.state.services.media_refresh_url == "http://localhost:4533/rest/startScan"
     text = config_file.read_text(encoding="utf-8")
@@ -191,8 +188,8 @@ def test_settings_shows_system_health_and_runs_backup(page, tmp_path):
     assert res.status_code == 200
     assert any("yt-dlp" in c[1] for c in res.json()["health_checks"])
 
-    backup_res = page.post("/settings/backup", follow_redirects=False)
-    assert backup_res.status_code == 303
+    backup_res = page.post("/api/settings/backup")
+    assert backup_res.status_code == 200
     backups = list((page.app.state.services.data_dir / "backups").iterdir())
     assert len(backups) == 1
     assert (backups[0] / "keo.db").is_file()
@@ -208,8 +205,8 @@ def test_settings_check_updates_renders_latest_versions(page, monkeypatch):
             "pymediainfo": ("7.0.1", "7.0.2", True),
         },
     )
-    resp = page.post("/settings/check-updates", follow_redirects=False)
-    assert resp.status_code == 303
+    resp = page.post("/api/settings/check-updates")
+    assert resp.status_code == 200
     updates = page.app.state.services.package_updates
     assert updates["yt-dlp"] == ("2026.10.21", "2026.11.10", True)
     assert updates["ytmusicapi"] == ("1.12.4", "1.12.4", False)
@@ -224,7 +221,25 @@ def test_settings_shows_scheduled_tasks_and_runs_one(page, library):
     assert "housekeeping" in task_names
     assert "backup" in task_names
 
-    run_res = page.post("/settings/tasks/housekeeping/run", follow_redirects=False)
-    assert run_res.status_code == 303
+    run_res = page.post("/api/settings/tasks/housekeeping/run")
+    assert run_res.status_code == 200
     tasks = {t.name: t for t in library.list_tasks()}
     assert tasks["housekeeping"].last_run is not None
+
+
+def test_settings_runs_history_pull_task(page, library, monkeypatch):
+    monkeypatch.setattr("keo.web.routes_settings.run_pull", lambda **kw: 1)
+    run_res = page.post("/api/settings/tasks/history_pull/run")
+    assert run_res.status_code == 200
+    tasks = {t.name: t for t in library.list_tasks()}
+    assert tasks["history_pull"].last_run is not None
+
+
+def test_settings_runs_search_reindex_task(page, library):
+    library.add_to_library("Sơn Tùng", "Lạc Trôi", album="m-tp")
+    res = page.post("/api/settings/tasks/search_reindex/run")
+    assert res.status_code == 200
+    assert res.json() == {"ok": True, "task": "search_reindex"}
+    tasks = {t.name: t for t in library.list_tasks()}
+    assert tasks["search_reindex"].last_run is not None
+    assert library.search_song_ids("lac") is not None

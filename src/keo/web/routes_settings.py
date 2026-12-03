@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, RedirectResponse
+from datetime import datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from keo.config import (
     ALBUM_TYPES,
@@ -158,19 +161,12 @@ def _context(request: Request, error: str | None = None) -> dict:
     }
 
 
-@router.post("/settings", **PAGE)
-async def save_settings(request: Request):
-    services = get_services(request)
+def _apply_setting(services, name: str, value: str) -> None:
     if services.config_path is None:
-        return _settings_error("Kéo has no config file.")
-    form = await request.form()
+        raise HTTPException(status_code=400, detail="Kéo has no config file.")
     valid_keys = set(BUTTONS) | {"recycle_days"}
-    posted = [
-        (key, value) for key, value in form.items() if key in valid_keys and isinstance(value, str)
-    ]
-    if len(posted) != 1:
-        return _settings_error("Choose one setting.")
-    name, value = posted[0]
+    if name not in valid_keys:
+        raise HTTPException(status_code=400, detail="Choose one valid setting.")
     try:
         if name == "recycle_days":
             services.recycle_days = save_recycle_days(services.config_path, value)
@@ -178,76 +174,61 @@ async def save_settings(request: Request):
             updated = save_choice(services.config_path, services.spotdl.settings, name, value)
             services.spotdl.use(updated)
     except ConfigError as exc:
-        return _settings_error(str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except OSError as exc:
-        return _settings_error(f"keo.toml could not be saved: {exc}")
-    return RedirectResponse("/settings", status_code=303)
+        raise HTTPException(status_code=500, detail=f"keo.toml could not be saved: {exc}") from exc
 
 
-@router.post("/settings/cookie", **PAGE)
-async def upload_cookie(request: Request, cookie: UploadFile):
-    services = get_services(request)
+def _save_cookie_bytes(services, raw: bytes) -> str:
     if services.config_path is None:
-        return _settings_error("Kéo has no config file.")
+        raise HTTPException(status_code=400, detail="Kéo has no config file.")
     if services.data_dir is None:
-        return _settings_error("Kéo has no data directory.")
-    raw = await cookie.read()
+        raise HTTPException(status_code=400, detail="Kéo has no data directory.")
     if len(raw) > COOKIE_LIMIT:
-        return _settings_error("The file is too large.")
+        raise HTTPException(status_code=400, detail="The file is too large.")
     if not raw.strip():
-        return _settings_error("The file is empty.")
+        raise HTTPException(status_code=400, detail="The file is empty.")
     path = services.data_dir / "cookies.txt"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
         updated = save_cookie_file(services.config_path, services.spotdl.settings, path)
     except OSError as exc:
-        return _settings_error(f"The cookie file could not be saved: {exc}")
+        raise HTTPException(status_code=500, detail=f"The cookie file could not be saved: {exc}") from exc
     services.spotdl.use(updated)
     services.cookies.check(str(path))
-    return RedirectResponse("/settings", status_code=303)
+    return str(path)
 
 
-@router.post("/settings/cookie/check", **PAGE)
-def check_cookie(request: Request):
-    services = get_services(request)
+def _check_cookie(services) -> str:
     settings = services.spotdl.settings
     if cookie_ready(settings):
         services.cookies.check(settings.cookie_file)
-    return RedirectResponse("/settings", status_code=303)
+    return services.cookies.line(settings)
 
 
-@router.post("/settings/integrations", **PAGE)
-def save_integrations_route(
-    request: Request,
-    notify_url: Annotated[str, Form()] = "",
-    media_refresh_url: Annotated[str, Form()] = "",
-):
-    services = get_services(request)
+def _save_integrations_setting(services, notify_url: str, media_refresh_url: str) -> tuple[str, str]:
     if services.config_path is None:
-        return _settings_error("Kéo has no config file.")
+        raise HTTPException(status_code=400, detail="Kéo has no config file.")
     try:
         notify, refresh = save_integrations(services.config_path, notify_url, media_refresh_url)
     except ConfigError as exc:
-        return _settings_error(str(exc))
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     services.notify_url = notify
     services.media_refresh_url = refresh
-    return RedirectResponse("/settings", status_code=303)
+    return notify, refresh
 
 
-@router.post("/settings/backup", **PAGE)
-def run_backup_route(request: Request):
-    services = get_services(request)
+def _run_backup(services) -> str | None:
     if services.data_dir is not None:
         backup_data(services.data_dir, services.config_path)
-    return RedirectResponse("/settings", status_code=303)
+        return last_backup_date(services.data_dir)
+    return None
 
 
-@router.post("/settings/check-updates", **PAGE)
-def check_updates_route(request: Request):
-    services = get_services(request)
+def _check_updates(services):
     services.package_updates = check_package_updates()
-    return RedirectResponse("/settings", status_code=303)
+    return services.package_updates
 
 
 def _run_scheduled_task(services, name: str) -> None:
@@ -258,6 +239,7 @@ def _run_scheduled_task(services, name: str) -> None:
             worker=services.worker,
             spotdl=services.spotdl,
             cookies=services.cookies,
+            now=datetime.now(ZoneInfo(services.timezone)),
             progress=services.history_progress,
         )
         services.library.record_task_run("history_pull", 24)
@@ -276,11 +258,8 @@ def _run_scheduled_task(services, name: str) -> None:
         if services.data_dir is not None:
             backup_data(services.data_dir, services.config_path)
         services.library.record_task_run("backup", 168)
+    elif name == "search_reindex":
+        services.library.rebuild_search_index()
+        services.library.record_task_run("search_reindex", 168)
     else:
         raise HTTPException(status_code=404, detail="Unknown task")
-
-
-@router.post("/settings/tasks/{name}/run", **PAGE)
-def run_task_route(request: Request, name: str):
-    _run_scheduled_task(get_services(request), name)
-    return RedirectResponse("/settings", status_code=303)

@@ -294,42 +294,40 @@ def test_review_dismiss_permanent_records_dismissed(client, auth, library):
 
 def test_review_watch_sync_and_unwatch_playlist_routes(logged_in, library):
     watch = logged_in.post(
-        "/review/playlists/watch",
-        data={"playlist_id": "https://music.youtube.com/playlist?list=PL123", "auto_queue": "1"},
-        follow_redirects=False,
+        "/api/review/playlists",
+        json={"playlist_id": "https://music.youtube.com/playlist?list=PL123", "auto_queue": True},
     )
-    assert watch.status_code == 303
+    assert watch.status_code == 200
     watched = library.list_watched_playlists()
     assert len(watched) == 1
     assert watched[0].playlist_id == "PL123"
     assert watched[0].auto_queue is True
 
-    sync = logged_in.post("/review/playlists/sync", follow_redirects=False)
-    assert sync.status_code == 303
+    sync = logged_in.post("/api/review/playlists/sync")
+    assert sync.status_code == 200
     assert library.active_job("vid1") is not None
 
-    unwatch = logged_in.post("/review/playlists/PL123/unwatch", follow_redirects=False)
-    assert unwatch.status_code == 303
+    unwatch = logged_in.delete("/api/review/playlists/PL123")
+    assert unwatch.status_code == 200
     assert library.list_watched_playlists() == []
 
 
 def test_review_follow_sync_and_unfollow_artist_routes(logged_in, library):
     follow = logged_in.post(
-        "/review/artists/follow",
-        data={"artist": "Son Tung M-TP"},
-        follow_redirects=False,
+        "/api/review/artists",
+        json={"artist": "Son Tung M-TP"},
     )
-    assert follow.status_code == 303
+    assert follow.status_code == 200
     followed = library.list_followed_artists()
     assert len(followed) == 1
     cid = followed[0].channel_id
 
-    sync = logged_in.post("/review/artists/sync", follow_redirects=False)
-    assert sync.status_code == 303
+    sync = logged_in.post("/api/review/artists/sync")
+    assert sync.status_code == 200
     assert library.get_review("vid1") is not None
 
-    unfollow = logged_in.post(f"/review/artists/{cid}/unfollow", follow_redirects=False)
-    assert unfollow.status_code == 303
+    unfollow = logged_in.delete(f"/api/review/artists/{cid}")
+    assert unfollow.status_code == 200
     assert library.list_followed_artists() == []
 
 
@@ -357,17 +355,30 @@ def test_review_pick_match_lists_candidates_and_queues_chosen(logged_in, library
     assert "Lac Troi (Remix)" in titles
 
     chosen = logged_in.post(
-        "/review/orig_vid/pick",
-        data={
+        "/api/review/orig_vid/pick",
+        json={
             "chosen_video_id": "alt_vid_1",
             "artist": "Son Tung M-TP",
             "title": "Lac Troi (Official)",
         },
-        follow_redirects=False,
     )
-    assert chosen.status_code == 303
+    assert chosen.status_code == 200
     assert library.active_job("alt_vid_1") is not None
     assert library.get_review("orig_vid") is None
+
+    # JSON API variant for SPA pick flow
+    library.add_review("orig_vid_2", "Son Tung", "Lac Troi 2", reason="weak_match")
+    api_chosen = logged_in.post(
+        "/api/review/orig_vid_2/pick",
+        json={
+            "chosen_video_id": "alt_vid_2",
+            "artist": "Son Tung M-TP",
+            "title": "Lac Troi (Remix)",
+        },
+    )
+    assert api_chosen.status_code == 200
+    assert api_chosen.json()["job"]["video_id"] == "alt_vid_2"
+    assert library.get_review("orig_vid_2") is None
 
 
 def test_api_downloads_synthesizes_mb_video_id_from_recording_id(client, auth):

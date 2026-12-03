@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
@@ -305,20 +306,25 @@ def apply_choice(settings: SpotdlSettings, name: str, value: str) -> SpotdlSetti
     return replace(settings, **{name: enabled})
 
 
+_CONFIG_LOCK = threading.Lock()
+
+
 def save_cookie_file(path: Path, settings: SpotdlSettings, cookie_path: Path) -> SpotdlSettings:
     updated = replace(settings, cookie_file=str(cookie_path))
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    path.write_text(
-        _replace_assignment(text, "cookie_file", _render("cookie_file", updated.cookie_file)),
-        encoding="utf-8",
-    )
+    with _CONFIG_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        path.write_text(
+            _replace_assignment(text, "cookie_file", _render("cookie_file", updated.cookie_file)),
+            encoding="utf-8",
+        )
     return updated
 
 
 def save_choice(path: Path, settings: SpotdlSettings, name: str, value: str) -> SpotdlSettings:
     updated = apply_choice(settings, name, value)
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    path.write_text(_replace_assignment(text, name, _render(name, getattr(updated, name))), encoding="utf-8")
+    with _CONFIG_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        path.write_text(_replace_assignment(text, name, _render(name, getattr(updated, name))), encoding="utf-8")
     return updated
 
 
@@ -326,8 +332,9 @@ def save_recycle_days(path: Path, value: str) -> int:
     if value not in RECYCLE_DAYS:
         raise ConfigError(f"keo.toml: recycle_days must be one of {', '.join(RECYCLE_DAYS)}")
     days = int(value)
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    path.write_text(_replace_assignment(text, "recycle_days", _render("recycle_days", days)), encoding="utf-8")
+    with _CONFIG_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        path.write_text(_replace_assignment(text, "recycle_days", _render("recycle_days", days)), encoding="utf-8")
     return days
 
 
@@ -337,10 +344,11 @@ def save_integrations(path: Path, notify_url: str, media_refresh_url: str) -> tu
     for name, val in (("notify_url", notify), ("media_refresh_url", refresh)):
         if val and not val.startswith(("http://", "https://")):
             raise ConfigError(f"keo.toml: {name} must start with http:// or https://")
-    text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    text = _replace_assignment(text, "notify_url", _render("notify_url", notify))
-    text = _replace_assignment(text, "media_refresh_url", _render("media_refresh_url", refresh))
-    path.write_text(text, encoding="utf-8")
+    with _CONFIG_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        text = _replace_assignment(text, "notify_url", _render("notify_url", notify))
+        text = _replace_assignment(text, "media_refresh_url", _render("media_refresh_url", refresh))
+        path.write_text(text, encoding="utf-8")
     return notify, refresh
 
 

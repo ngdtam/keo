@@ -15,7 +15,14 @@ from keo.library import Job, Library, list_audio
 from keo.match import Name, is_close, normalize
 from keo.scan import refresh_song_cache
 from keo.spotdl_cmd import Spotdl
-from keo.youtube_dl import Runner, download_youtube_audio, write_tags
+from keo.youtube_dl import (
+    Runner,
+    download_youtube_audio,
+    fetch_lrclib_lrc,
+    read_audio_duration,
+    resolve_yt_dlp_output,
+    write_tags,
+)
 
 log = logging.getLogger(__name__)
 IDLE_WAIT_SECONDS = 5
@@ -238,6 +245,12 @@ class Worker:
                 path = appeared.pop()
                 self._library.set_audio_path(spotify_id, str(path))
                 refresh_song_cache(self._library, "spotify", spotify_id, path)
+            elif spotify_id:
+                existing_song = self._library.get_song_by_identifier("spotify", spotify_id)
+                if existing_song and existing_song.audio_path:
+                    existing_path = Path(existing_song.audio_path)
+                    if existing_path.is_file():
+                        refresh_song_cache(self._library, "spotify", spotify_id, existing_path)
             self._library.finish(job.id, ok=True)
             self._library.record_event(f"{job.artist} - {job.title}", "downloaded", job.source)
             if self._on_success is not None:
@@ -257,7 +270,8 @@ class Worker:
                 self._process_youtube(job)
 
     def _process_youtube(self, job: Job) -> None:
-        before = list_audio(self._music) if self._music else set()
+        music_dir = self._music or Path("music")
+        audio_format = job.format or self._spotdl.settings.format or "mp3"
         kwargs = {}
         if self._youtube_runner is not None:
             kwargs["runner"] = self._youtube_runner
@@ -265,21 +279,60 @@ class Worker:
             video_id=job.video_id,
             artist=job.artist,
             title=job.title,
-            music_dir=self._music or Path("music"),
-            audio_format=job.format or self._spotdl.settings.format or "mp3",
+            music_dir=music_dir,
+            audio_format=audio_format,
             cookie_file=self._spotdl.settings.cookie_file if self._spotdl.settings.cookie_file else None,
             output_template=self._spotdl.settings.output_template,
             max_filename_length=self._spotdl.settings.max_filename_length,
             **kwargs,
         )
         if result.ok:
+            existing_song = self._library.get_song_by_identifier("video", job.video_id)
             self._library.mark_owned(job.video_id, job.artist, job.title, None)
-            appeared = list_audio(self._music) - before if self._music else set()
-            if len(appeared) == 1:
-                path = appeared.pop()
-                write_tags(path, artist=job.artist, title=job.title)
-                self._library.set_audio_path(job.video_id, str(path))
-                refresh_song_cache(self._library, "video", job.video_id, path)
+            if self._music is not None:
+                path = resolve_yt_dlp_output(
+                    result.output,
+                    music_dir,
+                    artist=job.artist,
+                    title=job.title,
+                    audio_format=audio_format,
+                    output_template=self._spotdl.settings.output_template,
+                    max_filename_length=self._spotdl.settings.max_filename_length,
+                )
+                if path is None and existing_song and existing_song.audio_path:
+                    cand = Path(existing_song.audio_path)
+                    if cand.is_file():
+                        path = cand
+                if path is not None:
+                    song_meta = self._library.get_song_by_identifier("video", job.video_id) or existing_song
+                    write_tags(
+                        path,
+                        artist=job.artist,
+                        title=job.title,
+                        album=(song_meta.album or "") if song_meta else "",
+                        album_artist=(song_meta.album_artist or "") if song_meta else "",
+                        track_number=song_meta.track_number if song_meta else None,
+                        disc_number=song_meta.disc_number if song_meta else None,
+                    )
+                    self._library.set_audio_path(job.video_id, str(path))
+                    refresh_song_cache(self._library, "video", job.video_id, path)
+                    lrc_path = path.with_suffix(".lrc")
+                    if (
+                        self._spotdl.settings.generate_lrc
+                        and "synced" in self._spotdl.settings.lyrics
+                        and not lrc_path.is_file()
+                    ):
+                        lrc = fetch_lrclib_lrc(
+                            job.artist,
+                            job.title,
+                            album=(song_meta.album or "") if song_meta else "",
+                            duration=read_audio_duration(path),
+                        )
+                        if lrc:
+                            try:
+                                lrc_path.write_text(lrc, encoding="utf-8")
+                            except OSError:
+                                log.debug("Could not write lyrics file %s", lrc_path)
             self._library.finish(job.id, ok=True)
             self._library.record_event(f"{job.artist} - {job.title}", "downloaded", job.source)
             if self._on_success is not None:

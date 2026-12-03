@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from keo.audio_info import AudioView, cover_bytes, load as load_audio_info
-from keo.library import Library, inside_music, list_audio
+from keo.audio_info import AudioView, cover_bytes, cover_from_audio, load as load_audio_info
+from keo.library import Library, Song, inside_music, list_audio
 from keo.youtube_dl import format_output_template
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -19,74 +22,122 @@ class ScanResult:
     missing: int
 
 
-def _read_embedded_tags(path: Path) -> tuple[str, str]:
-    """Read (artist, title) from embedded audio tags, returning empty strings if absent."""
+@dataclass(frozen=True)
+class EasyTags:
+    artist: str = ""
+    title: str = ""
+    album: str | None = None
+    album_artist: str | None = None
+    track_number: int | None = None
+    disc_number: int | None = None
+
+
+def _parse_int_pair(raw: object) -> int | None:
+    if raw is None:
+        return None
+    text = str(raw).strip().split("/", 1)[0].strip()
+    if not text:
+        return None
+    try:
+        val = int(text)
+    except ValueError:
+        return None
+    return val if val > 0 else None
+
+
+def _first_tag(tags, *keys: str) -> str:
+    for key in keys:
+        vals = tags.get(key) or []
+        if vals:
+            text = str(vals[0]).strip()
+            if text:
+                return text
+    return ""
+
+
+def _read_easy_tags(path: Path) -> EasyTags:
+    """Read normalized embedded text tags in a single mutagen pass."""
     try:
         from mutagen import File
     except ImportError:
-        return "", ""
+        return EasyTags()
     try:
         audio = File(path, easy=True)
-        if audio and getattr(audio, "tags", None):
-            artists = audio.tags.get("artist") or []
-            titles = audio.tags.get("title") or []
+        tags = getattr(audio, "tags", None)
+        if audio and tags:
+            artists = tags.get("artist") or []
             artist = ", ".join(a for a in (str(x).strip() for x in artists) if a)
-            title = str(titles[0]).strip() if titles else ""
-            return artist, title
+            title = _first_tag(tags, "title")
+            album = _first_tag(tags, "album") or None
+            album_artist = _first_tag(tags, "albumartist", "album artist") or None
+            track_number = _parse_int_pair(_first_tag(tags, "tracknumber"))
+            disc_number = _parse_int_pair(_first_tag(tags, "discnumber"))
+            return EasyTags(
+                artist=artist,
+                title=title,
+                album=album,
+                album_artist=album_artist,
+                track_number=track_number,
+                disc_number=disc_number,
+            )
     except Exception:
         pass
-    return "", ""
+    return EasyTags()
+
+
+def _read_embedded_tags(path: Path) -> tuple[str, str]:
+    """Read (artist, title) from embedded audio tags, returning empty strings if absent."""
+    tags = _read_easy_tags(path)
+    return tags.artist, tags.title
 
 
 def read_album_tag(path: Path) -> str | None:
     """Read the embedded album tag from an audio file, if present."""
-    try:
-        from mutagen import File
-    except ImportError:
-        return None
-    try:
-        audio = File(path, easy=True)
-        if audio and getattr(audio, "tags", None):
-            albums = audio.tags.get("album") or []
-            album = str(albums[0]).strip() if albums else ""
-            return album or None
-    except Exception:
-        pass
-    return None
+    return _read_easy_tags(path).album
 
 
 _SPOTIFY_URL_RE = re.compile(r"open\.spotify\.com/track/([A-Za-z0-9]+)")
 
 
-def read_spotify_id_tag(path: Path) -> str | None:
-    """Recover a Spotify track ID from embedded WOAS / URL tags if present."""
-    try:
-        from mutagen import File
-    except ImportError:
+def _spotify_id_from_audio(audio) -> str | None:
+    tags = getattr(audio, "tags", None)
+    if not tags:
         return None
-    try:
-        audio = File(path)
-        tags = getattr(audio, "tags", None)
-        if not tags:
-            return None
-        for key in ("WOAS", "woas", "purl", "url", "website"):
-            val = tags.get(key)
-            if val is None:
-                continue
-            text = str(getattr(val, "url", val))
-            match = _SPOTIFY_URL_RE.search(text)
-            if match:
-                return match.group(1)
-    except Exception:
-        pass
+    for key in ("WOAS", "woas", "purl", "url", "website"):
+        val = tags.get(key)
+        if val is None:
+            continue
+        text = str(getattr(val, "url", val))
+        match = _SPOTIFY_URL_RE.search(text)
+        if match:
+            return match.group(1)
     return None
 
 
-def read_tags(path: Path) -> tuple[str, str]:
-    """Read (artist, title) from audio tags, falling back to 'Artist - Title' filename."""
-    artist, title = _read_embedded_tags(path)
-    if title:
-        return artist, title
+def _read_raw_meta(path: Path, *, need_cover: bool) -> tuple[str | None, bool | None]:
+    """Read Spotify ID (and optionally embedded cover presence) in one mutagen.File() open."""
+    try:
+        from mutagen import File
+    except ImportError:
+        return None, (False if need_cover else None)
+    try:
+        audio = File(path)
+    except Exception:
+        return None, (False if need_cover else None)
+    sp_id = _spotify_id_from_audio(audio)
+    has_cov = (cover_from_audio(audio) is not None) if need_cover else None
+    return sp_id, has_cov
+
+
+def read_spotify_id_tag(path: Path) -> str | None:
+    """Recover a Spotify track ID from embedded WOAS / URL tags if present."""
+    sp_id, _ = _read_raw_meta(path, need_cover=False)
+    return sp_id
+
+
+def _fallback_artist_title(path: Path, easy: EasyTags) -> tuple[str, str]:
+    if easy.title:
+        return easy.artist, easy.title
     stem = path.stem
     if " - " in stem:
         artist, title = stem.split(" - ", 1)
@@ -94,19 +145,25 @@ def read_tags(path: Path) -> tuple[str, str]:
     return "", stem.strip()
 
 
+def read_tags(path: Path) -> tuple[str, str]:
+    """Read (artist, title) from audio tags, falling back to 'Artist - Title' filename."""
+    return _fallback_artist_title(path, _read_easy_tags(path))
+
+
 def _has_cover(path: Path) -> bool:
     return cover_bytes(path) is not None
 
 
-def _sync_spotify_tags(library: Library, song: object, path: Path) -> None:
+def _sync_spotify_tags(library: Library, song: object, path: Path, easy: EasyTags | None = None) -> None:
     if not getattr(song, "spotify_id", None):
         return
-    tag_artist, tag_title = _read_embedded_tags(path)
-    if tag_artist or tag_title:
+    if easy is None:
+        easy = _read_easy_tags(path)
+    if easy.artist or easy.title:
         library.sync_song_metadata(
             song.id,
-            artist=tag_artist or None,
-            title=tag_title or None,
+            artist=easy.artist or None,
+            title=easy.title or None,
         )
 
 
@@ -117,8 +174,14 @@ def _cache_song(
     stat_result,
     audio_loader: Callable[[Path], AudioView | None],
     cover_checker: Callable[[Path], bool],
+    *,
+    easy: EasyTags | None = None,
+    has_cover: bool | None = None,
 ) -> None:
+    if easy is None:
+        easy = _read_easy_tags(path)
     view = audio_loader(path)
+    resolved_cover = has_cover if has_cover is not None else bool(cover_checker(path))
     library.set_audio_cache(
         song_id,
         audio_path=str(path),
@@ -126,9 +189,76 @@ def _cache_song(
         size=stat_result.st_size,
         card=view.card if view else None,
         details=view.rows if view else (),
-        has_cover=bool(cover_checker(path)),
-        album=read_album_tag(path),
+        has_cover=resolved_cover,
+        album=easy.album,
+        album_artist=easy.album_artist,
+        track_number=easy.track_number,
+        disc_number=easy.disc_number,
     )
+
+
+def scan_file(
+    path: Path,
+    library: Library,
+    *,
+    stat_result=None,
+    existing_ids: set[int] | None = None,
+    by_path: dict[str, Song] | None = None,
+    audio_loader: Callable[[Path], AudioView | None] = load_audio_info,
+    cover_checker: Callable[[Path], bool] = _has_cover,
+) -> tuple[bool, bool]:
+    """Index or refresh one audio file in ``library``. Returns ``(added, updated)``."""
+    try:
+        st = stat_result if stat_result is not None else path.stat()
+    except OSError:
+        return (False, False)
+
+    path_str = str(path)
+    if by_path is None or existing_ids is None:
+        all_songs = library.list_songs()
+        if by_path is None:
+            by_path = {s.audio_path: s for s in all_songs if s.audio_path}
+        if existing_ids is None:
+            existing_ids = {s.id for s in all_songs}
+
+    current = by_path.get(path_str)
+    if current is not None and current.audio_mtime == st.st_mtime and current.has_cover is not None:
+        needs_tags = (
+            current.album is None
+            or current.album_artist is None
+            or current.track_number is None
+            or current.disc_number is None
+        )
+        if needs_tags or current.spotify_id:
+            easy = _read_easy_tags(path)
+            if needs_tags:
+                library.set_song_scan_tags(
+                    current.id,
+                    album=easy.album,
+                    album_artist=easy.album_artist,
+                    track_number=easy.track_number,
+                    disc_number=easy.disc_number,
+                )
+            _sync_spotify_tags(library, current, path, easy=easy)
+        return (False, False)
+
+    easy = _read_easy_tags(path)
+    artist, title = _fallback_artist_title(path, easy)
+    song = library.upsert_scanned_song(artist, title, path_str, album=easy.album or "")
+    raw_cover: bool | None = None
+    if song.spotify_id is None or cover_checker is _has_cover:
+        recovered_id, raw_cover = _read_raw_meta(path, need_cover=(cover_checker is _has_cover))
+        if song.spotify_id is None and recovered_id:
+            library.set_song_spotify_id(song.id, recovered_id)
+            song = library.get_song(song.id) or song
+    is_new = song.id not in existing_ids
+    existing_ids.add(song.id)
+    _cache_song(
+        library, song.id, path, st, audio_loader, cover_checker,
+        easy=easy, has_cover=raw_cover,
+    )
+    _sync_spotify_tags(library, song, path, easy=easy)
+    return (is_new, not is_new)
 
 
 def scan(
@@ -148,35 +278,35 @@ def scan(
         except OSError:
             continue
 
+    tracked_count = sum(1 for s in library.list_songs() if s.audio_path)
+    if not files and tracked_count >= 5:
+        log.warning(
+            "Music folder %s has no audio files while library tracks %d files; skipping scan to avoid wiping paths on an unmounted share",
+            music_dir,
+            tracked_count,
+        )
+        return ScanResult(added=0, updated=0, missing=0)
+
     missing = library.clear_missing_audio(set(files))
-    by_path = {s.audio_path: s for s in library.list_songs() if s.audio_path}
-    existing_ids = {s.id for s in library.list_songs()}
+    songs = library.list_songs()
+    by_path = {s.audio_path: s for s in songs if s.audio_path}
+    existing_ids = {s.id for s in songs}
 
     added = 0
     updated = 0
-    for path_str, (path, st) in files.items():
-        current = by_path.get(path_str)
-        if current is not None and current.audio_mtime == st.st_mtime and current.has_cover is not None:
-            if current.album is None:
-                tag_album = read_album_tag(path)
-                if tag_album:
-                    library.set_song_album(current.id, tag_album)
-            _sync_spotify_tags(library, current, path)
-            continue
-        artist, title = read_tags(path)
-        song = library.upsert_scanned_song(artist, title, path_str)
-        if song.spotify_id is None:
-            recovered_id = read_spotify_id_tag(path)
-            if recovered_id:
-                library.set_song_spotify_id(song.id, recovered_id)
-                song = library.get_song(song.id) or song
-        is_new = song.id not in existing_ids
-        existing_ids.add(song.id)
-        _cache_song(library, song.id, path, st, audio_loader, cover_checker)
-        _sync_spotify_tags(library, song, path)
-        if is_new:
+    for path, st in files.values():
+        was_added, was_updated = scan_file(
+            path,
+            library,
+            stat_result=st,
+            existing_ids=existing_ids,
+            by_path=by_path,
+            audio_loader=audio_loader,
+            cover_checker=cover_checker,
+        )
+        if was_added:
             added += 1
-        else:
+        elif was_updated:
             updated += 1
     return ScanResult(added=added, updated=updated, missing=missing)
 
@@ -197,8 +327,9 @@ def refresh_song_cache(
         st = path.stat()
     except OSError:
         return
-    _cache_song(library, song.id, path, st, audio_loader, cover_checker)
-    _sync_spotify_tags(library, song, path)
+    easy = _read_easy_tags(path)
+    _cache_song(library, song.id, path, st, audio_loader, cover_checker, easy=easy)
+    _sync_spotify_tags(library, song, path, easy=easy)
 
 
 def plan_organize(

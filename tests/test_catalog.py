@@ -204,3 +204,31 @@ def test_history_preserves_multiple_artists():
         HistoryItem("vid_collab", "Artist A, Artist B", "Collab Song", "Today")
     ]
 
+
+def test_catalog_serializes_concurrent_calls():
+    import threading
+    import time
+
+    active = 0
+    max_active = 0
+    guard = threading.Lock()
+
+    class SlowYTMusic(FakeYTMusic):
+        def search(self, query, filter=None, limit=20):
+            nonlocal active, max_active
+            with guard:
+                active += 1
+                max_active = max(max_active, active)
+            time.sleep(0.03)
+            with guard:
+                active -= 1
+            return []
+
+    catalog = Catalog(SlowYTMusic())
+    threads = [threading.Thread(target=catalog.search, args=(f"q{i}",)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert max_active == 1
+

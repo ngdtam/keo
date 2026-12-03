@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { TableColumn } from '@nuxt/ui'
-import { apiGet, apiPostForm } from '../api'
+import { apiGet, apiPostJson } from '../api'
 
 interface OrganizeMove {
   artist: string
@@ -47,7 +47,7 @@ async function loadPreview() {
 async function applyRenames() {
   applying.value = true
   try {
-    await apiPostForm('/library/organize')
+    await apiPostJson('/api/library/organize')
     toast.add({ title: 'Renames applied', color: 'success' })
     await router.push('/library')
   } catch (err) {

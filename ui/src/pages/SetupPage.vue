@@ -107,10 +107,10 @@ async function saveAndFinish() {
     }
 
     if (hasPremium.value && cookieFile.value) {
-      await apiPostForm('/settings/cookie', { cookie: cookieFile.value })
+      await apiPostForm('/api/settings/cookie', { cookie: cookieFile.value })
       if (usePremiumQuality.value) {
-        await apiPostForm('/settings', { format: 'opus' })
-        await apiPostForm('/settings', { bitrate: 'disable' })
+        await apiPostJson('/api/settings', { name: 'format', value: 'opus' })
+        await apiPostJson('/api/settings', { name: 'bitrate', value: 'disable' })
       }
     }
 

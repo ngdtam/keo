@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
-import { apiGet, apiPostForm } from '../api'
+import { apiDelete, apiGet, apiPostJson } from '../api'
 
 interface TrashItem {
   name: string
@@ -55,7 +55,7 @@ async function loadTrash() {
 async function restoreItem(name: string) {
   busy.value = `restore:${name}`
   try {
-    await apiPostForm('/library/trash/restore', { name })
+    await apiPostJson('/api/library/trash/restore', { name })
     toast.add({ title: `Restored ${name}`, color: 'success' })
     await loadTrash()
   } catch (err) {
@@ -74,7 +74,7 @@ async function confirmDestructiveAction() {
   if (action.type === 'empty') {
     busy.value = 'empty'
     try {
-      await apiPostForm('/library/trash/empty')
+      await apiDelete('/api/library/trash')
       toast.add({ title: 'Trash emptied', color: 'success' })
       pendingAction.value = null
       await loadTrash()
@@ -91,7 +91,7 @@ async function confirmDestructiveAction() {
 
   busy.value = `delete:${action.name}`
   try {
-    await apiPostForm('/library/trash/delete', { name: action.name })
+    await apiDelete(`/api/library/trash/${encodeURIComponent(action.name)}`)
     toast.add({ title: `Deleted ${action.name}`, color: 'success' })
     pendingAction.value = null
     await loadTrash()
