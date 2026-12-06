@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -42,6 +43,16 @@ class HistoryProgress:
             if not self.active or self.total <= 0:
                 return 0
             return min(100, int((self.current / self.total) * 100))
+
+    def try_start_fetching(self) -> bool:
+        with self._lock:
+            if self.active:
+                return False
+            self.active = True
+            self.stage = "fetching"
+            self.total = 0
+            self.current = 0
+            return True
 
     def start_fetching(self) -> None:
         with self._lock:
@@ -82,10 +93,10 @@ def run_pull(
     *,
     catalog: Catalog,
     library: Library,
-    worker: Worker,
-    spotdl: Spotdl,
-    cookies: CookieGate,
     now: datetime,
+    worker: Worker | None = None,
+    spotdl: Spotdl | None = None,
+    cookies: CookieGate | None = None,
     progress: HistoryProgress | None = None,
 ) -> int | None:
     if progress:
@@ -106,6 +117,8 @@ def run_pull(
             if heard.plays < PLAYS_TO_QUALIFY:
                 continue
             if library.is_owned(heard.video_id, heard.artist, heard.title):
+                if library.get_review(heard.video_id) is not None:
+                    library.dismiss(heard.video_id)
                 log.info("Skipping '%s - %s' (%s): already in library", heard.artist, heard.title, heard.video_id)
                 continue
             if library.is_dismissed(heard.video_id):
@@ -122,14 +135,29 @@ def run_pull(
             "Fetched %d history items from YouTube Music (%d qualifying in recent shelves: Today, Yesterday, This week)",
             len(items), len(qualifying),
         )
+        meta_by_id: dict[str, tuple[str, str | None]] = {}
+        for item in items:
+            if item.video_id not in meta_by_id:
+                meta_by_id[item.video_id] = (item.played_label, item.thumbnail_url)
         added = 0
         for heard in qualifying:
             if library.get_review(heard.video_id) is None:
-                library.add_review(heard.video_id, heard.artist, heard.title, reason="pending")
+                played_label, thumb = meta_by_id.get(heard.video_id, ("", None))
+                library.add_review(
+                    heard.video_id,
+                    heard.artist,
+                    heard.title,
+                    reason="pending",
+                    source_type="history",
+                    source_label=played_label or "History",
+                    played_label=played_label or None,
+                    thumbnail_url=thumb,
+                )
                 log.info("Added '%s - %s' (%s) to review", heard.artist, heard.title, heard.video_id)
                 added += 1
             if progress:
                 progress.step()
+        library.record_task_run("history_pull", 24)
         log.info("History pull completed: %d new item(s) added to review", added)
         return pull_id
     finally:
@@ -143,6 +171,9 @@ def sync_watched_playlists(
     library: Library,
     worker: Worker,
     now: datetime | None = None,
+    limit: int | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    pace_seconds: float = 0.25,
 ) -> int:
     """Diff watched playlists against the library and add new tracks to review or queue."""
     watched = library.list_watched_playlists()
@@ -150,25 +181,41 @@ def sync_watched_playlists(
         return 0
     synced_at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     added = 0
-    for wp in watched:
+    for idx, wp in enumerate(watched):
+        if idx > 0 and pace_seconds > 0:
+            sleep(pace_seconds)
         try:
-            title, songs = catalog.playlist(wp.playlist_id)
+            title, songs = (
+                catalog.playlist(wp.playlist_id, limit=limit)
+                if limit is not None
+                else catalog.playlist(wp.playlist_id)
+            )
         except CatalogError as exc:
             log.warning("Watched playlist %s sync failed: %s", wp.playlist_id, exc)
             continue
         for song in songs:
             artist = song.all_artists
             if library.is_owned(song.video_id, artist, song.title):
+                if library.get_review(song.video_id) is not None:
+                    library.dismiss(song.video_id)
                 continue
             if library.is_dismissed(song.video_id):
                 continue
             if library.active_job(song.video_id) is not None:
                 continue
-            if wp.auto_queue:
-                if worker.submit(song.video_id, artist, song.title, source="manual") is not None:
+            if wp.auto_queue and worker.cookie_block_reason() is None:
+                if worker.submit(song.video_id, artist, song.title, source="history") is not None:
                     added += 1
             elif library.get_review(song.video_id) is None:
-                library.add_review(song.video_id, artist, song.title, reason="pending")
+                library.add_review(
+                    song.video_id,
+                    artist,
+                    song.title,
+                    reason="pending",
+                    source_type="playlist",
+                    source_label=title or wp.title,
+                    thumbnail_url=song.thumbnail_url,
+                )
                 added += 1
         library.set_watched_playlist_synced(wp.playlist_id, synced_at, title=title or wp.title)
     return added
@@ -178,9 +225,10 @@ def sync_followed_artists(
     *,
     catalog: Catalog,
     library: Library,
+    worker: Worker | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Check followed artists for new singles/albums/songs and send unseen ones to review."""
+    """Check followed artists for new singles/albums/songs and send unseen ones to review or queue."""
     artists = library.list_followed_artists()
     if not artists:
         return 0
@@ -195,13 +243,26 @@ def sync_followed_artists(
         for song in songs:
             artist = song.all_artists
             if library.is_owned(song.video_id, artist, song.title):
+                if library.get_review(song.video_id) is not None:
+                    library.dismiss(song.video_id)
                 continue
             if library.is_dismissed(song.video_id):
                 continue
             if library.active_job(song.video_id) is not None:
                 continue
-            if library.get_review(song.video_id) is None:
-                library.add_review(song.video_id, artist, song.title, reason="pending")
+            if fa.auto_queue and worker is not None and worker.cookie_block_reason() is None:
+                if worker.submit(song.video_id, artist, song.title, source="history") is not None:
+                    added += 1
+            elif library.get_review(song.video_id) is None:
+                library.add_review(
+                    song.video_id,
+                    artist,
+                    song.title,
+                    reason="pending",
+                    source_type="artist",
+                    source_label=name or fa.name,
+                    thumbnail_url=song.thumbnail_url,
+                )
                 added += 1
         library.set_followed_artist_synced(fa.channel_id, synced_at, name=name or fa.name)
     return added
@@ -234,6 +295,7 @@ class Scheduler:
         recycle_days: int = 7,
         data_dir: Path | None = None,
         config_path: Path | None = None,
+        playlist_sync_limit: int = 200,
     ) -> None:
         zone = ZoneInfo(timezone)
         self._catalog = catalog
@@ -249,6 +311,7 @@ class Scheduler:
         self._recycle_days = recycle_days
         self._data_dir = data_dir
         self._config_path = config_path
+        self._playlist_sync_limit = playlist_sync_limit
         self._last_attempt: date | None = None
         self._last_scan: date | None = None
         self._last_housekeep: date | None = None
@@ -277,11 +340,17 @@ class Scheduler:
         if self._catalog.is_configured() and now.hour >= self._hour and self._last_playlist_sync != now.date():
             self._last_playlist_sync = now.date()
             sync_watched_playlists(
-                catalog=self._catalog, library=self._library, worker=self._worker, now=now
+                catalog=self._catalog,
+                library=self._library,
+                worker=self._worker,
+                now=now,
+                limit=self._playlist_sync_limit,
             )
         if self._catalog.is_configured() and now.hour >= self._hour and self._last_artist_sync != now.date():
             self._last_artist_sync = now.date()
-            sync_followed_artists(catalog=self._catalog, library=self._library, now=now)
+            sync_followed_artists(
+                catalog=self._catalog, library=self._library, worker=self._worker, now=now
+            )
         if self._data_dir is not None and now.hour >= self._hour and self._last_backup != now.date():
             self._last_backup = now.date()
             last = last_backup_date(self._data_dir)

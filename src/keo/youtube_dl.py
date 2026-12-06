@@ -138,6 +138,7 @@ def build_yt_dlp_args(
     cookie_file: str | None = None,
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
+    max_duration: int = 0,
 ) -> list[str]:
     filename = format_output_template(
         output_template, artist, title, max_length=max_filename_length
@@ -159,6 +160,8 @@ def build_yt_dlp_args(
     ]
     if cookie_file and Path(cookie_file).is_file():
         args.extend(["--cookies", str(cookie_file)])
+    if max_duration > 0:
+        args.extend(["--match-filter", f"duration <= {max_duration}"])
     target = (
         f"ytsearch1:{artist} - {title}"
         if not video_id or video_id.startswith("mb:")
@@ -178,6 +181,7 @@ def download_youtube_audio(
     cookie_file: str | None = None,
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
+    max_duration: int = 0,
     runner: Runner = subprocess.run,
 ) -> DownloadResult:
     args = build_yt_dlp_args(
@@ -189,6 +193,7 @@ def download_youtube_audio(
         cookie_file=cookie_file,
         output_template=output_template,
         max_filename_length=max_filename_length,
+        max_duration=max_duration,
     )
     music_dir.mkdir(parents=True, exist_ok=True)
     try:

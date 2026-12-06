@@ -51,6 +51,7 @@ def build_app() -> FastAPI:
 
     worker = Worker(
         library, spotdl, settings.music_dir, cookies=cookies,
+        max_fallback_duration=settings.max_fallback_duration,
         on_success=_on_success, on_failure=_on_failure,
     )
     ytm = None
@@ -76,6 +77,7 @@ def build_app() -> FastAPI:
         recycle_days=settings.recycle_days,
         notify_url=settings.notify_url,
         media_refresh_url=settings.media_refresh_url,
+        playlist_sync_limit=settings.playlist_sync_limit,
     )
     services_ref.append(services)
 
@@ -92,6 +94,7 @@ def build_app() -> FastAPI:
         recycle_days=settings.recycle_days,
         data_dir=settings.data_dir,
         config_path=settings.config_path,
+        playlist_sync_limit=settings.playlist_sync_limit,
     )
 
     @asynccontextmanager

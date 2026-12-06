@@ -87,6 +87,8 @@ def test_api_dashboard_library_review_activity_and_settings(client, auth, librar
     assert "watched_playlists" in rj
     assert "followed_artists" in rj
     assert "history_progress" in rj
+    assert rj["active_jobs"] == {"vid2": "queued"}
+    assert "last_pull" in rj
 
     cand = client.get("/api/review/vid1/candidates", headers=auth)
     assert cand.status_code == 200

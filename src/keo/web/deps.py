@@ -59,6 +59,7 @@ class Services:
     recycle_days: int = 7
     notify_url: str = ""
     media_refresh_url: str = ""
+    playlist_sync_limit: int = 200
     history_progress: HistoryProgress = field(default_factory=HistoryProgress)
     deezer: Deezer = field(default_factory=Deezer)
 

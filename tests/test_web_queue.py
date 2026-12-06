@@ -255,6 +255,17 @@ def test_history_pull_triggers_background_pull(client, auth, catalog, library, w
     assert response.json() == {"status": "checking"}
     assert library.get_review("vid1") is not None
     assert "Manual history pull requested via API" in caplog.text
+    tasks = {t.name: t for t in library.list_tasks()}
+    assert tasks["history_pull"].last_run is not None
+
+    services = client.app.state.services
+    services.history_progress.start_fetching()
+    try:
+        dup = client.post("/api/history/pull", headers=auth)
+        assert dup.status_code == 202
+        assert dup.json() == {"status": "already_running"}
+    finally:
+        services.history_progress.finish()
 
 
 def test_dismiss_review_requires_token(client):
@@ -284,12 +295,76 @@ def test_review_download_youtube_404_when_not_in_review(client, auth):
     assert res.status_code == 404
 
 
+def test_review_download_youtube_refuses_when_cookie_missing(client, auth, library, spotdl):
+    library.add_review("vid_yt_cookie", "Artist", "Song", reason="pending")
+    spotdl.settings = SpotdlSettings(format="opus")
+    res = client.post("/api/review/vid_yt_cookie/download-youtube", headers=auth)
+    assert res.status_code == 409
+    assert res.json()["detail"] == MISSING_LINE
+    assert library.active_job("vid_yt_cookie") is None
+
+
 def test_review_dismiss_permanent_records_dismissed(client, auth, library):
     library.add_review("vid_perm", "Artist", "Song", reason="pending")
     res = client.post("/api/review/vid_perm/dismiss?permanent=1", headers=auth)
     assert res.status_code == 200
     assert library.get_review("vid_perm") is None
     assert library.is_dismissed("vid_perm")
+    listed = client.get("/api/review/dismissed", headers=auth)
+    assert listed.status_code == 200
+    assert listed.json()[0]["video_id"] == "vid_perm"
+    assert listed.json()[0]["artist"] == "Artist"
+    assert listed.json()[0]["title"] == "Song"
+    restored = client.delete("/api/review/dismissed/vid_perm", headers=auth)
+    assert restored.status_code == 200
+    assert not library.is_dismissed("vid_perm")
+
+
+def test_review_bulk_download_and_dismiss(client, auth, library):
+    library.add_review("b1", "Artist 1", "Song 1", reason="pending")
+    library.add_review("b2", "Artist 2", "Song 2", reason="pending")
+    dl = client.post(
+        "/api/review/bulk-download",
+        headers=auth,
+        json={"video_ids": ["b1", "missing"], "youtube_only": True},
+    )
+    assert dl.status_code == 200
+    assert dl.json() == {"ok": True, "queued": 1, "skipped": 1}
+    assert library.active_job("b1").source == "youtube"
+
+    dis = client.post(
+        "/api/review/bulk-dismiss",
+        headers=auth,
+        json={"video_ids": ["b1", "b2"], "permanent": True},
+    )
+    assert dis.status_code == 200
+    assert dis.json() == {"ok": True, "dismissed": 2}
+    assert library.list_review() == []
+    assert library.is_dismissed("b1")
+    assert library.is_dismissed("b2")
+
+
+def test_review_bulk_download_queues_bookmarked_and_clears_owned_with_audio(client, auth, library, tmp_path):
+    # Bookmarked track (audio_path=None) under mb: ID should still queue from Review
+    library.add_to_library("Shiki", "1000 Ánh Mắt", video_id="mb:1")
+    library.add_review("yt_shiki", "Shiki", "1000 Ánh Mắt", reason="pending")
+
+    # Track already on disk under mb: ID should be skipped and cleared from Review
+    song_on_disk = library.add_to_library("Winno", "Muốn anh đau", video_id="mb:2")
+    audio_file = tmp_path / "winno.m4a"
+    audio_file.write_bytes(b"audio")
+    library.set_song_audio_path(song_on_disk.id, str(audio_file))
+    library.add_review("yt_winno", "Winno", "Muốn anh đau", reason="pending")
+
+    dl = client.post(
+        "/api/review/bulk-download",
+        headers=auth,
+        json={"video_ids": ["yt_shiki", "yt_winno"], "youtube_only": False},
+    )
+    assert dl.status_code == 200
+    assert dl.json() == {"ok": True, "queued": 1, "skipped": 1}
+    assert library.active_job("yt_shiki") is not None
+    assert library.get_review("yt_winno") is None
 
 
 def test_review_watch_sync_and_unwatch_playlist_routes(logged_in, library):
@@ -305,6 +380,7 @@ def test_review_watch_sync_and_unwatch_playlist_routes(logged_in, library):
 
     sync = logged_in.post("/api/review/playlists/sync")
     assert sync.status_code == 200
+    assert sync.json()["added"] == 1
     assert library.active_job("vid1") is not None
 
     unwatch = logged_in.delete("/api/review/playlists/PL123")
@@ -324,6 +400,7 @@ def test_review_follow_sync_and_unfollow_artist_routes(logged_in, library):
 
     sync = logged_in.post("/api/review/artists/sync")
     assert sync.status_code == 200
+    assert sync.json()["added"] == 1
     assert library.get_review("vid1") is not None
 
     unfollow = logged_in.delete(f"/api/review/artists/{cid}")
@@ -350,9 +427,12 @@ def test_review_pick_match_lists_candidates_and_queues_chosen(logged_in, library
 
     candidates_res = logged_in.get("/api/review/orig_vid/candidates")
     assert candidates_res.status_code == 200
-    titles = [c["title"] for c in candidates_res.json()["candidates"]]
+    cands = candidates_res.json()["candidates"]
+    titles = [c["title"] for c in cands]
     assert "Lac Troi (Official)" in titles
     assert "Lac Troi (Remix)" in titles
+    remix_cand = next(c for c in cands if c["video_id"] == "alt_vid_2")
+    assert remix_cand["edition_flags"] == ["remix"]
 
     chosen = logged_in.post(
         "/api/review/orig_vid/pick",
@@ -365,6 +445,20 @@ def test_review_pick_match_lists_candidates_and_queues_chosen(logged_in, library
     assert chosen.status_code == 200
     assert library.active_job("alt_vid_1") is not None
     assert library.get_review("orig_vid") is None
+    assert library.is_dismissed("orig_vid") is True
+
+    # Picking the same video_id does not permanently dismiss it
+    library.add_review("same_vid", "Son Tung", "Lac Troi", reason="weak_match")
+    same_chosen = logged_in.post(
+        "/api/review/same_vid/pick",
+        json={
+            "chosen_video_id": "same_vid",
+            "artist": "Son Tung M-TP",
+            "title": "Lac Troi",
+        },
+    )
+    assert same_chosen.status_code == 200
+    assert library.is_dismissed("same_vid") is False
 
     # JSON API variant for SPA pick flow
     library.add_review("orig_vid_2", "Son Tung", "Lac Troi 2", reason="weak_match")

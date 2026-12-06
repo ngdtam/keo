@@ -30,6 +30,8 @@ RESTRICT = ("", "strict", "ascii", "none")
 DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
 DEFAULT_HOUR = 22
 DEFAULT_RECYCLE_DAYS = 7
+DEFAULT_MAX_FALLBACK_DURATION = 600
+DEFAULT_PLAYLIST_SYNC_LIMIT = 200
 RECYCLE_DAYS = ("0", "3", "7", "14", "30", "90")
 
 
@@ -81,6 +83,8 @@ class Settings:
     recycle_days: int = DEFAULT_RECYCLE_DAYS
     notify_url: str = ""
     media_refresh_url: str = ""
+    max_fallback_duration: int = DEFAULT_MAX_FALLBACK_DURATION
+    playlist_sync_limit: int = DEFAULT_PLAYLIST_SYNC_LIMIT
 
 
 _DEFAULT_SPOTDL = SpotdlSettings()
@@ -92,6 +96,8 @@ _ALLOWED = {
     "recycle_days",
     "notify_url",
     "media_refresh_url",
+    "max_fallback_duration",
+    "playlist_sync_limit",
 }
 
 
@@ -117,7 +123,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
             "KEO_YTM_CLIENT_SECRET are required"
         )
     config_path = Path(env.get("KEO_CONFIG", "/config/keo.toml"))
-    spotdl, hour, recycle_days, notify_url, media_refresh_url = _load_file(config_path)
+    spotdl, hour, recycle_days, notify_url, media_refresh_url, max_fallback_duration, playlist_sync_limit = _load_file(config_path)
     return Settings(
         token=token,
         music_dir=music_dir,
@@ -132,6 +138,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         recycle_days=recycle_days,
         notify_url=notify_url,
         media_refresh_url=media_refresh_url,
+        max_fallback_duration=max_fallback_duration,
+        playlist_sync_limit=playlist_sync_limit,
     )
 
 
@@ -188,7 +196,29 @@ def _load_file(path: Path) -> tuple[SpotdlSettings, int, int]:
         raise ConfigError("keo.toml: recycle_days must be 0 or greater")
     notify_url = _coerce("notify_url", data.get("notify_url", ""), "").strip()
     media_refresh_url = _coerce("media_refresh_url", data.get("media_refresh_url", ""), "").strip()
-    return spotdl, hour, recycle_days, notify_url, media_refresh_url
+    max_fallback_duration = _coerce(
+        "max_fallback_duration",
+        data.get("max_fallback_duration", DEFAULT_MAX_FALLBACK_DURATION),
+        DEFAULT_MAX_FALLBACK_DURATION,
+    )
+    if max_fallback_duration < 0:
+        raise ConfigError("keo.toml: max_fallback_duration must be 0 or greater")
+    playlist_sync_limit = _coerce(
+        "playlist_sync_limit",
+        data.get("playlist_sync_limit", DEFAULT_PLAYLIST_SYNC_LIMIT),
+        DEFAULT_PLAYLIST_SYNC_LIMIT,
+    )
+    if playlist_sync_limit < 0:
+        raise ConfigError("keo.toml: playlist_sync_limit must be 0 or greater")
+    return (
+        spotdl,
+        hour,
+        recycle_days,
+        notify_url,
+        media_refresh_url,
+        max_fallback_duration,
+        playlist_sync_limit,
+    )
 
 
 def _coerce(name: str, value: Any, default: Any) -> Any:

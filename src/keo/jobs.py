@@ -56,6 +56,7 @@ class Worker:
         youtube_runner: Runner | None = None,
         min_free_bytes: int = MIN_FREE_BYTES,
         retry_delay_seconds: float = DEFAULT_RETRY_DELAY,
+        max_fallback_duration: int = 600,
         mono_clock: Callable[[], float] = time.monotonic,
         on_success: Callable[[Job], None] | None = None,
         on_failure: Callable[[Job, str], None] | None = None,
@@ -67,6 +68,7 @@ class Worker:
         self._youtube_runner = youtube_runner
         self._min_free_bytes = min_free_bytes
         self._retry_delay = retry_delay_seconds
+        self._max_fallback_duration = max_fallback_duration
         self._mono_clock = mono_clock
         self._on_success = on_success
         self._on_failure = on_failure
@@ -134,6 +136,9 @@ class Worker:
         self._wake.set()
         return job
 
+    def cookie_block_reason(self) -> str | None:
+        return self.cookies.allow(self._spotdl.settings)
+
     def backoff_status(self) -> dict:
         remaining = max(0, int(self._backoff_until - self._mono_clock()))
         return {
@@ -196,13 +201,13 @@ class Worker:
                 )
                 return
 
-        if job.source == "youtube":
-            self._process_youtube(job)
-            return
-
         reason = self.cookies.allow(self._spotdl.settings)
         if reason is not None:
             self._library.finish(job.id, ok=False, error=reason)
+            return
+
+        if job.source == "youtube":
+            self._process_youtube(job, is_fallback=False)
             return
 
         url, spotify_id = job.spotify_url, job.spotify_id
@@ -213,46 +218,71 @@ class Worker:
             cand = lookup.candidate
             if cand is None:
                 log.info("No Spotify metadata for '%s - %s' -> falling back to YouTube audio download", job.artist, job.title)
-                self._process_youtube(job)
+                self._process_youtube(job, is_fallback=True)
                 return
             if not is_close(Name(job.artist, job.title), Name(cand.primary_artist, cand.name)):
                 log.info(
                     "Weak Spotify match for '%s - %s' -> candidate '%s - %s' -> falling back to YouTube audio download",
                     job.artist, job.title, cand.primary_artist, cand.name,
                 )
-                self._process_youtube(job)
+                self._process_youtube(job, is_fallback=True)
                 return
             url, spotify_id = cand.url, cand.song_id
             self._library.set_candidate(job.id, url, spotify_id)
 
         if spotify_id and self._library.is_owned_spotify(spotify_id):
             existing_sp = self._library.get_song_by_identifier("spotify", spotify_id)
-            if existing_sp is None or existing_sp.audio_path is not None:
+            has_audio = existing_sp is not None and (
+                existing_sp.audio_path is not None
+                and (self._music is None or Path(existing_sp.audio_path).is_file())
+            )
+            if has_audio:
                 self._library.mark_owned(job.video_id, job.artist, job.title, spotify_id)
                 self._library.finish(job.id, ok=True)
                 return
+            self._library.drop_archive_track(spotify_id)
 
         before = list_audio(self._music) if self._music else set()
         result = self._spotdl.download(url, spotify_id, video_id=job.video_id)
         if result.ok:
-            self._backoff_failures = 0
-            self._backoff_until = 0.0
-            self._backoff_reason = ""
-            self._retried.discard(job.id)
-            self._library.mark_owned(job.video_id, job.artist, job.title, spotify_id)
             appeared = list_audio(self._music) - before if self._music else set()
-            if spotify_id and len(appeared) == 1:
-                path = appeared.pop()
-                self._library.set_audio_path(spotify_id, str(path))
-                refresh_song_cache(self._library, "spotify", spotify_id, path)
+            resolved_path: Path | None = None
+            if len(appeared) == 1:
+                resolved_path = appeared.pop()
+            elif len(appeared) > 1:
+                resolved_path = max(appeared, key=lambda p: p.stat().st_mtime)
             elif spotify_id:
                 existing_song = self._library.get_song_by_identifier("spotify", spotify_id)
                 if existing_song and existing_song.audio_path:
                     existing_path = Path(existing_song.audio_path)
                     if existing_path.is_file():
-                        refresh_song_cache(self._library, "spotify", spotify_id, existing_path)
+                        resolved_path = existing_path
+
+            if self._music is not None and resolved_path is None:
+                log.warning(
+                    "spotDL exited 0 for '%s - %s' without producing an audio file -> falling back to YouTube",
+                    job.artist,
+                    job.title,
+                )
+                if spotify_id:
+                    self._library.drop_archive_track(spotify_id)
+                self._process_youtube(job, is_fallback=True)
+                return
+
+            self._backoff_failures = 0
+            self._backoff_until = 0.0
+            self._backoff_reason = ""
+            self._retried.discard(job.id)
+            self._library.mark_owned(job.video_id, job.artist, job.title, spotify_id)
+            if resolved_path is not None and spotify_id:
+                self._library.set_audio_path(spotify_id, str(resolved_path))
+                refresh_song_cache(self._library, "spotify", spotify_id, resolved_path)
+            elif resolved_path is not None:
+                self._library.set_audio_path(job.video_id, str(resolved_path))
+                refresh_song_cache(self._library, "video", job.video_id, resolved_path)
             self._library.finish(job.id, ok=True)
-            self._library.record_event(f"{job.artist} - {job.title}", "downloaded", job.source)
+            detail = f"spotdl · {url}" if url else f"spotdl · {job.source}"
+            self._library.record_event(f"{job.artist} - {job.title}", "downloaded", detail)
             if self._on_success is not None:
                 self._on_success(job)
         else:
@@ -267,9 +297,9 @@ class Worker:
                 self._library.finish(job.id, ok=False, error=result.output)
             else:
                 self._retried.discard(job.id)
-                self._process_youtube(job)
+                self._process_youtube(job, is_fallback=True)
 
-    def _process_youtube(self, job: Job) -> None:
+    def _process_youtube(self, job: Job, *, is_fallback: bool = False) -> None:
         music_dir = self._music or Path("music")
         audio_format = job.format or self._spotdl.settings.format or "mp3"
         kwargs = {}
@@ -284,11 +314,12 @@ class Worker:
             cookie_file=self._spotdl.settings.cookie_file if self._spotdl.settings.cookie_file else None,
             output_template=self._spotdl.settings.output_template,
             max_filename_length=self._spotdl.settings.max_filename_length,
+            max_duration=self._max_fallback_duration if is_fallback else 0,
             **kwargs,
         )
         if result.ok:
             existing_song = self._library.get_song_by_identifier("video", job.video_id)
-            self._library.mark_owned(job.video_id, job.artist, job.title, None)
+            path: Path | None = None
             if self._music is not None:
                 path = resolve_yt_dlp_output(
                     result.output,
@@ -303,38 +334,47 @@ class Worker:
                     cand = Path(existing_song.audio_path)
                     if cand.is_file():
                         path = cand
-                if path is not None:
-                    song_meta = self._library.get_song_by_identifier("video", job.video_id) or existing_song
-                    write_tags(
-                        path,
-                        artist=job.artist,
-                        title=job.title,
+                if path is None:
+                    error = "YouTube download completed without producing an audio file"
+                    self._library.finish(job.id, ok=False, error=error)
+                    self._library.record_event(f"{job.artist} - {job.title}", "failed", error)
+                    if self._on_failure is not None:
+                        self._on_failure(job, error)
+                    return
+            self._library.mark_owned(job.video_id, job.artist, job.title, None)
+            if path is not None:
+                song_meta = self._library.get_song_by_identifier("video", job.video_id) or existing_song
+                write_tags(
+                    path,
+                    artist=job.artist,
+                    title=job.title,
+                    album=(song_meta.album or "") if song_meta else "",
+                    album_artist=(song_meta.album_artist or "") if song_meta else "",
+                    track_number=song_meta.track_number if song_meta else None,
+                    disc_number=song_meta.disc_number if song_meta else None,
+                )
+                self._library.set_audio_path(job.video_id, str(path))
+                refresh_song_cache(self._library, "video", job.video_id, path)
+                lrc_path = path.with_suffix(".lrc")
+                if (
+                    self._spotdl.settings.generate_lrc
+                    and "synced" in self._spotdl.settings.lyrics
+                    and not lrc_path.is_file()
+                ):
+                    lrc = fetch_lrclib_lrc(
+                        job.artist,
+                        job.title,
                         album=(song_meta.album or "") if song_meta else "",
-                        album_artist=(song_meta.album_artist or "") if song_meta else "",
-                        track_number=song_meta.track_number if song_meta else None,
-                        disc_number=song_meta.disc_number if song_meta else None,
+                        duration=read_audio_duration(path),
                     )
-                    self._library.set_audio_path(job.video_id, str(path))
-                    refresh_song_cache(self._library, "video", job.video_id, path)
-                    lrc_path = path.with_suffix(".lrc")
-                    if (
-                        self._spotdl.settings.generate_lrc
-                        and "synced" in self._spotdl.settings.lyrics
-                        and not lrc_path.is_file()
-                    ):
-                        lrc = fetch_lrclib_lrc(
-                            job.artist,
-                            job.title,
-                            album=(song_meta.album or "") if song_meta else "",
-                            duration=read_audio_duration(path),
-                        )
-                        if lrc:
-                            try:
-                                lrc_path.write_text(lrc, encoding="utf-8")
-                            except OSError:
-                                log.debug("Could not write lyrics file %s", lrc_path)
+                    if lrc:
+                        try:
+                            lrc_path.write_text(lrc, encoding="utf-8")
+                        except OSError:
+                            log.debug("Could not write lyrics file %s", lrc_path)
             self._library.finish(job.id, ok=True)
-            self._library.record_event(f"{job.artist} - {job.title}", "downloaded", job.source)
+            path_kind = "youtube-fallback" if is_fallback else "youtube-direct"
+            self._library.record_event(f"{job.artist} - {job.title}", "downloaded", path_kind)
             if self._on_success is not None:
                 self._on_success(job)
         else:

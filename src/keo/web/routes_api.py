@@ -19,6 +19,7 @@ from ytmusicapi.exceptions import YTMusicError
 from keo.catalog import CatalogError, open_ytmusic
 from keo.history import sync_followed_artists, sync_watched_playlists
 from keo.library import SetupAlreadyCompleteError
+from keo.match import edition_flags
 from keo.recycle import list_recycle
 from keo.system import _pkg_version, run_health_checks
 from keo.web.auth import (
@@ -48,9 +49,11 @@ from keo.web.routes_library import (
 )
 from keo.web.routes_queue import (
     _activity_events,
+    _dismiss_review_item,
     _follow_artist,
     _pick_review_candidate,
     _review_candidates,
+    _submit_review_download,
     _watch_playlist,
 )
 from keo.web.routes_settings import (
@@ -122,6 +125,7 @@ class WatchPlaylistRequest(BaseModel):
 
 class FollowArtistRequest(BaseModel):
     artist: str
+    auto_queue: bool = False
 
 
 class LinkSongRequest(BaseModel):
@@ -134,6 +138,16 @@ class ReviewPickRequest(BaseModel):
     chosen_video_id: str
     artist: str
     title: str
+
+
+class BulkReviewDownloadRequest(BaseModel):
+    video_ids: list[str] = Field(default_factory=list)
+    youtube_only: bool = False
+
+
+class BulkReviewDismissRequest(BaseModel):
+    video_ids: list[str] = Field(default_factory=list)
+    permanent: bool = False
 
 
 def _json_safe(value: Any) -> Any:
@@ -469,11 +483,19 @@ def api_library_delete(request: Request, kind: str, ident: str, scope: str = "fi
 def api_review_full(request: Request):
     services = get_services(request)
     lib = services.library
+    last_pull = lib.last_pull()
+    active_jobs = {
+        j.video_id: j.status
+        for j in lib.list_jobs()
+        if j.status in ("queued", "running")
+    }
     return {
         "review": [asdict(r) for r in lib.list_review()],
         "watched_playlists": [asdict(p) for p in lib.list_watched_playlists()],
         "followed_artists": [asdict(a) for a in lib.list_followed_artists()],
         "history_progress": services.history_progress.snapshot(),
+        "active_jobs": active_jobs,
+        "last_pull": asdict(last_pull) if last_pull else None,
     }
 
 
@@ -483,7 +505,10 @@ def api_review_candidates(request: Request, video_id: str, q: str = ""):
     return {
         "item": asdict(row),
         "query": query,
-        "candidates": [song_json(c) for c in candidates],
+        "candidates": [
+            {**song_json(c), "edition_flags": list(edition_flags(c.title))}
+            for c in candidates
+        ],
         "error": error,
     }
 
@@ -493,6 +518,50 @@ def api_review_pick(request: Request, video_id: str, body: ReviewPickRequest):
     return _pick_review_candidate(
         get_services(request), video_id, body.chosen_video_id, body.artist, body.title
     )
+
+
+@router.get("/api/review/dismissed", **API, tags=["Review & Discovery"])
+def api_review_dismissed(request: Request):
+    return [asdict(item) for item in get_services(request).library.list_dismissed()]
+
+
+@router.delete("/api/review/dismissed/{video_id}", **API, tags=["Review & Discovery"])
+def api_review_undismiss(request: Request, video_id: str):
+    get_services(request).library.undismiss(video_id)
+    return {"ok": True}
+
+
+@router.post("/api/review/bulk-download", **API, tags=["Queue"])
+def api_review_bulk_download(request: Request, body: BulkReviewDownloadRequest):
+    from keo.web.deps import require_download
+
+    services = get_services(request)
+    require_download(services)
+    queued_count = 0
+    skipped_count = 0
+    for vid in body.video_ids:
+        row = services.library.get_review(vid)
+        if row is None:
+            skipped_count += 1
+            continue
+        job = _submit_review_download(services, row, youtube_only=body.youtube_only)
+        if job is not None:
+            queued_count += 1
+        else:
+            skipped_count += 1
+    return {"ok": True, "queued": queued_count, "skipped": skipped_count}
+
+
+@router.post("/api/review/bulk-dismiss", **API, tags=["Queue"])
+def api_review_bulk_dismiss(request: Request, body: BulkReviewDismissRequest):
+    services = get_services(request)
+    count = 0
+    for vid in body.video_ids:
+        if services.library.get_review(vid) is None:
+            continue
+        _dismiss_review_item(services, vid, permanent=body.permanent)
+        count += 1
+    return {"ok": True, "dismissed": count}
 
 
 @router.get("/api/activity", **API, tags=["Queue"])
@@ -515,10 +584,13 @@ def api_review_watch_playlist(request: Request, body: WatchPlaylistRequest):
 @router.post("/api/review/playlists/sync", **API, tags=["Review & Discovery"])
 def api_review_sync_playlists(request: Request):
     services = get_services(request)
-    sync_watched_playlists(
-        catalog=services.catalog, library=services.library, worker=services.worker
+    added = sync_watched_playlists(
+        catalog=services.catalog,
+        library=services.library,
+        worker=services.worker,
+        limit=services.playlist_sync_limit,
     )
-    return {"ok": True}
+    return {"ok": True, "added": added}
 
 
 @router.delete("/api/review/playlists/{playlist_id}", **API, tags=["Review & Discovery"])
@@ -529,15 +601,19 @@ def api_review_unwatch_playlist(request: Request, playlist_id: str):
 
 @router.post("/api/review/artists", **API, tags=["Review & Discovery"])
 def api_review_follow_artist(request: Request, body: FollowArtistRequest):
-    cid, name = _follow_artist(get_services(request), body.artist)
-    return {"ok": True, "channel_id": cid, "name": name}
+    cid, name, warning = _follow_artist(
+        get_services(request), body.artist, auto_queue=body.auto_queue
+    )
+    return {"ok": True, "channel_id": cid, "name": name, "warning": warning}
 
 
 @router.post("/api/review/artists/sync", **API, tags=["Review & Discovery"])
 def api_review_sync_artists(request: Request):
     services = get_services(request)
-    sync_followed_artists(catalog=services.catalog, library=services.library)
-    return {"ok": True}
+    added = sync_followed_artists(
+        catalog=services.catalog, library=services.library, worker=services.worker
+    )
+    return {"ok": True, "added": added}
 
 
 @router.delete("/api/review/artists/{channel_id}", **API, tags=["Review & Discovery"])

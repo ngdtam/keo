@@ -92,11 +92,28 @@ def _pick_review_candidate(
     title: str,
 ) -> dict:
     require_download(services)
+    chosen = chosen_video_id.strip()
     job = services.worker.submit(
-        chosen_video_id.strip(), artist.strip(), title.strip(), source="review"
+        chosen, artist.strip(), title.strip(), source="review", allow_missing=True
     )
-    services.library.dismiss(video_id)
+    services.library.dismiss(video_id, permanent=(chosen != video_id))
     return queued(job)
+
+
+def _submit_review_download(services, row, *, youtube_only: bool = False) -> Job | None:
+    """Queue a review row (including bookmarked/missing tracks) or clear it if already on disk."""
+    job = services.worker.submit(
+        row.video_id,
+        row.heard_artist,
+        row.heard_title,
+        source="youtube" if youtube_only else "review",
+        spotify_url=None if youtube_only else row.spotify_url,
+        spotify_id=None if youtube_only else row.spotify_id,
+        allow_missing=True,
+    )
+    if job is None:
+        services.library.dismiss(row.video_id)
+    return job
 
 
 def _extract_playlist_id(raw: str) -> str:
@@ -134,12 +151,13 @@ def _extract_channel_id(raw: str) -> str | None:
     return None
 
 
-def _follow_artist(services, artist: str) -> tuple[str, str]:
+def _follow_artist(services, artist: str, *, auto_queue: bool = False) -> tuple[str, str, str | None]:
     query = artist.strip()
     if not query:
         raise HTTPException(status_code=400, detail="Artist is required")
     cid = _extract_channel_id(query)
     name = query
+    warning: str | None = None
     try:
         if cid is None:
             found = services.catalog.find_artist(query)
@@ -153,8 +171,18 @@ def _follow_artist(services, artist: str) -> tuple[str, str]:
     except CatalogError as exc:
         if cid is None:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-    services.library.follow_artist(cid, name)
-    return cid, name
+        warning = "Could not resolve artist name yet; will retry on next sync."
+    services.library.follow_artist(cid, name, auto_queue=auto_queue)
+    return cid, name, warning
+
+
+def _dismiss_review_item(services, video_id: str, *, permanent: bool = False) -> None:
+    row = services.library.get_review(video_id)
+    artist = row.heard_artist if row else ""
+    title = row.heard_title if row else ""
+    label = f"{artist} - {title}".strip(" -") or video_id
+    services.library.dismiss(video_id, permanent=permanent, artist=artist, title=title)
+    services.library.record_event(label, "dismissed", "permanent" if permanent else "temporary")
 
 
 def _activity_events(services) -> list[dict]:
@@ -176,8 +204,7 @@ def api_review(request: Request):
 
 @router.post("/api/review/{video_id}/dismiss", **API)
 def api_review_dismiss(request: Request, video_id: str, permanent: bool = False):
-    services = get_services(request)
-    services.library.dismiss(video_id, permanent=permanent)
+    _dismiss_review_item(get_services(request), video_id, permanent=permanent)
     return JSONResponse({"status": "dismissed"})
 
 
@@ -185,6 +212,8 @@ def api_review_dismiss(request: Request, video_id: str, permanent: bool = False)
 def api_history_pull(request: Request):
     log.info("Manual history pull requested via API")
     services = get_services(request)
+    if not services.history_progress.try_start_fetching():
+        return JSONResponse({"status": "already_running"}, status_code=202)
     now = datetime.now(ZoneInfo(services.timezone))
     services.run_later(
         lambda: run_pull(
@@ -212,15 +241,7 @@ def api_review_download(request: Request, video_id: str):
     if row is None:
         raise HTTPException(status_code=404, detail="Not on the review list")
     require_download(services)
-    job = services.worker.submit(
-        row.video_id,
-        row.heard_artist,
-        row.heard_title,
-        source="review",
-        spotify_url=row.spotify_url,
-        spotify_id=row.spotify_id,
-    )
-    return queued(job)
+    return queued(_submit_review_download(services, row, youtube_only=False))
 
 
 @router.post("/api/review/{video_id}/download-youtube", **API)
@@ -229,13 +250,8 @@ def api_review_download_youtube(request: Request, video_id: str):
     row = services.library.get_review(video_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Not on the review list")
-    job = services.worker.submit(
-        row.video_id,
-        row.heard_artist,
-        row.heard_title,
-        source="youtube",
-    )
-    return queued(job)
+    require_download(services)
+    return queued(_submit_review_download(services, row, youtube_only=True))
 
 
 

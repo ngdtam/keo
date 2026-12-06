@@ -48,7 +48,7 @@ def test_example_file_matches_the_defaults(env):
 def test_premium_settings_load(env, tmp_path):
     cookies = tmp_path / "cookies.txt"
     cookies.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
-    write_config(env, f'cookie_file = "{cookies}"\nformat = "opus"\nbitrate = "disable"\n')
+    write_config(env, f'cookie_file = {json.dumps(str(cookies))}\nformat = "opus"\nbitrate = "disable"\n')
     spotdl = load_settings(env).spotdl
     assert (spotdl.cookie_file, spotdl.format, spotdl.bitrate) == (str(cookies), "opus", "disable")
 
@@ -183,7 +183,7 @@ def test_concurrent_config_writes_preserve_all_updates(env, tmp_path):
     cookies.write_text("# Netscape HTTP Cookie File\n", encoding="utf-8")
     base = SpotdlSettings(cookie_file=str(cookies))
     cfg = Path(env["KEO_CONFIG"])
-    cfg.write_text(f'cookie_file = "{cookies}"\nformat = "mp3"\nrecycle_days = 7\n', encoding="utf-8")
+    cfg.write_text(f'cookie_file = {json.dumps(str(cookies))}\nformat = "mp3"\nrecycle_days = 7\n', encoding="utf-8")
 
     def worker(idx: int) -> None:
         if idx % 3 == 0:

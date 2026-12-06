@@ -29,6 +29,8 @@ def test_unowned_played_song_goes_directly_to_review(catalog, library, worker, s
     assert row is not None
     assert row.heard_title == "Lạc Trôi"
     assert row.reason == "pending"
+    assert row.source_type == "history"
+    assert row.source_label == "Today"
     assert spotdl.lookups == []
 
 
@@ -81,6 +83,11 @@ def test_history_progress_transitions():
     assert prog.snapshot() == {"active": True, "stage": "processing", "current": 1, "total": 2, "percent": 50}
     prog.finish()
     assert prog.snapshot()["active"] is False
+    assert prog.try_start_fetching() is True
+    assert prog.try_start_fetching() is False
+    prog.finish()
+    assert prog.try_start_fetching() is True
+    prog.finish()
 
 
 def test_run_pull_updates_progress(catalog, library, worker, spotdl):
@@ -104,13 +111,20 @@ def test_run_pull_updates_progress(catalog, library, worker, spotdl):
     assert snapshots[0]["current"] == 0
     assert snapshots[0]["total"] == 1
     assert prog.snapshot()["active"] is False
+    assert prog.try_start_fetching() is True
+    assert prog.try_start_fetching() is False
+    prog.finish()
+    assert prog.try_start_fetching() is True
+    prog.finish()
 
 
 def test_owned_song_is_skipped(catalog, library, worker, spotdl):
     library.mark_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "sp1")
+    library.add_review("vid1", "Sơn Tùng M-TP", "Lạc Trôi", reason="pending")
     catalog.history_items = plays()
     pull(catalog, library, worker, spotdl)
     assert spotdl.lookups == []
+    assert library.get_review("vid1") is None
 
 
 def test_song_with_an_active_job_is_skipped(catalog, library, worker, spotdl):
@@ -345,4 +359,28 @@ def test_sync_watched_playlists_and_followed_artists_preserve_multiple_artists(c
     library.follow_artist("UCa", "Artist A")
     assert sync_followed_artists(catalog=catalog, library=library) == 1
     assert library.get_review("vid_collab_art").heard_artist == "Artist A, Artist B"
+
+
+def test_sync_watched_playlists_falls_back_to_review_when_cookie_missing(catalog, library, worker, spotdl):
+    from keo.config import SpotdlSettings
+    from keo.history import sync_watched_playlists
+    from keo.records import SongRow
+
+    spotdl.settings = SpotdlSettings(format="opus")
+    catalog.songs = [SongRow("vid_prem", "Premium Song", ("Artist",), "Album")]
+    library.watch_playlist("PL_auto", "Auto List", auto_queue=True)
+    assert sync_watched_playlists(catalog=catalog, library=library, worker=worker) == 1
+    assert library.active_job("vid_prem") is None
+    assert library.get_review("vid_prem") is not None
+
+
+def test_sync_followed_artists_supports_auto_queue(catalog, library, worker):
+    from keo.history import sync_followed_artists
+    from keo.records import SongRow
+
+    catalog.songs = [SongRow("vid_art_auto", "New Single", ("Artist A",), "Single")]
+    library.follow_artist("UCauto", "Artist A", auto_queue=True)
+    assert sync_followed_artists(catalog=catalog, library=library, worker=worker) == 1
+    assert library.active_job("vid_art_auto") is not None
+    assert library.get_review("vid_art_auto") is None
 

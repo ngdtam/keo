@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -94,7 +96,7 @@ def test_cookie_upload_writes_the_file_and_hides_the_bytes(page, config_file, sp
     assert response.status_code == 200
     stored = config_file.parent / "cookies.txt"
     assert stored.read_bytes() == b"cookie-marker"
-    assert f'cookie_file = "{stored}"' in config_file.read_text(encoding="utf-8")
+    assert f"cookie_file = {json.dumps(str(stored))}" in config_file.read_text(encoding="utf-8")
     assert spotdl.settings.cookie_file == str(stored)
     res = page.get("/api/settings")
     assert "Premium" in res.json()["cookie_line"]

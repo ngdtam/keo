@@ -108,12 +108,14 @@ class Catalog:
             if item.get("playlistId")
         ]
 
-    def playlist(self, playlist_id: str) -> tuple[str, list[SongRow]]:
+    def playlist(self, playlist_id: str, *, limit: int | None = 100) -> tuple[str, list[SongRow]]:
         ytm = self._require_ytm()
         if playlist_id in {"LM", "liked"}:
-            data = self._call(ytm.get_liked_songs, limit=100)
+            liked_limit = 1000 if (limit is None or limit <= 0) else limit
+            data = self._call(ytm.get_liked_songs, limit=liked_limit)
             return data.get("title") or "Liked Music", _songs(data.get("tracks") or [])
-        data = self._call(ytm.get_playlist, playlist_id, limit=100)
+        pl_limit = None if (limit is None or limit <= 0) else limit
+        data = self._call(ytm.get_playlist, playlist_id, limit=pl_limit)
         return data.get("title") or "", _songs(data.get("tracks") or [])
 
     def find_artist(self, query: str) -> tuple[str, str] | None:
@@ -167,7 +169,13 @@ class Catalog:
             song = _song(item)
             if song is not None:
                 items.append(
-                    HistoryItem(song.video_id, song.all_artists, song.title, item.get("played") or "")
+                    HistoryItem(
+                        song.video_id,
+                        song.all_artists,
+                        song.title,
+                        item.get("played") or "",
+                        thumbnail_url=song.thumbnail_url,
+                    )
                 )
         return items
 
@@ -182,17 +190,40 @@ class Catalog:
                 raise CatalogError(f"YouTube Music request failed: {exc}") from exc
 
 
+def _parse_duration(item: dict[str, Any]) -> int | None:
+    raw_sec = item.get("duration_seconds")
+    if isinstance(raw_sec, int) and raw_sec > 0:
+        return raw_sec
+    raw_str = item.get("duration")
+    if not isinstance(raw_str, str) or ":" not in raw_str:
+        return None
+    parts = raw_str.strip().split(":")
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return None
+    if len(nums) == 2:
+        return nums[0] * 60 + nums[1]
+    if len(nums) == 3:
+        return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return None
+
+
 def _song(item: dict[str, Any]) -> SongRow | None:
     video_id = item.get("videoId")
     if not video_id:
         return None
     artists = tuple(a["name"] for a in item.get("artists") or [] if a.get("name"))
     album = item.get("album")
+    thumbs = item.get("thumbnails") or []
+    thumb_url = thumbs[-1].get("url") if thumbs and isinstance(thumbs[-1], dict) else None
     return SongRow(
         video_id=video_id,
         title=item.get("title") or "",
         artists=artists,
         album=album.get("name") if isinstance(album, dict) else None,
+        thumbnail_url=thumb_url,
+        duration_seconds=_parse_duration(item),
     )
 
 

@@ -486,3 +486,56 @@ def test_mark_owned_matches_by_video_id_when_artist_differs(library):
     assert song.mb_release_group_id == "rg-comp"
     assert song.cover_url == "https://cover.example/comp.jpg"
 
+
+def test_migrate_v13_to_v15_adds_dismissed_and_review_columns(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE review (video_id TEXT PRIMARY KEY, heard_artist TEXT NOT NULL,"
+        " heard_title TEXT NOT NULL, candidate_artist TEXT, candidate_title TEXT,"
+        " spotify_url TEXT, spotify_id TEXT,"
+        " reason TEXT NOT NULL CHECK (reason IN ('pending', 'close_match', 'weak_match', 'no_metadata')),"
+        " created_at TEXT NOT NULL)"
+    )
+    conn.execute("CREATE TABLE dismissed (video_id TEXT PRIMARY KEY, created_at TEXT NOT NULL)")
+    conn.execute("INSERT INTO dismissed VALUES ('old_vid', '2026-11-01T00:00:00+00:00')")
+    conn.execute("PRAGMA user_version = 13")
+    conn.commit()
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    assert lib.list_dismissed()[0].video_id == "old_vid"
+    lib.add_review(
+        "new_vid", "Artist", "Title", reason="pending",
+        source_type="playlist", source_label="Liked Music", thumbnail_url="https://img/1.jpg",
+    )
+    row = lib.get_review("new_vid")
+    assert row is not None
+    assert (row.source_type, row.source_label, row.thumbnail_url) == (
+        "playlist", "Liked Music", "https://img/1.jpg"
+    )
+
+
+def test_migrate_v15_to_v16_adds_followed_artists_auto_queue(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "v15.db"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE followed_artists (channel_id TEXT PRIMARY KEY, name TEXT NOT NULL,"
+        " last_synced_at TEXT, created_at TEXT NOT NULL)"
+    )
+    conn.execute("INSERT INTO followed_artists VALUES ('UC1', 'Artist', NULL, '2026-11-01T00:00:00+00:00')")
+    conn.execute("PRAGMA user_version = 15")
+    conn.commit()
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    artists = lib.list_followed_artists()
+    assert len(artists) == 1
+    assert artists[0].auto_queue is False
+    lib.follow_artist("UC2", "Artist 2", auto_queue=True)
+    assert {a.channel_id: a.auto_queue for a in lib.list_followed_artists()}["UC2"] is True
+

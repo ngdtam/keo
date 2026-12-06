@@ -70,11 +70,67 @@ def test_youtube_fallback_failure_marks_job_failed(worker, library, spotdl):
 def test_song_already_in_the_archive_is_not_downloaded_again(worker, library, spotdl, tmp_path):
     spotdl.candidates[QUERY] = candidate()
     (tmp_path / "archive.txt").write_text(URL + "\n", encoding="utf-8")
+    library.mark_owned("vid_existing", "Different Artist", "Different Title", "sp1")
+    library.set_audio_path("sp1", "/music/Different Artist - Different Title.mp3")
     job = submit(worker)
     worker.run_once()
     assert library.get_job(job.id).status == "succeeded"
     assert spotdl.downloads == []
     assert library.is_owned("vid1", "", "")
+
+
+def test_stale_archive_entry_without_audio_file_is_dropped_and_downloaded(
+    library, spotdl, cookies, tmp_path
+):
+    from types import SimpleNamespace
+    from keo.jobs import Worker
+
+    music = tmp_path / "music"
+    music.mkdir()
+    (tmp_path / "archive.txt").write_text(URL + "\n", encoding="utf-8")
+    song = library.add_to_library("Sơn Tùng M-TP", "Lạc Trôi", album="Single", video_id="vid1")
+    library.mark_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "sp1")
+    assert library.get_song(song.id).audio_path is None
+
+    downloaded = []
+
+    def fake_download(url, song_id, video_id=None):
+        downloaded.append(url)
+        assert "sp1" not in (tmp_path / "archive.txt").read_text(encoding="utf-8")
+        (music / "Sơn Tùng M-TP - Lạc Trôi.mp3").write_bytes(b"mp3")
+        return SimpleNamespace(ok=True, output="ok")
+
+    spotdl.download = fake_download
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies)
+    job = w.submit("vid1", "Sơn Tùng M-TP", "Lạc Trôi", spotify_id="sp1", allow_missing=True)
+    assert job is not None
+    assert w.run_once() is True
+    assert downloaded == [URL]
+    assert library.get_job(job.id).status == "succeeded"
+    assert library.get_song(song.id).audio_path == str(music / "Sơn Tùng M-TP - Lạc Trôi.mp3")
+
+
+def test_spotdl_ok_without_audio_file_falls_back_and_fails_if_still_missing(
+    library, spotdl, cookies, tmp_path
+):
+    from types import SimpleNamespace
+    from keo.jobs import Worker
+
+    music = tmp_path / "music"
+    music.mkdir()
+    spotdl.candidates[QUERY] = candidate()
+    spotdl.download = lambda url, song_id, video_id=None: SimpleNamespace(ok=True, output="skipped")
+
+    def empty_yt_runner(args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=empty_yt_runner)
+    job = submit(w)
+    assert w.run_once() is True
+    done = library.get_job(job.id)
+    assert done.status == "failed"
+    assert "without producing an audio file" in (done.error or "")
+    assert library.get_song_by_identifier("video", "vid1") is None
 
 
 def test_retry_requeues_the_same_url(worker, library, spotdl):
@@ -487,5 +543,53 @@ def test_youtube_fallback_writes_lrclib_lrc_when_enabled(
     assert calls == [("Đen", "Lối Nhỏ", "Show Của Đen", 240.0)]
     assert target_file.with_suffix(".lrc").read_text(encoding="utf-8") == "[00:05.00] Lối nhỏ\n"
     assert library.get_song(song.id).audio_path == str(target_file)
+
+
+def test_worker_youtube_source_respects_cookie_gate(library, spotdl, cookies, fake_youtube_runner, tmp_path):
+    from keo.config import SpotdlSettings
+
+    spotdl.settings = SpotdlSettings(format="opus")
+    w = Worker(library, spotdl, music_dir=tmp_path, cookies=cookies, youtube_runner=fake_youtube_runner)
+    job = w.submit("yt_blocked", "Artist", "Song", source="youtube")
+    assert job is not None
+    assert w.run_once() is True
+    finished = library.get_job(job.id)
+    assert finished is not None
+    assert finished.status == "failed"
+    assert fake_youtube_runner.calls == []
+
+
+def test_worker_fallback_enforces_max_duration_but_direct_youtube_does_not(
+    library, spotdl, cookies, fake_youtube_runner, tmp_path
+):
+    w = Worker(
+        library, spotdl, music_dir=tmp_path, cookies=cookies,
+        youtube_runner=fake_youtube_runner, max_fallback_duration=600,
+    )
+    out_file = tmp_path / "Artist - Song.mp3"
+
+    def ok_runner(args, **kwargs):
+        out_file.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out_file}\n", stderr="")
+
+    w._youtube_runner = ok_runner
+    # Automatic fallback (no Spotify candidate) gets --match-filter duration <= 600
+    captured = []
+    def spy_runner(args, **kwargs):
+        captured.append(args)
+        return ok_runner(args, **kwargs)
+    w._youtube_runner = spy_runner
+
+    w.submit("fb1", "Artist", "Song", source="manual")
+    assert w.run_once() is True
+    assert "--match-filter" in captured[0]
+    assert "duration <= 600" in captured[0]
+    assert library.list_events()[0].detail == "youtube-fallback"
+
+    # Direct YouTube download does not enforce fallback max_duration
+    w.submit("yt1", "Artist", "Song 2", source="youtube")
+    assert w.run_once() is True
+    assert "--match-filter" not in captured[1]
+    assert library.list_events()[0].detail == "youtube-direct"
 
 

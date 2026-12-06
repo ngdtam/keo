@@ -1,3 +1,4 @@
+import os
 import subprocess
 from pathlib import Path
 
@@ -90,7 +91,7 @@ def test_build_yt_dlp_args_uses_output_template_and_max_length(tmp_path):
         max_filename_length=12,
     )
     out_arg = args[args.index("-o") + 1]
-    assert out_arg.startswith(str(music_dir) + "/")
+    assert out_arg.startswith(str(music_dir) + os.sep)
     assert out_arg.endswith(".%(ext)s")
     stem = Path(out_arg).stem
     assert stem == "An Thần [Low"

@@ -116,10 +116,16 @@ CREATE TABLE IF NOT EXISTS review (
     spotify_url TEXT,
     spotify_id TEXT,
     reason TEXT NOT NULL CHECK (reason IN ('pending', 'close_match', 'weak_match', 'no_metadata')),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    source_type TEXT,
+    source_label TEXT,
+    played_label TEXT,
+    thumbnail_url TEXT
 );
 CREATE TABLE IF NOT EXISTS dismissed (
     video_id TEXT PRIMARY KEY,
+    artist TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS watched_playlists (
@@ -132,6 +138,7 @@ CREATE TABLE IF NOT EXISTS watched_playlists (
 CREATE TABLE IF NOT EXISTS followed_artists (
     channel_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    auto_queue INTEGER NOT NULL DEFAULT 0,
     last_synced_at TEXT,
     created_at TEXT NOT NULL
 );
@@ -212,6 +219,18 @@ class ReviewRow:
     spotify_id: str | None
     reason: str
     created_at: str
+    source_type: str | None = None
+    source_label: str | None = None
+    played_label: str | None = None
+    thumbnail_url: str | None = None
+
+
+@dataclass(frozen=True)
+class DismissedRow:
+    video_id: str
+    artist: str
+    title: str
+    created_at: str
 
 
 @dataclass(frozen=True)
@@ -237,6 +256,7 @@ class FollowedArtist:
     name: str
     last_synced_at: str | None
     created_at: str
+    auto_queue: bool = False
 
 
 @dataclass(frozen=True)
@@ -336,7 +356,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 13
+LATEST_VERSION = 16
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -507,6 +527,28 @@ class Library:
                     self._db.execute("ALTER TABLE songs ADD COLUMN album_artist TEXT")
                 self._db.execute("PRAGMA user_version = 13")
             self.rebuild_search_index()
+        if version < 14:
+            dismissed_cols = {row[1] for row in self._db.execute("PRAGMA table_info(dismissed)")}
+            with self._db:
+                for col in ("artist", "title"):
+                    if col not in dismissed_cols:
+                        self._db.execute(f"ALTER TABLE dismissed ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+                self._db.execute("PRAGMA user_version = 14")
+        if version < 15:
+            review_cols = {row[1] for row in self._db.execute("PRAGMA table_info(review)")}
+            with self._db:
+                for col in ("source_type", "source_label", "played_label", "thumbnail_url"):
+                    if col not in review_cols:
+                        self._db.execute(f"ALTER TABLE review ADD COLUMN {col} TEXT")
+                self._db.execute("PRAGMA user_version = 15")
+        if version < 16:
+            fa_cols = {row[1] for row in self._db.execute("PRAGMA table_info(followed_artists)")}
+            with self._db:
+                if "auto_queue" not in fa_cols:
+                    self._db.execute(
+                        "ALTER TABLE followed_artists ADD COLUMN auto_queue INTEGER NOT NULL DEFAULT 0"
+                    )
+                self._db.execute("PRAGMA user_version = 16")
 
     def _add_album_key_unique(self) -> None:
         song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
@@ -1305,6 +1347,10 @@ class Library:
         candidate_title: str | None = None,
         spotify_url: str | None = None,
         spotify_id: str | None = None,
+        source_type: str | None = None,
+        source_label: str | None = None,
+        played_label: str | None = None,
+        thumbnail_url: str | None = None,
         replace: bool = False,
     ) -> None:
         with self._lock, self._db:
@@ -1314,11 +1360,13 @@ class Library:
                     return
             self._db.execute(
                 "INSERT OR REPLACE INTO review (video_id, heard_artist, heard_title, candidate_artist,"
-                " candidate_title, spotify_url, spotify_id, reason, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " candidate_title, spotify_url, spotify_id, reason, created_at,"
+                " source_type, source_label, played_label, thumbnail_url)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     video_id, heard_artist, heard_title, candidate_artist, candidate_title,
                     spotify_url, spotify_id, reason, _now(),
+                    source_type, source_label, played_label, thumbnail_url,
                 ),
             )
 
@@ -1334,13 +1382,20 @@ class Library:
             rows = self._db.execute("SELECT * FROM review ORDER BY created_at").fetchall()
         return [ReviewRow(**dict(row)) for row in rows]
 
-    def dismiss(self, video_id: str, *, permanent: bool = False) -> None:
+    def dismiss(self, video_id: str, *, permanent: bool = False, artist: str = "", title: str = "") -> None:
         with self._lock, self._db:
+            if permanent and (not artist or not title):
+                row = self._db.execute(
+                    "SELECT heard_artist, heard_title FROM review WHERE video_id = ?", (video_id,)
+                ).fetchone()
+                if row is not None:
+                    artist = artist or row["heard_artist"]
+                    title = title or row["heard_title"]
             self._db.execute("DELETE FROM review WHERE video_id = ?", (video_id,))
             if permanent:
                 self._db.execute(
-                    "INSERT OR IGNORE INTO dismissed (video_id, created_at) VALUES (?, ?)",
-                    (video_id, _now()),
+                    "INSERT OR IGNORE INTO dismissed (video_id, artist, title, created_at) VALUES (?, ?, ?, ?)",
+                    (video_id, artist, title, _now()),
                 )
 
     def is_dismissed(self, video_id: str) -> bool:
@@ -1349,6 +1404,17 @@ class Library:
                 "SELECT 1 FROM dismissed WHERE video_id = ?", (video_id,)
             ).fetchone()
         return row is not None
+
+    def list_dismissed(self) -> list[DismissedRow]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT video_id, artist, title, created_at FROM dismissed ORDER BY created_at DESC"
+            ).fetchall()
+        return [DismissedRow(**dict(row)) for row in rows]
+
+    def undismiss(self, video_id: str) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM dismissed WHERE video_id = ?", (video_id,))
 
     # Watched playlists
 
@@ -1399,12 +1465,12 @@ class Library:
 
     # Followed artists
 
-    def follow_artist(self, channel_id: str, name: str) -> None:
+    def follow_artist(self, channel_id: str, name: str, *, auto_queue: bool = False) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "INSERT INTO followed_artists (channel_id, name, created_at) VALUES (?, ?, ?)"
-                " ON CONFLICT(channel_id) DO UPDATE SET name = excluded.name",
-                (channel_id, name, _now()),
+                "INSERT INTO followed_artists (channel_id, name, auto_queue, created_at) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(channel_id) DO UPDATE SET name = excluded.name, auto_queue = excluded.auto_queue",
+                (channel_id, name, int(auto_queue), _now()),
             )
 
     def unfollow_artist(self, channel_id: str) -> None:
@@ -1414,13 +1480,14 @@ class Library:
     def list_followed_artists(self) -> list[FollowedArtist]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT channel_id, name, last_synced_at, created_at"
+                "SELECT channel_id, name, auto_queue, last_synced_at, created_at"
                 " FROM followed_artists ORDER BY created_at"
             ).fetchall()
         return [
             FollowedArtist(
                 channel_id=row["channel_id"],
                 name=row["name"],
+                auto_queue=bool(row["auto_queue"]),
                 last_synced_at=row["last_synced_at"],
                 created_at=row["created_at"],
             )

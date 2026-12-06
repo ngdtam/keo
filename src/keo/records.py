@@ -11,6 +11,8 @@ class SongRow:
     title: str
     artists: tuple[str, ...]
     album: str | None
+    thumbnail_url: str | None = None
+    duration_seconds: int | None = None
 
     @property
     def primary_artist(self) -> str:
@@ -39,3 +41,4 @@ class HistoryItem:
     artist: str
     title: str
     played_label: str
+    thumbnail_url: str | None = None

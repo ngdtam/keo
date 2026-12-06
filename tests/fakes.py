@@ -14,6 +14,8 @@ SONG_JSON = {
     "title": "Lạc Trôi",
     "artists": ["Sơn Tùng M-TP"],
     "album": "Lạc Trôi",
+    "thumbnail_url": None,
+    "duration_seconds": None,
 }
 
 
@@ -62,9 +64,9 @@ class FakeCatalog:
         self._check()
         return [PlaylistRef("PLchill", "Chill Vibes")]
 
-    def playlist(self, playlist_id):
+    def playlist(self, playlist_id, *, limit=100):
         self._check()
-        return "Top 100 Songs Vietnam", self.songs
+        return "Top 100 Songs Vietnam", self.songs[:limit] if limit else self.songs
 
     def find_artist(self, query):
         self._check()

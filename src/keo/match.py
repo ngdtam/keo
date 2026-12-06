@@ -29,6 +29,28 @@ def is_close(heard: Name, candidate: Name) -> bool:
     )
 
 
+_EDITION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (label, re.compile(rf"\b{re.escape(label)}\b", re.IGNORECASE))
+    for label in (
+        "live",
+        "remix",
+        "cover",
+        "karaoke",
+        "instrumental",
+        "sped up",
+        "nightcore",
+        "slowed",
+        "1 hour",
+        "10 hours",
+    )
+)
+
+
+def edition_flags(title: str) -> tuple[str, ...]:
+    """Return probable alternate-edition markers found in a track title."""
+    return tuple(label for label, pat in _EDITION_PATTERNS if pat.search(title))
+
+
 def _artists_close(left: str, right: str) -> bool:
     if not left or not right:
         return False
