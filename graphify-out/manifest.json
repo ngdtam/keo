@@ -102,10 +102,10 @@
     "semantic_hash": "fde4cac0c5a0204805103ddc9657f61a"
   },
   "src/keo/deezer.py": {
-    "mtime": 1796317342.0277739,
-    "seen": 1796504555.2162118,
-    "ast_hash": "de5affce113ba3da8f8453cfb052c707",
-    "semantic_hash": "de5affce113ba3da8f8453cfb052c707"
+    "mtime": 1796522233.2016842,
+    "seen": 1796525219.678353,
+    "ast_hash": "998299bd7b61e66b43229968d38dcf20",
+    "semantic_hash": ""
   },
   "src/keo/history.py": {
     "mtime": 1796499118.9225223,
@@ -120,10 +120,10 @@
     "semantic_hash": "6e281475bc3040ec6b36d8c57c002743"
   },
   "src/keo/library.py": {
-    "mtime": 1796488459.7239707,
-    "seen": 1796504555.216214,
-    "ast_hash": "442db9f56c77a17f4707c747693b2b07",
-    "semantic_hash": "442db9f56c77a17f4707c747693b2b07"
+    "mtime": 1796522233.1911457,
+    "seen": 1796525219.6783564,
+    "ast_hash": "56727d9c8b799a421ea0f4a089595dc0",
+    "semantic_hash": ""
   },
   "src/keo/main.py": {
     "mtime": 1796488440.5494223,
@@ -216,10 +216,10 @@
     "semantic_hash": "ad9e338ab314e39df76bdf442e9e0fe4"
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1796317342.0322971,
-    "seen": 1796504555.2162266,
-    "ast_hash": "4189d10201e2570b049543b4791db892",
-    "semantic_hash": "4189d10201e2570b049543b4791db892"
+    "mtime": 1796525804.3261642,
+    "seen": 1796525861.5458694,
+    "ast_hash": "868dded8019c919fab17ff16679effc2",
+    "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
     "mtime": 1796499118.8227684,
@@ -288,10 +288,10 @@
     "semantic_hash": "4d2e396b2f5b6cda852e3b9a35053f1b"
   },
   "tests/test_deezer.py": {
-    "mtime": 1796317342.0353024,
-    "seen": 1796504555.2162359,
-    "ast_hash": "59bb921959948b1f7cb42f8d0ba8cebf",
-    "semantic_hash": "59bb921959948b1f7cb42f8d0ba8cebf"
+    "mtime": 1796522249.723217,
+    "seen": 1796525219.6783836,
+    "ast_hash": "9fdd455ae676f4212a528294983ad6d8",
+    "semantic_hash": ""
   },
   "tests/test_first_run_setup.py": {
     "mtime": 1796521141.8548658,
@@ -312,10 +312,10 @@
     "semantic_hash": "3b5d6f0e362aa3ca0a6eae1d5cc3d30b"
   },
   "tests/test_library.py": {
-    "mtime": 1796488499.8675604,
-    "seen": 1796504555.2162392,
-    "ast_hash": "0d9dc14762db8392f0c6e5cc229c49d1",
-    "semantic_hash": "0d9dc14762db8392f0c6e5cc229c49d1"
+    "mtime": 1796522249.710636,
+    "seen": 1796525219.6783872,
+    "ast_hash": "79f5c92a930ed6d9c3dfef00af8bef52",
+    "semantic_hash": ""
   },
   "tests/test_main.py": {
     "mtime": 1794966684.90283,
@@ -384,10 +384,10 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1796317342.040301,
-    "seen": 1796504555.2162476,
-    "ast_hash": "b9350b9fc44d68cc38cd0cfffa0eb515",
-    "semantic_hash": "b9350b9fc44d68cc38cd0cfffa0eb515"
+    "mtime": 1796525813.35306,
+    "seen": 1796525861.5458953,
+    "ast_hash": "bc4dd9a35b5b98dfe79dcca9eb059242",
+    "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
     "mtime": 1796499125.4767997,
@@ -576,10 +576,10 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1796488499.4435868,
-    "seen": 1796504555.2162726,
-    "ast_hash": "3d529d67cf1da45ed3edd29e8b3cafd7",
-    "semantic_hash": "3d529d67cf1da45ed3edd29e8b3cafd7"
+    "mtime": 1796522275.2586248,
+    "seen": 1796525219.6784387,
+    "ast_hash": "7845a43717adc445656dc1720d919e4b",
+    "semantic_hash": ""
   },
   "ui/index.html": {
     "mtime": 1796228372.5600896,
@@ -639,6 +639,12 @@
     "mtime": 1796507697.4370143,
     "seen": 1796507741.413434,
     "ast_hash": "0cce3666a34650477d18580a09775b9b",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/single-tag-overwrite-and-deezer-sync-duplication.md": {
+    "mtime": 1796522275.2731152,
+    "seen": 1796525219.6784356,
+    "ast_hash": "d6e8e9b55d15059a119ac23f069c1733",
     "semantic_hash": ""
   }
 }

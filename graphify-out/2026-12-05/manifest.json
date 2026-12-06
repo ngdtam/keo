@@ -102,10 +102,10 @@
     "semantic_hash": "fde4cac0c5a0204805103ddc9657f61a"
   },
   "src/keo/deezer.py": {
-    "mtime": 1796317342.0277739,
-    "seen": 1796504555.2162118,
-    "ast_hash": "de5affce113ba3da8f8453cfb052c707",
-    "semantic_hash": "de5affce113ba3da8f8453cfb052c707"
+    "mtime": 1796522233.2016842,
+    "seen": 1796525219.678353,
+    "ast_hash": "998299bd7b61e66b43229968d38dcf20",
+    "semantic_hash": ""
   },
   "src/keo/history.py": {
     "mtime": 1796499118.9225223,
@@ -120,10 +120,10 @@
     "semantic_hash": "6e281475bc3040ec6b36d8c57c002743"
   },
   "src/keo/library.py": {
-    "mtime": 1796488459.7239707,
-    "seen": 1796504555.216214,
-    "ast_hash": "442db9f56c77a17f4707c747693b2b07",
-    "semantic_hash": "442db9f56c77a17f4707c747693b2b07"
+    "mtime": 1796522233.1911457,
+    "seen": 1796525219.6783564,
+    "ast_hash": "56727d9c8b799a421ea0f4a089595dc0",
+    "semantic_hash": ""
   },
   "src/keo/main.py": {
     "mtime": 1796488440.5494223,
@@ -216,10 +216,10 @@
     "semantic_hash": "ad9e338ab314e39df76bdf442e9e0fe4"
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1796317342.0322971,
-    "seen": 1796504555.2162266,
-    "ast_hash": "4189d10201e2570b049543b4791db892",
-    "semantic_hash": "4189d10201e2570b049543b4791db892"
+    "mtime": 1796522233.2143593,
+    "seen": 1796525219.6783721,
+    "ast_hash": "a03e62f97acda7c860e567afbce78fea",
+    "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
     "mtime": 1796499118.8227684,
@@ -258,10 +258,10 @@
     "semantic_hash": "372aa65b3244d2ea12ccc7f616c533d0"
   },
   "tests/fakes.py": {
-    "mtime": 1796488578.5348656,
-    "seen": 1796504555.2162323,
-    "ast_hash": "7cdd946f0b014a04d2221e24b0548e97",
-    "semantic_hash": "7cdd946f0b014a04d2221e24b0548e97"
+    "mtime": 1796521141.8371239,
+    "seen": 1796521206.391848,
+    "ast_hash": "825b370744a8c13e1e8c925e2b59f169",
+    "semantic_hash": ""
   },
   "tests/test_audio_info.py": {
     "mtime": 1794254792.091822,
@@ -276,10 +276,10 @@
     "semantic_hash": "85102e96a30d7f90eb8c608b431ccead"
   },
   "tests/test_config.py": {
-    "mtime": 1796317342.0343013,
-    "seen": 1796504555.2162344,
-    "ast_hash": "974fbe90f81a8452c6005669a02785e4",
-    "semantic_hash": "974fbe90f81a8452c6005669a02785e4"
+    "mtime": 1796520736.082098,
+    "seen": 1796521206.3918517,
+    "ast_hash": "a7c2a9df08ca568ec97d1a4de69dfc0a",
+    "semantic_hash": ""
   },
   "tests/test_cookies.py": {
     "mtime": 1794339035.1510046,
@@ -288,16 +288,16 @@
     "semantic_hash": "4d2e396b2f5b6cda852e3b9a35053f1b"
   },
   "tests/test_deezer.py": {
-    "mtime": 1796317342.0353024,
-    "seen": 1796504555.2162359,
-    "ast_hash": "59bb921959948b1f7cb42f8d0ba8cebf",
-    "semantic_hash": "59bb921959948b1f7cb42f8d0ba8cebf"
+    "mtime": 1796522249.723217,
+    "seen": 1796525219.6783836,
+    "ast_hash": "9fdd455ae676f4212a528294983ad6d8",
+    "semantic_hash": ""
   },
   "tests/test_first_run_setup.py": {
-    "mtime": 1796317342.0363016,
-    "seen": 1796504555.2162368,
-    "ast_hash": "a4148e2ae70740d9c3f8492228a45c47",
-    "semantic_hash": "a4148e2ae70740d9c3f8492228a45c47"
+    "mtime": 1796521141.8548658,
+    "seen": 1796521206.3918548,
+    "ast_hash": "c1ac0461e25d0719f8ad0acf83f86644",
+    "semantic_hash": ""
   },
   "tests/test_history.py": {
     "mtime": 1796499125.527519,
@@ -312,10 +312,10 @@
     "semantic_hash": "3b5d6f0e362aa3ca0a6eae1d5cc3d30b"
   },
   "tests/test_library.py": {
-    "mtime": 1796488499.8675604,
-    "seen": 1796504555.2162392,
-    "ast_hash": "0d9dc14762db8392f0c6e5cc229c49d1",
-    "semantic_hash": "0d9dc14762db8392f0c6e5cc229c49d1"
+    "mtime": 1796522249.710636,
+    "seen": 1796525219.6783872,
+    "ast_hash": "79f5c92a930ed6d9c3dfef00af8bef52",
+    "semantic_hash": ""
   },
   "tests/test_main.py": {
     "mtime": 1794966684.90283,
@@ -384,10 +384,10 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1796317342.040301,
-    "seen": 1796504555.2162476,
-    "ast_hash": "b9350b9fc44d68cc38cd0cfffa0eb515",
-    "semantic_hash": "b9350b9fc44d68cc38cd0cfffa0eb515"
+    "mtime": 1796525161.079148,
+    "seen": 1796525219.6783984,
+    "ast_hash": "3103b61e3b4307d356c5354f94783d06",
+    "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
     "mtime": 1796499125.4767997,
@@ -402,10 +402,10 @@
     "semantic_hash": "261fad52d872378404b5bb6ea530db95"
   },
   "tests/test_web_settings.py": {
-    "mtime": 1796317342.0413005,
-    "seen": 1796504555.21625,
-    "ast_hash": "1a00623ad6d1ddf3cd2ab7fd8d3240ef",
-    "semantic_hash": "1a00623ad6d1ddf3cd2ab7fd8d3240ef"
+    "mtime": 1796520736.110966,
+    "seen": 1796521206.3918753,
+    "ast_hash": "f6849697bd51ce0f5bf35955e4754e0e",
+    "semantic_hash": ""
   },
   "tests/test_web_ui_api.py": {
     "mtime": 1796390444.5655558,
@@ -414,10 +414,10 @@
     "semantic_hash": "2830c122302b42eea7137b6ac179e8c0"
   },
   "tests/test_youtube_dl.py": {
-    "mtime": 1796317342.0418046,
-    "seen": 1796504555.2162514,
-    "ast_hash": "6e4f93034520dfbb9842d103618255a8",
-    "semantic_hash": "6e4f93034520dfbb9842d103618255a8"
+    "mtime": 1796520736.1452823,
+    "seen": 1796521206.391878,
+    "ast_hash": "fcb667dcb5bbc0f08234bb1ab3df8e11",
+    "semantic_hash": ""
   },
   "ui/package.json": {
     "mtime": 1794714428.4120438,
@@ -576,10 +576,10 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1796488499.4435868,
-    "seen": 1796504555.2162726,
-    "ast_hash": "3d529d67cf1da45ed3edd29e8b3cafd7",
-    "semantic_hash": "3d529d67cf1da45ed3edd29e8b3cafd7"
+    "mtime": 1796522275.2586248,
+    "seen": 1796525219.6784387,
+    "ast_hash": "7845a43717adc445656dc1720d919e4b",
+    "semantic_hash": ""
   },
   "ui/index.html": {
     "mtime": 1796228372.5600896,
@@ -639,6 +639,12 @@
     "mtime": 1796507697.4370143,
     "seen": 1796507741.413434,
     "ast_hash": "0cce3666a34650477d18580a09775b9b",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/single-tag-overwrite-and-deezer-sync-duplication.md": {
+    "mtime": 1796522275.2731152,
+    "seen": 1796525219.6784356,
+    "ast_hash": "d6e8e9b55d15059a119ac23f069c1733",
     "semantic_hash": ""
   }
 }
