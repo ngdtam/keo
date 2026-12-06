@@ -77,7 +77,7 @@ onMounted(async () => {
               </div>
             </template>
             <p class="text-2xl font-semibold tabular-nums">{{ data.review_count }} waiting</p>
-            <p class="text-sm text-muted mt-1">Tracks queued for match check</p>
+            <p class="text-sm text-muted mt-1">Tracks waiting for review</p>
             <template #footer>
               <RouterLink to="/review" class="text-sm text-primary hover:underline">
                 Open review

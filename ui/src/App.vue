@@ -1,32 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { apiGet, apiPostJson } from './api'
-
-interface SidebarDashboard {
-  nav_review_count?: number
-  nav_active_jobs_count?: number
-  nav_settings_warn?: boolean
-}
+import { apiPostJson } from './api'
+import { useSidebarState } from './composables/useSidebarState'
 
 const route = useRoute()
 const router = useRouter()
-const reviewCount = ref(0)
-const activeJobsCount = ref(0)
-const settingsWarn = ref(false)
+const { reviewCount, activeJobsCount, settingsWarn, refreshSidebar } = useSidebarState()
 
-async function refreshSidebar() {
+async function syncSidebar() {
   await router.isReady()
-  if (route.path === '/login' || route.path === '/setup') return
-  try {
-    const data = await apiGet<SidebarDashboard>('/api/dashboard')
-    reviewCount.value = data.nav_review_count ?? 0
-    activeJobsCount.value = data.nav_active_jobs_count ?? 0
-    settingsWarn.value = Boolean(data.nav_settings_warn)
-  } catch {
-    // 401 redirects to /login; other errors leave prior badge state
-  }
+  await refreshSidebar(route.path)
 }
 
 function goSearch() {
@@ -41,7 +26,7 @@ defineShortcuts({
   meta_k: goSearch,
 })
 
-watch(() => route.path, refreshSidebar, { immediate: true })
+watch(() => route.path, syncSidebar, { immediate: true })
 
 const navItems = computed<NavigationMenuItem[]>(() => [
   { label: 'Home', icon: 'i-lucide-house', to: '/' },

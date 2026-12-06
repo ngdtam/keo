@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { apiDelete, apiGet, apiPostJson } from '../api'
+import { useSidebarState } from '../composables/useSidebarState'
 
 interface ReviewRow {
   video_id: string
@@ -12,6 +13,17 @@ interface ReviewRow {
   spotify_url: string | null
   spotify_id: string | null
   reason: string
+  created_at: string
+  source_type?: string | null
+  source_label?: string | null
+  played_label?: string | null
+  thumbnail_url?: string | null
+}
+
+interface DismissedRow {
+  video_id: string
+  artist: string
+  title: string
   created_at: string
 }
 
@@ -26,6 +38,7 @@ interface WatchedPlaylist {
 interface FollowedArtist {
   channel_id: string
   name: string
+  auto_queue?: boolean
   last_synced_at: string | null
   created_at: string
 }
@@ -38,11 +51,25 @@ interface HistoryProgress {
   percent: number
 }
 
+interface LastPull {
+  id: number
+  started_at: string
+  status: string
+  error: string | null
+}
+
 interface ReviewFullResponse {
   review: ReviewRow[]
   watched_playlists: WatchedPlaylist[]
   followed_artists: FollowedArtist[]
   history_progress: HistoryProgress
+  active_jobs?: Record<string, string>
+  last_pull?: LastPull | null
+}
+
+interface SyncResponse {
+  ok: boolean
+  added: number
 }
 
 interface SongCandidate {
@@ -50,6 +77,9 @@ interface SongCandidate {
   title: string
   artists: string[]
   album: string | null
+  thumbnail_url?: string | null
+  duration_seconds?: number | null
+  edition_flags?: string[]
 }
 
 interface CandidatesResponse {
@@ -59,9 +89,12 @@ interface CandidatesResponse {
   error: string
 }
 
+type SourceFilter = 'all' | 'history' | 'playlist' | 'artist' | 'queued'
+
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const { setReviewCount, refreshSidebar } = useSidebarState()
 
 const videoId = computed(() =>
   typeof route.params.videoId === 'string' ? route.params.videoId : '',
@@ -75,6 +108,8 @@ const busy = ref('')
 const review = ref<ReviewRow[]>([])
 const watchedPlaylists = ref<WatchedPlaylist[]>([])
 const followedArtists = ref<FollowedArtist[]>([])
+const activeJobs = ref<Record<string, string>>({})
+const lastPull = ref<LastPull | null>(null)
 const progress = ref<HistoryProgress>({
   active: false,
   stage: 'idle',
@@ -85,12 +120,23 @@ const progress = ref<HistoryProgress>({
 const playlistInput = ref('')
 const playlistAutoQueue = ref(false)
 const artistInput = ref('')
+const artistAutoQueue = ref(false)
+const searchQuery = ref('')
+const sourceFilter = ref<SourceFilter>('all')
+const selectedIds = ref<Set<string>>(new Set())
+const brokenThumbs = reactive<Record<string, boolean>>({})
+
+// Ignored tracks drawer state
+const ignoredOpen = ref(false)
+const ignoredLoading = ref(false)
+const dismissed = ref<DismissedRow[]>([])
 
 // /review/:videoId/pick state
 const pickData = ref<CandidatesResponse | null>(null)
 const pickQuery = ref('')
 
 let pollTimer: ReturnType<typeof setInterval> | undefined
+let jobPollTimer: ReturnType<typeof setInterval> | undefined
 
 function stopPolling() {
   if (pollTimer !== undefined) {
@@ -99,7 +145,23 @@ function stopPolling() {
   }
 }
 
-onBeforeUnmount(stopPolling)
+function stopJobPolling() {
+  if (jobPollTimer !== undefined) {
+    clearInterval(jobPollTimer)
+    jobPollTimer = undefined
+  }
+}
+
+onBeforeUnmount(() => {
+  stopPolling()
+  stopJobPolling()
+})
+
+function formatSyncTime(iso: string | null): string {
+  if (!iso) return 'never synced'
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
+}
 
 function showError(err: unknown, fallback: string) {
   toast.add({
@@ -124,17 +186,50 @@ function startPolling() {
   }, 1000)
 }
 
+function hasPendingReviewJobs(): boolean {
+  return review.value.some((item) => Boolean(activeJobs.value[item.video_id]))
+}
+
+function startJobPolling() {
+  if (jobPollTimer !== undefined) return
+  jobPollTimer = setInterval(async () => {
+    try {
+      const res = await apiGet<ReviewFullResponse>('/api/review/full')
+      applyReviewResponse(res)
+      if (!hasPendingReviewJobs()) {
+        stopJobPolling()
+      }
+    } catch {
+      stopJobPolling()
+    }
+  }, 3000)
+}
+
+function applyReviewResponse(res: ReviewFullResponse) {
+  review.value = res.review
+  watchedPlaylists.value = res.watched_playlists
+  followedArtists.value = res.followed_artists
+  activeJobs.value = res.active_jobs ?? {}
+  lastPull.value = res.last_pull ?? null
+  progress.value = res.history_progress
+  const validIds = new Set(res.review.map((r) => r.video_id))
+  selectedIds.value = new Set([...selectedIds.value].filter((id) => validIds.has(id)))
+  setReviewCount(res.review.length)
+}
+
 async function loadReview() {
   loading.value = true
   error.value = ''
   try {
     const res = await apiGet<ReviewFullResponse>('/api/review/full')
-    review.value = res.review
-    watchedPlaylists.value = res.watched_playlists
-    followedArtists.value = res.followed_artists
-    progress.value = res.history_progress
+    applyReviewResponse(res)
     if (res.history_progress.active) {
       startPolling()
+    }
+    if (hasPendingReviewJobs()) {
+      startJobPolling()
+    } else {
+      stopJobPolling()
     }
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load review'
@@ -164,6 +259,7 @@ watch(
   videoId,
   (id) => {
     stopPolling()
+    stopJobPolling()
     if (id) {
       loadCandidates(id)
     } else {
@@ -173,6 +269,96 @@ watch(
   },
   { immediate: true },
 )
+
+const filteredReview = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  return review.value.filter((item) => {
+    if (sourceFilter.value === 'queued' && !activeJobs.value[item.video_id]) {
+      return false
+    }
+    if (
+      sourceFilter.value !== 'all' &&
+      sourceFilter.value !== 'queued' &&
+      item.source_type !== sourceFilter.value
+    ) {
+      return false
+    }
+    if (!q) return true
+    return (
+      item.heard_artist.toLowerCase().includes(q) ||
+      item.heard_title.toLowerCase().includes(q) ||
+      (item.source_label ?? '').toLowerCase().includes(q)
+    )
+  })
+})
+
+const allFilteredSelected = computed(
+  () =>
+    filteredReview.value.length > 0 &&
+    filteredReview.value.every((item) => selectedIds.value.has(item.video_id)),
+)
+
+function toggleSelectAll(checked: boolean | 'indeterminate') {
+  const next = new Set(selectedIds.value)
+  if (checked === true) {
+    for (const item of filteredReview.value) {
+      next.add(item.video_id)
+    }
+  } else {
+    for (const item of filteredReview.value) {
+      next.delete(item.video_id)
+    }
+  }
+  selectedIds.value = next
+}
+
+function toggleSelected(id: string, checked: boolean | 'indeterminate') {
+  const next = new Set(selectedIds.value)
+  if (checked === true) {
+    next.add(id)
+  } else {
+    next.delete(id)
+  }
+  selectedIds.value = next
+}
+
+function clearSelection() {
+  selectedIds.value = new Set()
+}
+
+function formatSource(item: ReviewRow): string {
+  if (item.source_type === 'history') {
+    return item.source_label ? `History · ${item.source_label}` : 'History'
+  }
+  if (item.source_type === 'playlist') {
+    return item.source_label ? `Playlist · ${item.source_label}` : 'Playlist'
+  }
+  if (item.source_type === 'artist') {
+    return item.source_label ? `Artist · ${item.source_label}` : 'Artist'
+  }
+  return ''
+}
+
+function formatReason(reason: string): string {
+  if (reason === 'weak_match') return 'Weak match'
+  if (reason === 'no_metadata') return 'No metadata'
+  if (reason === 'close_match') return 'Close match'
+  return ''
+}
+
+function ytmWatchUrl(id: string): string {
+  return `https://music.youtube.com/watch?v=${encodeURIComponent(id)}`
+}
+
+function formatDuration(sec?: number | null): string {
+  if (!sec || sec <= 0) return ''
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  const mm = h > 0 ? String(m).padStart(2, '0') : String(m)
+  const ss = String(s).padStart(2, '0')
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+}
 
 async function checkHistoryNow() {
   busy.value = 'pull'
@@ -192,15 +378,20 @@ async function downloadReviewItem(item: ReviewRow, youtubeOnly: boolean) {
   busy.value = key
   try {
     const suffix = youtubeOnly ? 'download-youtube' : 'download'
-    await apiPostJson(`/api/review/${encodeURIComponent(item.video_id)}/${suffix}`)
+    const res = await apiPostJson<{ owned: boolean }>(
+      `/api/review/${encodeURIComponent(item.video_id)}/${suffix}`,
+    )
     toast.add({
-      title: `Queued ${item.heard_title || item.video_id}`,
-      color: 'success',
+      title: res.owned
+        ? `${item.heard_title || item.video_id} already in library`
+        : `Queued ${item.heard_title || item.video_id}`,
+      color: res.owned ? 'neutral' : 'success',
     })
     if (videoId.value) {
       await router.push('/review')
     } else {
       await loadReview()
+      await refreshSidebar('/review')
     }
   } catch (err) {
     showError(err, 'Download failed')
@@ -209,14 +400,93 @@ async function downloadReviewItem(item: ReviewRow, youtubeOnly: boolean) {
   }
 }
 
-async function dismissItem(item: ReviewRow) {
-  busy.value = `dismiss:${item.video_id}`
+async function dismissItem(item: ReviewRow, permanent = false) {
+  busy.value = `${permanent ? 'ignore' : 'dismiss'}:${item.video_id}`
   try {
-    await apiPostJson(`/api/review/${encodeURIComponent(item.video_id)}/dismiss`)
-    toast.add({ title: 'Dismissed', color: 'neutral' })
+    const qs = permanent ? '?permanent=1' : ''
+    await apiPostJson(`/api/review/${encodeURIComponent(item.video_id)}/dismiss${qs}`)
+    toast.add({
+      title: permanent ? 'Ignored permanently' : 'Hidden for now',
+      color: 'neutral',
+    })
     await loadReview()
+    await refreshSidebar('/review')
   } catch (err) {
     showError(err, 'Dismiss failed')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function bulkDownload(youtubeOnly: boolean) {
+  const ids = [...selectedIds.value]
+  if (ids.length === 0) return
+  busy.value = youtubeOnly ? 'bulk-yt' : 'bulk-dl'
+  try {
+    const res = await apiPostJson<{ ok: boolean; queued: number; skipped: number }>(
+      '/api/review/bulk-download',
+      { video_ids: ids, youtube_only: youtubeOnly },
+    )
+    const skippedNote = res.skipped > 0 ? ` (${res.skipped} already in library)` : ''
+    toast.add({
+      title: `Queued ${res.queued} track${res.queued === 1 ? '' : 's'}${skippedNote}`,
+      color: res.queued > 0 ? 'success' : 'neutral',
+    })
+    clearSelection()
+    await loadReview()
+    await refreshSidebar('/review')
+  } catch (err) {
+    showError(err, 'Bulk download failed')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function bulkDismiss(permanent: boolean) {
+  const ids = [...selectedIds.value]
+  if (ids.length === 0) return
+  busy.value = permanent ? 'bulk-ignore' : 'bulk-hide'
+  try {
+    const res = await apiPostJson<{ ok: boolean; dismissed: number }>(
+      '/api/review/bulk-dismiss',
+      { video_ids: ids, permanent },
+    )
+    toast.add({
+      title: permanent
+        ? `Ignored ${res.dismissed} track${res.dismissed === 1 ? '' : 's'}`
+        : `Hid ${res.dismissed} track${res.dismissed === 1 ? '' : 's'}`,
+      color: 'neutral',
+    })
+    clearSelection()
+    await loadReview()
+    await refreshSidebar('/review')
+  } catch (err) {
+    showError(err, 'Bulk dismiss failed')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function openIgnored() {
+  ignoredOpen.value = true
+  ignoredLoading.value = true
+  try {
+    dismissed.value = await apiGet<DismissedRow[]>('/api/review/dismissed')
+  } catch (err) {
+    showError(err, 'Failed to load ignored tracks')
+  } finally {
+    ignoredLoading.value = false
+  }
+}
+
+async function restoreDismissed(id: string) {
+  busy.value = `restore:${id}`
+  try {
+    await apiDelete(`/api/review/dismissed/${encodeURIComponent(id)}`)
+    dismissed.value = dismissed.value.filter((d) => d.video_id !== id)
+    toast.add({ title: 'Restored from ignored list', color: 'success' })
+  } catch (err) {
+    showError(err, 'Failed to restore track')
   } finally {
     busy.value = ''
   }
@@ -245,8 +515,11 @@ async function watchPlaylist() {
 async function syncPlaylists() {
   busy.value = 'sync-playlists'
   try {
-    await apiPostJson('/api/review/playlists/sync')
-    toast.add({ title: 'Playlists synced', color: 'success' })
+    const res = await apiPostJson<SyncResponse>('/api/review/playlists/sync')
+    toast.add({
+      title: `Playlists synced — ${res.added} new`,
+      color: 'success',
+    })
     await loadReview()
   } catch (err) {
     showError(err, 'Failed to sync playlists')
@@ -272,9 +545,16 @@ async function followArtist() {
   if (!artist) return
   busy.value = 'follow-artist'
   try {
-    await apiPostJson('/api/review/artists', { artist })
+    const res = await apiPostJson<{ ok: boolean; warning?: string | null }>('/api/review/artists', {
+      artist,
+      auto_queue: artistAutoQueue.value,
+    })
     artistInput.value = ''
-    toast.add({ title: 'Artist followed', color: 'success' })
+    artistAutoQueue.value = false
+    toast.add({
+      title: res.warning ? res.warning : 'Artist followed',
+      color: res.warning ? 'warning' : 'success',
+    })
     await loadReview()
   } catch (err) {
     showError(err, 'Failed to follow artist')
@@ -286,8 +566,11 @@ async function followArtist() {
 async function syncArtists() {
   busy.value = 'sync-artists'
   try {
-    await apiPostJson('/api/review/artists/sync')
-    toast.add({ title: 'Artists synced', color: 'success' })
+    const res = await apiPostJson<SyncResponse>('/api/review/artists/sync')
+    toast.add({
+      title: `Artists synced — ${res.added} new`,
+      color: 'success',
+    })
     await loadReview()
   } catch (err) {
     showError(err, 'Failed to sync artists')
@@ -314,7 +597,7 @@ async function pickCandidate(candidate: SongCandidate) {
   try {
     await apiPostJson(`/api/review/${encodeURIComponent(videoId.value)}/pick`, {
       chosen_video_id: candidate.video_id,
-      artist: candidate.artists[0] ?? '',
+      artist: candidate.artists.join(', '),
       title: candidate.title,
     })
     toast.add({ title: `Queued ${candidate.title}`, color: 'success' })
@@ -333,6 +616,14 @@ const progressLabel = computed(() => {
   }
   return progress.value.stage === 'fetching' ? 'Fetching history…' : 'Checking…'
 })
+
+const filterOptions: { key: SourceFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'history', label: 'History' },
+  { key: 'playlist', label: 'Playlists' },
+  { key: 'artist', label: 'Artists' },
+  { key: 'queued', label: 'In queue' },
+]
 </script>
 
 <template>
@@ -366,6 +657,15 @@ const progressLabel = computed(() => {
               {{ progressLabel }}
             </UBadge>
             <UButton
+              variant="outline"
+              color="neutral"
+              size="sm"
+              icon="i-lucide-eye-off"
+              @click="openIgnored"
+            >
+              Ignored
+            </UButton>
+            <UButton
               color="primary"
               size="sm"
               icon="i-lucide-refresh-cw"
@@ -382,6 +682,14 @@ const progressLabel = computed(() => {
     <template #body>
       <div class="flex flex-col gap-4">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+
+        <UAlert
+          v-if="!videoId && lastPull?.status === 'failed'"
+          color="warning"
+          variant="subtle"
+          :title="`Last history pull failed (${formatSyncTime(lastPull.started_at)})`"
+          :description="lastPull.error || 'Unknown YouTube Music error'"
+        />
 
         <UCard v-if="!videoId && progress.active">
           <div class="flex flex-col gap-2">
@@ -403,11 +711,28 @@ const progressLabel = computed(() => {
           <template v-else-if="pickData">
             <UCard>
               <div class="flex flex-col gap-3">
-                <div>
-                  <p class="font-medium">
-                    {{ pickData.item.heard_artist }} — {{ pickData.item.heard_title }}
-                  </p>
-                  <p class="text-xs text-muted">{{ pickData.item.reason }}</p>
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <p class="font-medium">
+                      {{ pickData.item.heard_artist }} — {{ pickData.item.heard_title }}
+                    </p>
+                    <p v-if="formatReason(pickData.item.reason)" class="text-xs text-muted">
+                      {{ formatReason(pickData.item.reason) }}
+                    </p>
+                  </div>
+                  <UButton
+                    as="a"
+                    :href="ytmWatchUrl(pickData.item.video_id)"
+                    target="_blank"
+                    rel="noreferrer"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-external-link"
+                    aria-label="Listen on YouTube Music"
+                  >
+                    Listen
+                  </UButton>
                 </div>
                 <form
                   class="flex items-center gap-2"
@@ -448,21 +773,63 @@ const progressLabel = computed(() => {
                   :key="c.video_id"
                   class="py-3 flex items-center justify-between gap-4"
                 >
-                  <div class="min-w-0">
-                    <p class="font-medium text-sm truncate">{{ c.title }}</p>
-                    <p class="text-xs text-muted truncate">
-                      {{ c.artists.join(', ') }}
-                      <template v-if="c.album"> · {{ c.album }}</template>
-                    </p>
+                  <div class="flex items-center gap-3 min-w-0">
+                    <img
+                      v-if="c.thumbnail_url && !brokenThumbs[c.video_id]"
+                      :src="c.thumbnail_url"
+                      alt=""
+                      class="size-10 rounded object-cover shrink-0 bg-elevated"
+                      @error="brokenThumbs[c.video_id] = true"
+                    >
+                    <div
+                      v-else
+                      class="size-10 rounded shrink-0 bg-elevated flex items-center justify-center text-muted"
+                    >
+                      <UIcon name="i-lucide-music" class="size-4" />
+                    </div>
+                    <div class="min-w-0">
+                      <p class="font-medium text-sm truncate flex items-center gap-2">
+                        <span class="truncate">{{ c.title }}</span>
+                        <UBadge
+                          v-for="flag in c.edition_flags || []"
+                          :key="flag"
+                          size="xs"
+                          color="warning"
+                          variant="subtle"
+                        >
+                          {{ flag }}
+                        </UBadge>
+                      </p>
+                      <p class="text-xs text-muted truncate tabular-nums">
+                        {{ c.artists.join(', ') }}
+                        <template v-if="c.album"> · {{ c.album }}</template>
+                        <template v-if="formatDuration(c.duration_seconds)">
+                          · {{ formatDuration(c.duration_seconds) }}
+                        </template>
+                      </p>
+                    </div>
                   </div>
-                  <UButton
-                    size="xs"
-                    color="primary"
-                    :loading="busy === `pick:${c.video_id}`"
-                    @click="pickCandidate(c)"
-                  >
-                    Use this match
-                  </UButton>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <UButton
+                      as="a"
+                      :href="ytmWatchUrl(c.video_id)"
+                      target="_blank"
+                      rel="noreferrer"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-lucide-external-link"
+                      aria-label="Listen on YouTube Music"
+                    />
+                    <UButton
+                      size="xs"
+                      color="primary"
+                      :loading="busy === `pick:${c.video_id}`"
+                      @click="pickCandidate(c)"
+                    >
+                      Use this match
+                    </UButton>
+                  </div>
                 </div>
               </div>
             </UCard>
@@ -473,8 +840,90 @@ const progressLabel = computed(() => {
         <template v-else>
           <UCard>
             <template #header>
-              <div class="flex items-center justify-between">
-                <span class="font-medium text-sm">Needs review ({{ review.length }})</span>
+              <div class="flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5">
+                    <UCheckbox
+                      v-if="filteredReview.length > 0"
+                      :model-value="allFilteredSelected"
+                      aria-label="Select all"
+                      @update:model-value="toggleSelectAll"
+                    />
+                    <span class="font-medium text-sm">Needs review ({{ review.length }})</span>
+                  </div>
+                  <span v-if="lastPull" class="text-xs text-muted">
+                    Last checked {{ formatSyncTime(lastPull.started_at) }}
+                  </span>
+                </div>
+
+                <div v-if="review.length > 0" class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1">
+                    <UButton
+                      v-for="opt in filterOptions"
+                      :key="opt.key"
+                      size="xs"
+                      :color="sourceFilter === opt.key ? 'primary' : 'neutral'"
+                      :variant="sourceFilter === opt.key ? 'subtle' : 'ghost'"
+                      @click="sourceFilter = opt.key"
+                    >
+                      {{ opt.label }}
+                    </UButton>
+                  </div>
+                  <UInput
+                    v-model="searchQuery"
+                    size="xs"
+                    icon="i-lucide-search"
+                    placeholder="Filter tracks..."
+                    class="w-full sm:w-56"
+                  />
+                </div>
+
+                <div
+                  v-if="selectedIds.size > 0"
+                  class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-elevated px-3 py-2"
+                >
+                  <span class="text-xs font-medium">{{ selectedIds.size }} selected</span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UButton
+                      size="xs"
+                      color="primary"
+                      :loading="busy === 'bulk-dl'"
+                      @click="bulkDownload(false)"
+                    >
+                      Download selected
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :loading="busy === 'bulk-yt'"
+                      @click="bulkDownload(true)"
+                    >
+                      YouTube selected
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      :loading="busy === 'bulk-hide'"
+                      @click="bulkDismiss(false)"
+                    >
+                      Hide selected
+                    </UButton>
+                    <UButton
+                      size="xs"
+                      color="error"
+                      variant="ghost"
+                      :loading="busy === 'bulk-ignore'"
+                      @click="bulkDismiss(true)"
+                    >
+                      Ignore selected
+                    </UButton>
+                    <UButton size="xs" color="neutral" variant="ghost" @click="clearSelection">
+                      Clear
+                    </UButton>
+                  </div>
+                </div>
               </div>
             </template>
 
@@ -484,28 +933,73 @@ const progressLabel = computed(() => {
             <p v-else-if="review.length === 0" class="py-6 text-center text-sm text-muted">
               Nothing to review right now.
             </p>
+            <p v-else-if="filteredReview.length === 0" class="py-6 text-center text-sm text-muted">
+              No tracks match the current filter.
+            </p>
             <div v-else class="divide-y divide-default">
               <div
-                v-for="item in review"
+                v-for="item in filteredReview"
                 :key="item.video_id"
                 class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div class="min-w-0">
-                  <p class="font-medium text-sm truncate">
-                    {{ item.heard_artist }} — {{ item.heard_title }}
-                  </p>
-                  <p class="text-xs text-muted">
-                    {{ item.reason }}
-                    <template v-if="item.candidate_artist || item.candidate_title">
-                      · Match: {{ item.candidate_artist }} — {{ item.candidate_title }}
-                    </template>
-                  </p>
+                <div class="flex items-center gap-3 min-w-0">
+                  <UCheckbox
+                    :model-value="selectedIds.has(item.video_id)"
+                    :aria-label="`Select ${item.heard_title}`"
+                    @update:model-value="(v) => toggleSelected(item.video_id, v)"
+                  />
+                  <img
+                    v-if="item.thumbnail_url && !brokenThumbs[item.video_id]"
+                    :src="item.thumbnail_url"
+                    alt=""
+                    class="size-10 rounded object-cover shrink-0 bg-elevated"
+                    @error="brokenThumbs[item.video_id] = true"
+                  >
+                  <div
+                    v-else
+                    class="size-10 rounded shrink-0 bg-elevated flex items-center justify-center text-muted"
+                  >
+                    <UIcon name="i-lucide-music" class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="font-medium text-sm truncate flex items-center gap-2">
+                      <span class="truncate">{{ item.heard_artist }} — {{ item.heard_title }}</span>
+                      <UBadge
+                        v-if="activeJobs[item.video_id]"
+                        size="xs"
+                        color="warning"
+                        variant="subtle"
+                      >
+                        {{ activeJobs[item.video_id] === 'running' ? 'Downloading…' : 'Queued' }}
+                      </UBadge>
+                    </p>
+                    <p class="text-xs text-muted truncate">
+                      <template v-if="formatSource(item)">{{ formatSource(item) }}</template>
+                      <template v-if="formatSource(item) && formatReason(item.reason)"> · </template>
+                      <template v-if="formatReason(item.reason)">{{ formatReason(item.reason) }}</template>
+                      <template v-if="item.candidate_artist || item.candidate_title">
+                        · Match: {{ item.candidate_artist }} — {{ item.candidate_title }}
+                      </template>
+                    </p>
+                  </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <UButton
+                    as="a"
+                    :href="ytmWatchUrl(item.video_id)"
+                    target="_blank"
+                    rel="noreferrer"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-external-link"
+                    aria-label="Listen on YouTube Music"
+                  />
                   <UButton
                     size="xs"
                     color="primary"
+                    :disabled="Boolean(activeJobs[item.video_id])"
                     :loading="busy === `dl:${item.video_id}`"
                     @click="downloadReviewItem(item, false)"
                   >
@@ -515,6 +1009,7 @@ const progressLabel = computed(() => {
                     size="xs"
                     color="neutral"
                     variant="outline"
+                    :disabled="Boolean(activeJobs[item.video_id])"
                     :loading="busy === `yt:${item.video_id}`"
                     @click="downloadReviewItem(item, true)"
                   >
@@ -530,12 +1025,21 @@ const progressLabel = computed(() => {
                   </UButton>
                   <UButton
                     size="xs"
-                    color="error"
+                    color="neutral"
                     variant="ghost"
                     :loading="busy === `dismiss:${item.video_id}`"
-                    @click="dismissItem(item)"
+                    @click="dismissItem(item, false)"
                   >
-                    Dismiss
+                    Hide
+                  </UButton>
+                  <UButton
+                    size="xs"
+                    color="error"
+                    variant="ghost"
+                    :loading="busy === `ignore:${item.video_id}`"
+                    @click="dismissItem(item, true)"
+                  >
+                    Ignore
                   </UButton>
                 </div>
               </div>
@@ -593,6 +1097,7 @@ const progressLabel = computed(() => {
                       <p class="text-xs text-muted truncate">
                         {{ p.playlist_id }}
                         <template v-if="p.auto_queue"> · auto-queue</template>
+                        · {{ formatSyncTime(p.last_synced_at) }}
                       </p>
                     </div>
                     <UButton
@@ -626,20 +1131,23 @@ const progressLabel = computed(() => {
               </template>
 
               <div class="flex flex-col gap-4">
-                <form class="flex items-center gap-2" @submit.prevent="followArtist">
-                  <UInput
-                    v-model="artistInput"
-                    placeholder="Artist name or channel URL"
-                    class="flex-1"
-                  />
-                  <UButton
-                    type="submit"
-                    size="sm"
-                    color="primary"
-                    :loading="busy === 'follow-artist'"
-                  >
-                    Follow
-                  </UButton>
+                <form class="flex flex-col gap-2" @submit.prevent="followArtist">
+                  <div class="flex items-center gap-2">
+                    <UInput
+                      v-model="artistInput"
+                      placeholder="Artist name or channel URL"
+                      class="flex-1"
+                    />
+                    <UButton
+                      type="submit"
+                      size="sm"
+                      color="primary"
+                      :loading="busy === 'follow-artist'"
+                    >
+                      Follow
+                    </UButton>
+                  </div>
+                  <UCheckbox v-model="artistAutoQueue" label="Auto-queue new releases" />
                 </form>
 
                 <p v-if="followedArtists.length === 0" class="text-xs text-muted">
@@ -653,7 +1161,11 @@ const progressLabel = computed(() => {
                   >
                     <div class="min-w-0">
                       <p class="text-sm font-medium truncate">{{ a.name }}</p>
-                      <p class="text-xs text-muted truncate">{{ a.channel_id }}</p>
+                      <p class="text-xs text-muted truncate">
+                        {{ a.channel_id }}
+                        <template v-if="a.auto_queue"> · auto-queue</template>
+                        · {{ formatSyncTime(a.last_synced_at) }}
+                      </p>
                     </div>
                     <UButton
                       size="xs"
@@ -673,4 +1185,38 @@ const progressLabel = computed(() => {
       </div>
     </template>
   </UDashboardPanel>
+
+  <USlideover v-model:open="ignoredOpen" title="Ignored tracks">
+    <template #body>
+      <p v-if="ignoredLoading" class="text-sm text-muted">Loading…</p>
+      <p v-else-if="dismissed.length === 0" class="text-sm text-muted">
+        No permanently ignored tracks.
+      </p>
+      <div v-else class="divide-y divide-default">
+        <div
+          v-for="d in dismissed"
+          :key="d.video_id"
+          class="py-3 flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0">
+            <p class="text-sm font-medium truncate">
+              {{ d.artist || d.title ? `${d.artist} — ${d.title}` : d.video_id }}
+            </p>
+            <p class="text-xs text-muted truncate">
+              {{ d.video_id }} · {{ formatSyncTime(d.created_at) }}
+            </p>
+          </div>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :loading="busy === `restore:${d.video_id}`"
+            @click="restoreDismissed(d.video_id)"
+          >
+            Restore
+          </UButton>
+        </div>
+      </div>
+    </template>
+  </USlideover>
 </template>
