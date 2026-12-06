@@ -9,7 +9,10 @@ data/
 music/
 secrets/
 .DS_Store
-docs/superpowers/
+._*
+.context/compound-engineering/
+docs/superpowers/*
+!docs/superpowers/features.md
 .worktrees/
 node_modules/
 test-results/
