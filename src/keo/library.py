@@ -13,6 +13,7 @@ import re
 import secrets
 import sqlite3
 import threading
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -356,7 +357,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 16
+LATEST_VERSION = 17
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -549,6 +550,60 @@ class Library:
                         "ALTER TABLE followed_artists ADD COLUMN auto_queue INTEGER NOT NULL DEFAULT 0"
                     )
                 self._db.execute("PRAGMA user_version = 16")
+        if version < 17:
+            with self._db:
+                dup_rows = self._db.execute(
+                    "SELECT b.id FROM songs b"
+                    " WHERE b.audio_path IS NULL"
+                    "   AND b.mb_release_group_id IS NOT NULL AND b.mb_release_group_id != ''"
+                    "   AND EXISTS ("
+                    "     SELECT 1 FROM songs o"
+                    "     WHERE o.id != b.id AND o.audio_path IS NOT NULL"
+                    "       AND o.mb_release_group_id = b.mb_release_group_id"
+                    "       AND o.title_key = b.title_key"
+                    "   )"
+                ).fetchall()
+                deleted_ids = [int(r["id"]) for r in dup_rows]
+                if deleted_ids:
+                    placeholders = ", ".join("?" for _ in deleted_ids)
+                    self._db.execute(f"DELETE FROM songs WHERE id IN ({placeholders})", deleted_ids)
+                    self._delete_fts_locked(deleted_ids)
+
+                rg_rows = self._db.execute(
+                    "SELECT id, album, album_key, mb_release_group_id FROM songs"
+                    " WHERE mb_release_group_id IS NOT NULL AND mb_release_group_id != ''"
+                    "   AND album IS NOT NULL AND album != ''"
+                    " ORDER BY id"
+                ).fetchall()
+                by_rg: dict[str, list[sqlite3.Row]] = {}
+                for r in rg_rows:
+                    by_rg.setdefault(str(r["mb_release_group_id"]), []).append(r)
+                for rows in by_rg.values():
+                    if len({r["album"] for r in rows}) <= 1:
+                        continue
+                    counts = Counter(str(r["album"]) for r in rows)
+                    matching_key = {
+                        str(r["album"]) for r in rows if normalize(str(r["album"])) == r["album_key"]
+                    }
+                    majority_album = max(
+                        counts,
+                        key=lambda name: (counts[name], name in matching_key),
+                    )
+                    majority_key = normalize(majority_album)
+                    for r in rows:
+                        if r["album"] != majority_album or r["album_key"] != majority_key:
+                            try:
+                                self._db.execute(
+                                    "UPDATE songs SET album = ?, album_key = ? WHERE id = ?",
+                                    (majority_album, majority_key, r["id"]),
+                                )
+                            except sqlite3.IntegrityError:
+                                self._db.execute(
+                                    "UPDATE songs SET album = ? WHERE id = ?",
+                                    (majority_album, r["id"]),
+                                )
+                            self._sync_fts_locked(int(r["id"]))
+                self._db.execute("PRAGMA user_version = 17")
 
     def _add_album_key_unique(self) -> None:
         song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
@@ -914,29 +969,31 @@ class Library:
                 self._db.execute(
                     "UPDATE songs SET audio_path = ?, audio_mtime = ?, audio_size = ?,"
                     " audio_card = ?, audio_details = ?, has_cover = ?,"
-                    " album = COALESCE(?, album),"
+                    " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
                     " album_artist = COALESCE(?, album_artist),"
-                    " track_number = COALESCE(?, track_number),"
-                    " disc_number = COALESCE(?, disc_number)"
+                    " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
+                    " disc_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
-                        clean_album, norm_album, norm_album, clean_aa, track_number, disc_number, song_id,
+                        clean_album, clean_album, norm_album, norm_album, clean_aa,
+                        track_number, track_number, disc_number, disc_number, song_id,
                     ),
                 )
             except sqlite3.IntegrityError:
                 self._db.execute(
                     "UPDATE songs SET audio_path = ?, audio_mtime = ?, audio_size = ?,"
                     " audio_card = ?, audio_details = ?, has_cover = ?,"
-                    " album = COALESCE(?, album),"
+                    " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_artist = COALESCE(?, album_artist),"
-                    " track_number = COALESCE(?, track_number),"
-                    " disc_number = COALESCE(?, disc_number)"
+                    " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
+                    " disc_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
-                        clean_album, clean_aa, track_number, disc_number, song_id,
+                        clean_album, clean_album, clean_aa,
+                        track_number, track_number, disc_number, disc_number, song_id,
                     ),
                 )
             self._sync_fts_locked(song_id)
@@ -1110,6 +1167,16 @@ class Library:
                     "SELECT * FROM songs WHERE artist_key = ? AND title_key = ? AND album_key = ''",
                     (norm_artist, norm_title),
                 ).fetchone()
+            if row is None and mb_release_group_id:
+                want_tokens = set(norm_artist.split())
+                for cand in self._db.execute(
+                    "SELECT * FROM songs WHERE mb_release_group_id = ? AND title_key = ?",
+                    (mb_release_group_id, norm_title),
+                ).fetchall():
+                    cand_tokens = set((cand["artist_key"] or "").split())
+                    if not want_tokens or not cand_tokens or want_tokens <= cand_tokens or cand_tokens <= want_tokens:
+                        row = cand
+                        break
             if row is None and album:
                 # Match featured-artist local files (e.g. "SOOBIN, tlinh") against main-artist release tracks ("SOOBIN").
                 want_tokens = set(norm_artist.split())

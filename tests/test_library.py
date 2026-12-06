@@ -539,3 +539,127 @@ def test_migrate_v15_to_v16_adds_followed_artists_auto_queue(tmp_path):
     lib.follow_artist("UC2", "Artist 2", auto_queue=True)
     assert {a.channel_id: a.auto_queue for a in lib.list_followed_artists()}["UC2"] is True
 
+
+def test_set_audio_cache_preserves_release_group_album_and_track(library):
+    rg_song = library.add_to_library(
+        "SOOBIN",
+        "Heyyy",
+        album="BẬT NÓ LÊN",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="mb:3630989632",
+        track_number=8,
+        disc_number=1,
+    )
+    library.set_audio_cache(
+        rg_song.id,
+        audio_path="/music/SOOBIN - Heyyy.m4a",
+        mtime=1.0,
+        size=100,
+        card="AAC",
+        details=(),
+        has_cover=True,
+        album="Heyyy",
+        album_artist="SOOBIN",
+        track_number=1,
+        disc_number=2,
+    )
+    loaded = library.get_song(rg_song.id)
+    assert loaded is not None
+    assert loaded.album == "BẬT NÓ LÊN"
+    assert loaded.track_number == 8
+    assert loaded.disc_number == 1
+
+    local_song = library.upsert_scanned_song("Local", "Track", "/music/Local - Track.mp3")
+    library.set_audio_cache(
+        local_song.id,
+        audio_path="/music/Local - Track.mp3",
+        mtime=1.0,
+        size=100,
+        card="MP3",
+        details=(),
+        has_cover=False,
+        album="Scanned LP",
+        track_number=3,
+        disc_number=1,
+    )
+    local_loaded = library.get_song(local_song.id)
+    assert local_loaded is not None
+    assert local_loaded.album == "Scanned LP"
+    assert local_loaded.track_number == 3
+
+
+def test_add_to_library_deduplicates_by_release_group_even_with_drifted_album(library):
+    owned = library.add_to_library(
+        "SOOBIN, tlinh",
+        "Ai Mà Biết Được (feat. tlinh)",
+        album="BẬT NÓ LÊN",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="I6rzjkFVtqM",
+        track_number=6,
+    )
+    library.set_audio_cache(
+        owned.id,
+        audio_path="/music/SOOBIN, tlinh - Ai Mà Biết Được.m4a",
+        mtime=1.0,
+        size=100,
+        card="AAC",
+        details=(),
+        has_cover=True,
+    )
+
+    synced = library.add_to_library(
+        "SOOBIN",
+        "Ai Mà Biết Được (feat. tlinh)",
+        album="Heyyy",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="mb:3630989612",
+        track_number=6,
+    )
+    assert synced.id == owned.id
+    assert len(library.list_songs()) == 1
+
+
+def test_migrate_v16_to_v17_deduplicates_and_restores_album(tmp_path):
+    from keo.library import LATEST_VERSION, SCHEMA
+
+    db = tmp_path / "v16.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(SCHEMA)
+    conn.execute(
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
+        " VALUES (1, 'yt1', 'soobin', 'giá như', 'bật nó lên', 'SOOBIN', 'giá như', 'BẬT NÓ LÊN', 'rg847', 5, '/music/1.m4a')"
+    )
+    conn.execute(
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
+        " VALUES (2, 'mb:82', 'soobin', 'heyyy', 'bật nó lên', 'SOOBIN', 'Heyyy', 'Heyyy', 'rg847', 1, '/music/2.m4a')"
+    )
+    conn.execute(
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
+        " VALUES (3, 'mb:77', 'soobin', 'intro', 'bật nó lên', 'SOOBIN', 'Intro', 'BẬT NÓ LÊN', 'rg847', 1, '/music/3.m4a')"
+    )
+    conn.execute(
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
+        " VALUES (4, 'mb:428', 'soobin', 'giá như', 'heyyy', 'SOOBIN', 'giá như', 'Heyyy', 'rg847', 5, NULL)"
+    )
+    conn.execute(
+        "INSERT INTO songs_fts(rowid, artist, title, album) VALUES"
+        " (1, 'SOOBIN', 'giá như', 'BẬT NÓ LÊN'),"
+        " (2, 'SOOBIN', 'Heyyy', 'Heyyy'),"
+        " (3, 'SOOBIN', 'Intro', 'BẬT NÓ LÊN'),"
+        " (4, 'SOOBIN', 'giá như', 'Heyyy')"
+    )
+    conn.execute("PRAGMA user_version = 16")
+    conn.commit()
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+    songs = {s.id: s for s in lib.list_songs()}
+    assert set(songs) == {1, 2, 3}
+    assert songs[2].album == "BẬT NÓ LÊN"
+    assert 2 in (lib.search_song_ids("bật nó lên") or set())
+    assert 4 not in (lib.search_song_ids("heyyy") or set())
+

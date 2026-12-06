@@ -1551,3 +1551,73 @@ def test_release_group_tracks_disc_number_and_json_library_actions(logged_in, li
     )
     assert linked.status_code == 200
     assert linked.json() == {"ok": True, "video_id": "yt_linked"}
+
+
+def test_sync_album_by_rg_id_prefers_deezer_title_and_avoids_dupes_on_drifted_album(
+    logged_in, library, musicbrainz, tmp_path
+):
+    from keo.deezer import MBTrack
+
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    for idx, (artist, title, alb, trk, vid) in enumerate(
+        (
+            ("SOOBIN", "Heyyy", "Heyyy", 1, "mb:t1"),
+            ("SOOBIN", "giá như", "BẬT NÓ LÊN", 5, "Kx4dmjbOaSU"),
+            ("SOOBIN, tlinh", "Ai Mà Biết Được (feat. tlinh)", "BẬT NÓ LÊN", 6, "I6rzjkFVtqM"),
+        ),
+        start=1,
+    ):
+        f = music / f"s{idx}.m4a"
+        f.write_bytes(b"a")
+        s = library.add_to_library(
+            artist, title, album=alb, album_type="album", mb_release_group_id="847776962", video_id=vid, track_number=trk
+        )
+        library.set_audio_cache(s.id, audio_path=str(f), mtime=1.0, size=1, card="AAC", details=(), has_cover=False)
+
+    musicbrainz.release_tracks["847776962"] = [
+        MBTrack("t1", "Heyyy", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 8, 9, ""),
+        MBTrack("t5", "giá như", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 5, 9, ""),
+        MBTrack("t6", "Ai Mà Biết Được (feat. tlinh)", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 6, 9, ""),
+    ]
+
+    res = logged_in.post(
+        "/api/library/albums/sync",
+        json={"rg_id": "847776962", "album": "Heyyy", "artist": "SOOBIN"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"found": True, "rg_id": "847776962", "album": "BẬT NÓ LÊN", "added": 3}
+
+    lib_data = logged_in.get("/api/library").json()
+    assert len(lib_data["albums"]) == 1
+    alb = lib_data["albums"][0]
+    assert alb["album"] == "BẬT NÓ LÊN"
+    assert alb["track_count"] == 3
+    assert alb["owned_count"] == 3
+    assert alb["missing_count"] == 0
+
+
+def test_collect_rows_merges_finished_job_under_different_video_id(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    audio = music / "SOOBIN - DANCING IN THE DARK.m4a"
+    audio.write_bytes(b"a")
+
+    song = library.add_to_library(
+        "SOOBIN",
+        "DANCING IN THE DARK",
+        album="BẬT NÓ LÊN",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="mb:3630989572",
+        track_number=2,
+    )
+    library.set_audio_cache(song.id, audio_path=str(audio), mtime=1.0, size=1, card="AAC", details=(), has_cover=False)
+
+    old_job = library.enqueue("0gGIxsbeotw", "SOOBIN", "DANCING IN THE DARK", source="review")
+    library.finish(old_job.id, ok=True)
+
+    data = logged_in.get("/api/library?view=all").json()
+    assert len(data["rows"]) == 1
+    assert data["rows"][0]["ident"] == "mb:3630989572"
+    assert data["non_album_rows"] == []

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -242,16 +243,26 @@ def _collect_rows(services) -> list[SimpleNamespace]:
         for job in jobs
         if job.video_id
     }
+    keys_by_name: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for key, jobs in jobs_by_key.items():
+        for job in jobs:
+            ak, tk = normalize(job.artist), normalize(job.title)
+            if ak and tk:
+                keys_by_name.setdefault((ak, tk), []).append(key)
     seen: set[tuple[str, str]] = set()
     rows = []
     for song in services.library.list_songs():
         key = _song_key(song)
         seen.add(key)
-        matched_jobs = jobs_by_key.get(key, [])
+        matched_jobs = list(jobs_by_key.get(key, []))
         if not matched_jobs and song.video_id and song.video_id in key_by_video:
             alt_key = key_by_video[song.video_id]
             seen.add(alt_key)
-            matched_jobs = jobs_by_key.get(alt_key, [])
+            matched_jobs.extend(jobs_by_key.get(alt_key, []))
+        for alt_key in keys_by_name.get((song.artist_key, song.title_key), ()):
+            if alt_key not in seen:
+                seen.add(alt_key)
+                matched_jobs.extend(jobs_by_key.get(alt_key, []))
         rows.append(_row(services, key, matched_jobs, song=song))
     for key, jobs in jobs_by_key.items():
         if key not in seen:
@@ -351,6 +362,8 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
         for r in ordered_rows:
             album_row_keys.add((r.kind, r.ident))
         first = ordered_rows[0]
+        album_counts = Counter(r.album for r in ordered_rows if r.album)
+        album_title = album_counts.most_common(1)[0][0] if album_counts else first.album
         local_cover = next((r.cover for r in ordered_rows if r.cover and r.cover.startswith("/")), "")
         cover_url = next((r.cover_url for r in ordered_rows if r.cover_url), "")
         cover = local_cover or cover_url or next((r.cover for r in ordered_rows if r.cover), "")
@@ -358,7 +371,7 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
         albums.append(
             {
                 "key": f"{ident_part}::{artist_part}",
-                "album": first.album,
+                "album": album_title,
                 "artist": getattr(first, "album_artist", "") or _primary_artist(first.artist) or first.artist,
                 "mb_release_group_id": mb_rg_id,
                 "album_type": album_type or "album",
@@ -969,7 +982,7 @@ def sync_album_from_deezer(request: Request, body: SyncAlbumRequest):
     if not fetched:
         return {"found": False, "rg_id": rg_id, "album": album_query, "added": 0}
 
-    album_name = (matched.title if matched else album_query) or fetched[0].album
+    album_name = (matched.title if matched else "") or fetched[0].album or album_query
     album_type = ((matched.primary_type if matched else "") or fetched[0].album_type or "").lower() or None
     cover_url = (matched.cover_url if matched else None) or fetched[0].cover_url or None
     added = _bookmark_deezer_tracks(

@@ -54,6 +54,9 @@ def test_deezer_artist_release_groups_and_tracks():
     assert [t.track_number for t in tracks] == [1, 2]
     assert tracks[0].track_count == 2
 
+    tracks_with_stale = dz.release_group_tracks("8299", album_title="Stale Title")
+    assert tracks_with_stale[0].album == "1989"
+
 
 def test_deezer_search_and_error_wrapping():
     def fake_fetch(url: str):

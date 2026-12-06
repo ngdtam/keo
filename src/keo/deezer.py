@@ -139,7 +139,7 @@ class Deezer:
         if not raw_tracks:
             return []
         total = len(raw_tracks)
-        resolved_album = album_title or str(data.get("title") or "")
+        resolved_album = str(data.get("title") or "") or album_title
         resolved_type = (album_type or str(data.get("record_type") or "")).lower()
         fallback_artist = str((data.get("artist") or {}).get("name") or artist_name)
         cover = str(data.get("cover_medium") or data.get("cover") or "")
