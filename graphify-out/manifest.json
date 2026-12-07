@@ -114,10 +114,10 @@
     "semantic_hash": "cdff7443a214610277413c584c623c5a"
   },
   "src/keo/jobs.py": {
-    "mtime": 1796488475.4131138,
-    "seen": 1796504555.2162132,
-    "ast_hash": "6e281475bc3040ec6b36d8c57c002743",
-    "semantic_hash": "6e281475bc3040ec6b36d8c57c002743"
+    "mtime": 1796562071.418789,
+    "seen": 1796562108.5203018,
+    "ast_hash": "4cde03dd2d90ebc13d35f301d52aefcb",
+    "semantic_hash": ""
   },
   "src/keo/library.py": {
     "mtime": 1796522233.1911457,
@@ -240,10 +240,10 @@
     "semantic_hash": "6ad02e56e9d675f7be1645138066ea33"
   },
   "src/keo/youtube_dl.py": {
-    "mtime": 1796488418.1181479,
-    "seen": 1796504555.2162294,
-    "ast_hash": "5a4140bdd91477df2a661c2489cbd065",
-    "semantic_hash": "5a4140bdd91477df2a661c2489cbd065"
+    "mtime": 1796562081.056903,
+    "seen": 1796562108.5203292,
+    "ast_hash": "d8d248074f3822d1699b587c51c33f10",
+    "semantic_hash": ""
   },
   "tests/__init__.py": {
     "mtime": 1794072114.1424682,
@@ -414,9 +414,9 @@
     "semantic_hash": "2830c122302b42eea7137b6ac179e8c0"
   },
   "tests/test_youtube_dl.py": {
-    "mtime": 1796520736.1452823,
-    "seen": 1796521206.391878,
-    "ast_hash": "fcb667dcb5bbc0f08234bb1ab3df8e11",
+    "mtime": 1796562081.0772324,
+    "seen": 1796562108.5203638,
+    "ast_hash": "87546957a86519bc32ce4765c795299f",
     "semantic_hash": ""
   },
   "ui/package.json": {
@@ -576,9 +576,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1796522275.2586248,
-    "seen": 1796525219.6784387,
-    "ast_hash": "7845a43717adc445656dc1720d919e4b",
+    "mtime": 1796562081.090038,
+    "seen": 1796562108.5204148,
+    "ast_hash": "9e96e2f52fbcaaebe5a1558377f4fb33",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -642,9 +642,15 @@
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/single-tag-overwrite-and-deezer-sync-duplication.md": {
-    "mtime": 1796522275.2731152,
-    "seen": 1796525219.6784356,
-    "ast_hash": "d6e8e9b55d15059a119ac23f069c1733",
+    "mtime": 1796527429.629411,
+    "seen": 1796562108.5204105,
+    "ast_hash": "eec43e816c4c85bd9482c8f61c270d30",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytdlp-m4a-transcodes-opus-at-453kbps-without-format-selector.md": {
+    "mtime": 1796564805.8987184,
+    "seen": 1796664047.3000197,
+    "ast_hash": "2dae29ed2e3bba9da25d311656b15a56",
     "semantic_hash": ""
   }
 }
