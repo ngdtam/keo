@@ -141,6 +141,9 @@ class Deezer:
         total = len(raw_tracks)
         resolved_album = str(data.get("title") or "") or album_title
         resolved_type = (album_type or str(data.get("record_type") or "")).lower()
+        # Deezer sometimes tags full albums as "single" (e.g. nb_tracks=14).
+        if resolved_type == "single" and total > 6:
+            resolved_type = "album"
         fallback_artist = str((data.get("artist") or {}).get("name") or artist_name)
         cover = str(data.get("cover_medium") or data.get("cover") or "")
 

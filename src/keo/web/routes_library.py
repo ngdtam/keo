@@ -344,8 +344,10 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
     album_row_keys: set[tuple[str, str]] = set()
     for (ident_part, artist_part), group_rows in grouped.items():
         album_type = next(((r.album_type or "").lower() for r in group_rows if r.album_type), "")
-        if album_type == "single":
+        if album_type == "single" and len(group_rows) <= 6:
             continue
+        if album_type == "single":
+            album_type = "album"
         if album_type not in {"album", "ep"} and (
             (group_rows[0].album or "").strip().casefold() == "single"
             or (len(group_rows) == 1 and _is_single_release(group_rows[0]))
@@ -904,7 +906,7 @@ def add_library_album(request: Request, body: AddAlbumRequest):
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     album_name = body.album.strip() or (fetched[0].album if fetched else "")
-    album_type = (body.album_type or (fetched[0].album_type if fetched else "") or "").lower() or None
+    album_type = ((fetched[0].album_type if fetched else "") or body.album_type or "").lower() or None
     cover_url = body.cover_url or (fetched[0].cover_url if fetched else None) or None
 
     added = []
@@ -983,7 +985,7 @@ def sync_album_from_deezer(request: Request, body: SyncAlbumRequest):
         return {"found": False, "rg_id": rg_id, "album": album_query, "added": 0}
 
     album_name = (matched.title if matched else "") or fetched[0].album or album_query
-    album_type = ((matched.primary_type if matched else "") or fetched[0].album_type or "").lower() or None
+    album_type = ((fetched[0].album_type if fetched else "") or (matched.primary_type if matched else "") or "").lower() or None
     cover_url = (matched.cover_url if matched else None) or fetched[0].cover_url or None
     added = _bookmark_deezer_tracks(
         services,

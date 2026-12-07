@@ -96,3 +96,20 @@ def test_deezer_rate_limits_bursts():
     assert len(times) == 3
     assert times[1] - times[0] >= 0.03
     assert times[2] - times[1] >= 0.03
+
+
+def test_release_group_tracks_promotes_mistagged_multi_track_single():
+    def fake_fetch(_url: str):
+        return {
+            "id": 675589651,
+            "title": "Từng Ngày Như Mãi Mãi",
+            "record_type": "single",
+            "artist": {"name": "buitruonglinh"},
+            "cover_medium": "https://dz/cover.jpg",
+            "tracks": {"data": [{"id": i, "title": f"Track {i}", "track_position": i} for i in range(1, 8)]},
+        }
+
+    dz = Deezer(fetcher=fake_fetch)
+    tracks = dz.release_group_tracks("675589651", album_type="Single")
+    assert len(tracks) == 7
+    assert all(t.album_type == "album" for t in tracks)

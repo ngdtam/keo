@@ -1621,3 +1621,23 @@ def test_collect_rows_merges_finished_job_under_different_video_id(logged_in, li
     assert len(data["rows"]) == 1
     assert data["rows"][0]["ident"] == "mb:3630989572"
     assert data["non_album_rows"] == []
+
+
+def test_group_albums_promotes_mistagged_single_with_more_than_six_tracks(logged_in, library):
+    for i in range(1, 8):
+        library.add_to_library(
+            "buitruonglinh",
+            f"Track {i}",
+            album="Từng Ngày Như Mãi Mãi",
+            album_type="single",
+            mb_release_group_id="675589651",
+            video_id=f"mb:btl-{i}",
+            track_number=i,
+        )
+
+    data = logged_in.get("/api/library").json()
+    assert len(data["albums"]) == 1
+    assert data["albums"][0]["album"] == "Từng Ngày Như Mãi Mãi"
+    assert data["albums"][0]["album_type"] == "album"
+    assert data["albums"][0]["track_count"] == 7
+    assert data["non_album_rows"] == []
