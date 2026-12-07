@@ -99,7 +99,7 @@ Always record hard-won problems and non-obvious decisions so future sessions don
 
 ## 7. Verify before you say "done"
 
-Run the checks for the layers you touched (don't add new tooling):
+Run the checks for the layers you touched (don't add new tooling). On Windows, run `uv run pytest`, `docker compose`, `graphify`, and HTTP checks with `BypassSandbox: true` (the Windows sandbox hangs `uv run pytest`):
 
 ```bash
 uv run pytest -q

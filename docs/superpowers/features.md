@@ -49,7 +49,7 @@ Read this file before adding, changing, or removing code so existing features, r
 |---|---|
 | `ReleaseGroup`, `MBTrack`, `DeezerError`, `synthetic_mb_id()` | Immutable metadata dataclasses (`ReleaseGroup` for albums/EPs/singles + `cover_medium` URLs; `MBTrack` for tracklist items including `track_number` and `disc_number`), request failure exception, and stable `mb:` synthetic ID generator. |
 | `Deezer.artist_release_groups(query, limit=50)` | Rate-limited (`0.12s` minimum interval) Deezer artist search returning `(artist_id, artist_name, list[ReleaseGroup])` for their albums/EPs/singles. |
-| `Deezer.release_group_tracks(rg_id, *, album_title="", artist_name="", album_type="")` | Fetches `/album/{rg_id}` tracklist in order with `track_number`, `disc_number`, and `cover_url`, preferring Deezer's canonical album title over fallback `album_title`. |
+| `Deezer.release_group_tracks(rg_id, *, album_title="", artist_name="", album_type="")` | Fetches `/album/{rg_id}` tracklist in order with `track_number`, `disc_number`, and `cover_url`, preferring Deezer's canonical album title over fallback `album_title` and promoting mistagged `"single"` releases with >6 tracks to `"album"`. |
 | `Deezer.search_albums(query, limit=10)` | Searches Deezer albums (`/search/album`) returning `list[ReleaseGroup]`. |
 | `Deezer.search_tracks(query, limit=20)` | Searches Deezer tracks (`/search/track`) returning `list[MBTrack]`. |
 
