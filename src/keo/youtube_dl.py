@@ -135,6 +135,7 @@ def build_yt_dlp_args(
     music_dir: Path,
     *,
     audio_format: str = "mp3",
+    bitrate: str = "auto",
     cookie_file: str | None = None,
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
@@ -145,19 +146,31 @@ def build_yt_dlp_args(
     )
     template_path = str(music_dir / filename)
 
+    b = (bitrate or "").strip()
+    if b.lower() in ("", "auto", "disable"):
+        audio_quality = "256K" if audio_format == "m4a" else "0"
+    else:
+        audio_quality = b
+
     binary = shutil.which("yt-dlp") or "yt-dlp"
     args = [
         binary,
         "--no-progress",
         "--no-simulate",
         "--print", "after_move:filepath",
+    ]
+    if audio_format == "m4a":
+        args.extend(["-f", "bestaudio[ext=m4a]/bestaudio"])
+    elif audio_format == "opus":
+        args.extend(["-f", "bestaudio[acodec=opus]/bestaudio"])
+    args.extend([
         "--extract-audio",
         "--audio-format", audio_format,
-        "--audio-quality", "0",
+        "--audio-quality", audio_quality,
         "--embed-metadata",
         "--embed-thumbnail",
         "-o", template_path,
-    ]
+    ])
     if cookie_file and Path(cookie_file).is_file():
         args.extend(["--cookies", str(cookie_file)])
     if max_duration > 0:
@@ -178,6 +191,7 @@ def download_youtube_audio(
     music_dir: Path,
     *,
     audio_format: str = "mp3",
+    bitrate: str = "auto",
     cookie_file: str | None = None,
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
@@ -190,6 +204,7 @@ def download_youtube_audio(
         title,
         music_dir,
         audio_format=audio_format,
+        bitrate=bitrate,
         cookie_file=cookie_file,
         output_template=output_template,
         max_filename_length=max_filename_length,

@@ -311,6 +311,7 @@ class Worker:
             title=job.title,
             music_dir=music_dir,
             audio_format=audio_format,
+            bitrate=self._spotdl.settings.bitrate,
             cookie_file=self._spotdl.settings.cookie_file if self._spotdl.settings.cookie_file else None,
             output_template=self._spotdl.settings.output_template,
             max_filename_length=self._spotdl.settings.max_filename_length,

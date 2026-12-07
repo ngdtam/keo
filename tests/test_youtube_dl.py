@@ -25,6 +25,8 @@ def test_build_yt_dlp_args_default(tmp_path):
     assert "--extract-audio" in args
     assert "--audio-format" in args
     assert "mp3" in args
+    assert "-f" not in args
+    assert args[args.index("--audio-quality") + 1] == "0"
     assert str(music_dir / "Low G - An Thần.%(ext)s") in args
     assert "https://www.youtube.com/watch?v=abc1234" == args[-1]
     assert "--cookies" not in args
@@ -37,10 +39,33 @@ def test_build_yt_dlp_args_with_cookies(tmp_path):
     args = build_yt_dlp_args(
         "xyz789", "Artist", "Title", music_dir, audio_format="opus", cookie_file=str(cookie_file)
     )
+    assert args[args.index("-f") + 1] == "bestaudio[acodec=opus]/bestaudio"
     assert "--audio-format" in args
     assert "opus" in args
+    assert args[args.index("--audio-quality") + 1] == "0"
     assert "--cookies" in args
     assert str(cookie_file) in args
+
+
+def test_build_yt_dlp_args_prefers_native_m4a_and_honors_bitrate(tmp_path):
+    music_dir = tmp_path / "music"
+    for b in ("disable", "auto"):
+        args = build_yt_dlp_args(
+            "abc1234", "Artist", "Title", music_dir, audio_format="m4a", bitrate=b
+        )
+        assert args[args.index("-f") + 1] == "bestaudio[ext=m4a]/bestaudio"
+        assert args[args.index("--audio-quality") + 1] == "256K"
+
+    args_192 = build_yt_dlp_args(
+        "abc1234", "Artist", "Title", music_dir, audio_format="m4a", bitrate="192k"
+    )
+    assert args_192[args_192.index("--audio-quality") + 1] == "192k"
+
+    args_level = build_yt_dlp_args(
+        "abc1234", "Artist", "Title", music_dir, audio_format="mp3", bitrate="2"
+    )
+    assert "-f" not in args_level
+    assert args_level[args_level.index("--audio-quality") + 1] == "2"
 
 
 def test_download_youtube_audio_success(tmp_path):
