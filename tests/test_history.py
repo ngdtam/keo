@@ -384,3 +384,58 @@ def test_sync_followed_artists_supports_auto_queue(catalog, library, worker):
     assert library.active_job("vid_art_auto") is not None
     assert library.get_review("vid_art_auto") is None
 
+
+def test_scheduler_dynamic_recycle_days_and_persistent_task_guard(catalog, library, worker, spotdl, cookies, tmp_path):
+    import os, time
+
+    music = tmp_path / "music"
+    music.mkdir()
+    recycle = music / ".recycle"
+    recycle.mkdir()
+    aged = recycle / "Aged - Track.mp3"
+    aged.write_bytes(b"audio")
+    ts = time.time() - 5 * 86400
+    os.utime(aged, (ts, ts))
+
+    days_box = [30]
+    scans = []
+    now = datetime.now(ZONE).replace(hour=23, minute=0, second=0, microsecond=0)
+    sched = Scheduler(
+        catalog=catalog,
+        library=library,
+        worker=worker,
+        spotdl=spotdl,
+        cookies=cookies,
+        timezone="Asia/Ho_Chi_Minh",
+        hour=22,
+        clock=lambda: now,
+        music_dir=music,
+        scanner=lambda d, lib: scans.append(d),
+        recycle_days=lambda: days_box[0],
+    )
+    catalog.fail = True
+    sched.tick()
+    assert scans == [music]
+    # Failed history pull must not record history_pull last_run
+    tasks = {t.name: t for t in library.list_tasks()}
+    assert tasks["history_pull"].last_run is None
+    # Dynamic recycle_days=30 kept the 5-day-old file
+    assert aged.is_file()
+
+    # Fresh Scheduler instance on same day must not re-run library_scan
+    sched2 = Scheduler(
+        catalog=catalog,
+        library=library,
+        worker=worker,
+        spotdl=spotdl,
+        cookies=cookies,
+        timezone="Asia/Ho_Chi_Minh",
+        hour=22,
+        clock=lambda: now,
+        music_dir=music,
+        scanner=lambda d, lib: scans.append(d),
+        recycle_days=lambda: days_box[0],
+    )
+    sched2.tick()
+    assert len(scans) == 1
+

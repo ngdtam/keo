@@ -292,12 +292,13 @@ class Scheduler:
         progress: HistoryProgress | None = None,
         music_dir: Path | None = None,
         scanner: Callable[[Path, Library], object] = scan,
-        recycle_days: int = 7,
+        recycle_days: int | Callable[[], int] = 7,
         data_dir: Path | None = None,
         config_path: Path | None = None,
         playlist_sync_limit: int = 200,
     ) -> None:
         zone = ZoneInfo(timezone)
+        self._zone = zone
         self._catalog = catalog
         self._library = library
         self._worker = worker
@@ -308,7 +309,7 @@ class Scheduler:
         self._progress = progress
         self._music_dir = music_dir
         self._scanner = scanner
-        self._recycle_days = recycle_days
+        self._get_recycle_days = recycle_days if callable(recycle_days) else (lambda: recycle_days)
         self._data_dir = data_dir
         self._config_path = config_path
         self._playlist_sync_limit = playlist_sync_limit
@@ -321,24 +322,49 @@ class Scheduler:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
+    def _ran_on_date(self, task_name: str, local_day: date) -> bool:
+        last = self._library.get_task_last_run(task_name)
+        if not last:
+            return False
+        try:
+            dt = datetime.fromisoformat(last)
+        except ValueError:
+            return False
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(self._zone).date() == local_day
+
     def tick(self) -> bool:
         now = self._clock()
+        today = now.date()
         if (
             self._music_dir is not None
             and now.hour >= self._hour
-            and self._last_scan != now.date()
+            and self._last_scan != today
+            and not self._ran_on_date("library_scan", today)
         ):
-            self._last_scan = now.date()
+            self._last_scan = today
             self._scanner(self._music_dir, self._library)
             self._library.record_task_run("library_scan", 24)
-            cleanup_recycle(self._music_dir, self._recycle_days)
+            cleanup_recycle(self._music_dir, self._get_recycle_days(), library=self._library)
             self._library.record_task_run("recycle_sweep", 24)
-        if now.hour >= self._hour and self._last_housekeep != now.date():
-            self._last_housekeep = now.date()
+        if (
+            now.hour >= self._hour
+            and self._last_housekeep != today
+            and not self._ran_on_date("housekeeping", today)
+        ):
+            self._last_housekeep = today
             self._library.housekeep()
+            if self._data_dir is not None:
+                self._library.gc_covers(self._data_dir / "covers")
             self._library.record_task_run("housekeeping", 24)
-        if self._catalog.is_configured() and now.hour >= self._hour and self._last_playlist_sync != now.date():
-            self._last_playlist_sync = now.date()
+        if (
+            self._catalog.is_configured()
+            and now.hour >= self._hour
+            and self._last_playlist_sync != today
+            and not self._ran_on_date("playlist_sync", today)
+        ):
+            self._last_playlist_sync = today
             sync_watched_playlists(
                 catalog=self._catalog,
                 library=self._library,
@@ -346,28 +372,41 @@ class Scheduler:
                 now=now,
                 limit=self._playlist_sync_limit,
             )
-        if self._catalog.is_configured() and now.hour >= self._hour and self._last_artist_sync != now.date():
-            self._last_artist_sync = now.date()
+            self._library.record_task_run("playlist_sync", 24)
+        if (
+            self._catalog.is_configured()
+            and now.hour >= self._hour
+            and self._last_artist_sync != today
+            and not self._ran_on_date("artist_sync", today)
+        ):
+            self._last_artist_sync = today
             sync_followed_artists(
                 catalog=self._catalog, library=self._library, worker=self._worker, now=now
             )
-        if self._data_dir is not None and now.hour >= self._hour and self._last_backup != now.date():
-            self._last_backup = now.date()
+            self._library.record_task_run("artist_sync", 24)
+        if (
+            self._data_dir is not None
+            and now.hour >= self._hour
+            and self._last_backup != today
+            and not self._ran_on_date("backup", today)
+        ):
+            self._last_backup = today
             last = last_backup_date(self._data_dir)
-            if last is None or (now.date() - last).days >= 7:
-                backup_data(self._data_dir, self._config_path, today=now.date())
+            if last is None or (today - last).days >= 7:
+                backup_data(self._data_dir, self._config_path, today=today)
                 self._library.record_task_run("backup", 168)
         if not self._catalog.is_configured():
             return False
         if not is_due(now, self._hour, self._library, self._last_attempt):
             return False
-        self._last_attempt = now.date()
+        if self._progress is not None and not self._progress.try_start_fetching():
+            return False
+        self._last_attempt = today
         run_pull(
             catalog=self._catalog, library=self._library,
             worker=self._worker, spotdl=self._spotdl, cookies=self._cookies, now=now,
             progress=self._progress,
         )
-        self._library.record_task_run("history_pull", 24)
         return True
 
     def start(self) -> None:

@@ -201,3 +201,44 @@ def test_concurrent_config_writes_preserve_all_updates(env, tmp_path):
     assert loaded.recycle_days == 14
     assert loaded.notify_url == "https://ntfy.sh/keo"
     assert loaded.media_refresh_url == "http://navidrome:4533/rest/startScan"
+
+
+def test_charts_country_validation_and_persistence(env, tmp_path):
+    from keo.config import save_charts_country
+
+    cfg = Path(env["KEO_CONFIG"])
+    assert save_charts_country(cfg, "jp") == "JP"
+    assert load_settings(env).charts_country == "JP"
+
+    cfg.write_text('charts_country = "INVALID"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="charts_country"):
+        load_settings(env)
+
+
+def test_atomic_write_bytes_falls_back_in_place_for_single_file_bind_mounts(tmp_path, monkeypatch):
+    import errno
+    import os
+    import tempfile
+    from keo.config import atomic_write_bytes
+
+    target = tmp_path / "keo.toml"
+    target.write_bytes(b"old\n")
+
+    def deny_tmp(*args, **kwargs):
+        raise PermissionError(errno.EACCES, "Permission denied", str(tmp_path / ".keo.toml.x.tmp"))
+
+    with monkeypatch.context() as m:
+        m.setattr(tempfile, "NamedTemporaryFile", deny_tmp)
+        atomic_write_bytes(target, b"after-eacces\n", mode=0o600)
+    assert target.read_bytes() == b"after-eacces\n"
+
+    def busy_replace(src, dst):
+        raise OSError(errno.EBUSY, "Device or resource busy", str(src), None, str(dst))
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "replace", busy_replace)
+        atomic_write_bytes(target, b"after-ebusy\n", mode=0o600)
+    assert target.read_bytes() == b"after-ebusy\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["keo.toml"]
+
+

@@ -1,6 +1,6 @@
 import pytest
 
-from keo.match import Name, is_close, normalize
+from keo.match import Name, clean_title, is_close, normalize
 
 
 @pytest.mark.parametrize(
@@ -43,3 +43,21 @@ def test_different_title_is_not_close():
 
 def test_empty_artist_is_not_close():
     assert not is_close(Name("", "Lạc Trôi"), Name("Sơn Tùng M-TP", "Lạc Trôi"))
+
+
+def test_clean_title_strips_mv_noise_and_artist_prefix():
+    assert (
+        clean_title("MIN x ĐEN VÂU - VÌ YÊU CỨ ĐÂM ĐẦU | OFFICIAL MUSIC VIDEO", "MIN")
+        == "VÌ YÊU CỨ ĐÂM ĐẦU"
+    )
+    assert clean_title("MỘNG YU - AMEE x MCK | Official Music Video (‘MỘNGMEE’ mini album)", "AMEE") == "MỘNG YU - AMEE x MCK"
+    assert clean_title("Song (Official Audio) [MV]") == "Song"
+    # Preserves edition markers and non-matching prefixes
+    assert clean_title("Em Iu - (Kirimi Remix)", "Prod Kirimi") == "Em Iu - (Kirimi Remix)"
+    assert clean_title("Song (Live)") == "Song (Live)"
+
+
+def test_is_close_matches_mv_title_against_clean_spotify_title():
+    heard = Name("MIN", "MIN x ĐEN VÂU - VÌ YÊU CỨ ĐÂM ĐẦU | OFFICIAL MUSIC VIDEO")
+    candidate = Name("MIN, Đen, JustaTee", "Vì Yêu Cứ Đâm Đầu")
+    assert is_close(heard, candidate)

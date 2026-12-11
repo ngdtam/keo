@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from keo.audio_info import cover_bytes, load
@@ -44,14 +44,16 @@ def _live(jobs: list[Job]) -> str | None:
     return None
 
 
-def _indicator(live: str | None, path: Path | None, *, has_jobs: bool = True) -> tuple[str, str]:
+def _indicator(
+    live: str | None, path: Path | None, *, has_jobs: bool = True, file_state: str | None = None
+) -> tuple[str, str]:
     if live:
         return "yellow", live
-    if path is not None and path.is_file():
+    if path is not None:
         return "green", "On disk"
-    if not has_jobs:
-        return "blue", "Bookmarked"
-    return "red", "Missing"
+    if file_state == "missing" or has_jobs:
+        return "red", "Missing"
+    return "blue", "Bookmarked"
 
 
 def _groups(jobs: list[Job]) -> list[tuple[tuple[str, str], list[Job]]]:
@@ -74,21 +76,52 @@ def _song_key(song: Song) -> tuple[str, str]:
     return ("song", str(song.id))
 
 
-def _known_file(services, ident: str, jobs: list[Job], song: Song | None = None) -> Path | None:
+def _known_file(
+    services,
+    ident: str,
+    jobs: list[Job],
+    song: Song | None = None,
+    *,
+    verify_disk: bool = True,
+    music_root: Path | None = None,
+) -> Path | None:
     music = services.music_dir
     raw = song.audio_path if song is not None else services.library.audio_path(ident)
     if not raw or music is None:
         return None
     path = Path(raw)
+    if (
+        not verify_disk
+        and song is not None
+        and song.has_cover is not None
+        and song.audio_size is not None
+    ):
+        root = music_root if music_root is not None else music.resolve()
+        if path.is_relative_to(root) or path.is_relative_to(music):
+            return path
+        return None
     if inside_music(music, path) and path.is_file():
         return path
     return None
 
 
-def _row(services, key: tuple[str, str], jobs: list[Job], song: Song | None = None) -> SimpleNamespace:
+def _row(
+    services,
+    key: tuple[str, str],
+    jobs: list[Job],
+    song: Song | None = None,
+    *,
+    verify_disk: bool = True,
+    music_root: Path | None = None,
+) -> SimpleNamespace:
     kind, ident = key
-    path = _known_file(services, ident, jobs, song=song)
-    color, label = _indicator(_live(jobs), path, has_jobs=bool(jobs))
+    path = _known_file(services, ident, jobs, song=song, verify_disk=verify_disk, music_root=music_root)
+    color, label = _indicator(
+        _live(jobs),
+        path,
+        has_jobs=bool(jobs),
+        file_state=song.file_state if song is not None else None,
+    )
     href = f"/library/{kind}/{ident}"
     artist = song.artist if song is not None else jobs[0].artist
     title = song.title if song is not None else jobs[0].title
@@ -184,14 +217,38 @@ def _cached_cover(services, path: Path, cache_stamp: int) -> tuple[bytes, str] |
     return cover_bytes(path)
 
 
-def _song_cover_response(services, kind: str, ident: str, request: Request | None = None) -> Response:
+def _resolve_song_audio_path(services, kind: str, ident: str) -> tuple[Song | None, Path | None]:
     if kind not in ("spotify", "video", "song"):
         raise HTTPException(status_code=404, detail="Not found")
     song = services.library.get_song_by_identifier(kind, ident)
     jobs = [] if song is not None else _matching_jobs(services, kind, ident)
     if not jobs and song is None:
         raise HTTPException(status_code=404, detail="Unknown song")
-    path = _known_file(services, ident, jobs, song=song)
+    return song, _known_file(services, ident, jobs, song=song)
+
+
+_AUDIO_MIME = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".opus": "audio/ogg",
+    ".ogg": "audio/ogg",
+    ".flac": "audio/flac",
+    ".wav": "audio/wav",
+}
+
+
+def _song_stream_response(services, kind: str, ident: str) -> FileResponse:
+    _, path = _resolve_song_audio_path(services, kind, ident)
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Audio file not found")
+    if services.music_dir is not None and not inside_music(services.music_dir, path):
+        raise HTTPException(status_code=404, detail="Audio file not found")
+    media_type = _AUDIO_MIME.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(path, media_type=media_type, filename=path.name)
+
+
+def _song_cover_response(services, kind: str, ident: str, request: Request | None = None) -> Response:
+    song, path = _resolve_song_audio_path(services, kind, ident)
     if path is None:
         raise HTTPException(status_code=404, detail="No cover")
     stamp = int(song.audio_mtime * 1000) if (song is not None and song.audio_mtime is not None) else path.stat().st_mtime_ns
@@ -216,26 +273,56 @@ def _target_kbps(bitrate: str) -> int:
     return int(match.group(1)) if match else 0
 
 
+def _quality_tier(fmt: str, kbps: int) -> int:
+    if fmt in {"flac", "wav", "alac"}:
+        return 100
+    if fmt == "opus" and (kbps >= 192 or kbps == 0):
+        return 80
+    if fmt in {"m4a", "aac", "ogg"} and (kbps >= 240 or kbps == 0):
+        return 80
+    if fmt == "mp3" and kbps >= 300:
+        return 75
+    if kbps >= 180 or (fmt == "opus" and kbps >= 120):
+        return 60
+    return 40
+
+
 def _is_upgradable(row: SimpleNamespace, settings) -> bool:
     if not row.path or not row.quality:
         return False
     quality = row.quality.lower()
+    actual_fmt = quality.split("·", 1)[0].strip()
+    if actual_fmt == "aac":
+        actual_fmt = "m4a"
+    elif actual_fmt == "mpeg audio":
+        actual_fmt = "mp3"
+    kbps_match = re.search(r"(\d+)\s*kbps", quality)
+    actual_kbps = int(kbps_match.group(1)) if kbps_match else 0
+
     target_fmt = (settings.format or "").strip().lower()
-    if target_fmt:
-        actual_fmt = quality.split("·", 1)[0].strip()
-        if actual_fmt == "aac":
-            actual_fmt = "m4a"
-        if actual_fmt and actual_fmt != target_fmt:
-            return True
-    target_kbps = _target_kbps(settings.bitrate)
-    if target_kbps > 0:
-        match = re.search(r"(\d+)\s*kbps", quality)
-        if match and int(match.group(1)) < target_kbps - 16:
-            return True
+    explicit_kbps = _target_kbps(settings.bitrate)
+    if explicit_kbps > 0:
+        eff_target_kbps = explicit_kbps
+    elif target_fmt == "mp3":
+        eff_target_kbps = 320
+    else:
+        eff_target_kbps = 256
+
+    actual_tier = _quality_tier(actual_fmt, actual_kbps)
+    target_tier = _quality_tier(target_fmt, eff_target_kbps)
+    if actual_tier > target_tier:
+        return False
+    if actual_tier < target_tier:
+        return True
+    if target_fmt and actual_fmt and actual_fmt != target_fmt:
+        return True
+    if explicit_kbps > 0 and actual_kbps > 0 and actual_kbps < explicit_kbps - 16:
+        return True
     return False
 
 
 def _collect_rows(services) -> list[SimpleNamespace]:
+    music_root = services.music_dir.resolve() if services.music_dir is not None else None
     jobs_by_key = dict(_groups(services.library.list_jobs(limit=1000)))
     key_by_video = {
         job.video_id: key
@@ -263,10 +350,10 @@ def _collect_rows(services) -> list[SimpleNamespace]:
             if alt_key not in seen:
                 seen.add(alt_key)
                 matched_jobs.extend(jobs_by_key.get(alt_key, []))
-        rows.append(_row(services, key, matched_jobs, song=song))
+        rows.append(_row(services, key, matched_jobs, song=song, verify_disk=False, music_root=music_root))
     for key, jobs in jobs_by_key.items():
         if key not in seen:
-            rows.append(_row(services, key, jobs))
+            rows.append(_row(services, key, jobs, verify_disk=False, music_root=music_root))
     return rows
 
 
@@ -557,17 +644,16 @@ def _bulk_library_items(services, action: str, items: list[str]) -> None:
         if not jobs and song is None:
             continue
         if action == "redownload":
-            if kind in ("spotify", "video"):
-                try:
-                    _redownload(services, kind, ident, jobs, allow_upgrade=True)
-                except HTTPException:
-                    continue
+            try:
+                _redownload(services, kind, ident, jobs, allow_upgrade=True)
+            except HTTPException:
+                continue
         elif action == "delete":
             if any(job.status in {"queued", "running"} for job in jobs):
                 continue
             path = _known_file(services, ident, jobs, song=song)
             if path is not None and services.music_dir is not None and inside_music(services.music_dir, path):
-                move_to_recycle(services.music_dir, path)
+                move_to_recycle(services.music_dir, path, library=services.library)
             if kind == "spotify":
                 services.library.forget_spotify(ident)
                 services.library.drop_spotify_jobs(ident)
@@ -607,7 +693,7 @@ def _delete_trash_item(services, name: str) -> None:
     if services.music_dir is None:
         return
     try:
-        delete_from_recycle(services.music_dir, name)
+        delete_from_recycle(services.music_dir, name, library=services.library)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -616,7 +702,7 @@ def _delete_trash_item(services, name: str) -> None:
 
 def _empty_trash(services) -> None:
     if services.music_dir is not None:
-        empty_recycle(services.music_dir)
+        empty_recycle(services.music_dir, library=services.library)
 
 
 def _song_view(services, kind: str, ident: str) -> tuple[SimpleNamespace, list[SimpleNamespace]]:
@@ -657,17 +743,21 @@ def _delete_song_item(services, kind: str, ident: str, scope: str = "") -> None:
     if path is not None and (music is None or not inside_music(music, path)):
         raise HTTPException(status_code=400, detail="Path is outside the music folder")
     if path is not None and path.is_file():
-        move_to_recycle(music, path)
-    if kind == "spotify":
-        services.library.forget_spotify(ident)
-        if scope == "library":
+        move_to_recycle(music, path, library=services.library)
+    if scope == "library":
+        if kind == "spotify":
+            services.library.forget_spotify(ident)
             services.library.drop_spotify_jobs(ident)
-    elif kind == "video":
-        services.library.forget_video(ident)
-        if scope == "library":
+        elif kind == "video":
+            services.library.forget_video(ident)
             services.library.drop_video_jobs(ident)
-    elif scope == "library" and song is not None:
-        services.library.forget_song(song.id)
+        elif song is not None:
+            services.library.forget_song(song.id)
+    else:
+        if song is not None:
+            services.library.set_song_audio_path(song.id, None, file_state="missing")
+        if kind == "spotify" or (song is not None and song.spotify_id):
+            services.library.drop_archive_track((song.spotify_id if song is not None else None) or ident)
     label = f"{song.artist} - {song.title}" if song is not None else (f"{jobs[0].artist} - {jobs[0].title}" if jobs else ident)
     services.library.record_event(label, "deleted", scope)
 
@@ -682,7 +772,7 @@ def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgra
             if not allow_upgrade:
                 raise HTTPException(status_code=409, detail="The file is already on disk.")
             if services.music_dir is not None and inside_music(services.music_dir, path):
-                move_to_recycle(services.music_dir, path)
+                move_to_recycle(services.music_dir, path, library=services.library)
         require_download(services)
         if song.audio_path is not None:
             services.library.set_song_audio_path(song.id, None)
@@ -714,7 +804,7 @@ def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgra
         if not allow_upgrade:
             raise HTTPException(status_code=409, detail="The file is already on disk.")
         if services.music_dir is not None and inside_music(services.music_dir, path):
-            move_to_recycle(services.music_dir, path)
+            move_to_recycle(services.music_dir, path, library=services.library)
     require_download(services)
     if song is not None:
         if song.audio_path is not None:
@@ -765,19 +855,18 @@ def _upgrade_all(services) -> int:
         if not _is_upgradable(row, settings):
             continue
         jobs = jobs_by_key.get((row.kind, row.ident), [])
-        if jobs:
-            try:
-                _redownload(services, row.kind, row.ident, jobs, allow_upgrade=True)
-                count += 1
-            except HTTPException:
-                continue
+        try:
+            _redownload(services, row.kind, row.ident, jobs, allow_upgrade=True)
+            count += 1
+        except HTTPException:
+            continue
     return count
 
 
 @router.post("/api/library/spotify/{spotify_id}/download", **API)
 def download_spotify(request: Request, spotify_id: str):
     services = get_services(request)
-    jobs = [job for job in services.library.list_jobs() if job.spotify_id == spotify_id]
+    jobs = _matching_jobs(services, "spotify", spotify_id)
     return _redownload(services, "spotify", spotify_id, jobs)
 
 
@@ -785,8 +874,8 @@ def download_spotify(request: Request, spotify_id: str):
 def download_video(request: Request, video_id: str):
     services = get_services(request)
     jobs = [
-        job for job in services.library.list_jobs()
-        if job.spotify_id is None and job.video_id == video_id
+        job for job in _matching_jobs(services, "video", video_id)
+        if job.spotify_id is None
     ]
     return _redownload(services, "video", video_id, jobs)
 
@@ -1010,6 +1099,7 @@ def release_group_tracks_route(request: Request, rg_id: str):
     songs_with_audio = [s for s in services.library.list_songs() if s.audio_path]
     owned_vids = {s.video_id for s in songs_with_audio if s.video_id}
     owned_keys = {(s.artist_key, s.title_key) for s in songs_with_audio}
+    active_vids = services.library.active_job_video_ids()
 
     tracks = []
     for tr in mb_tracks:
@@ -1018,7 +1108,7 @@ def release_group_tracks_route(request: Request, rg_id: str):
             (bool(mb_vid) and mb_vid in owned_vids)
             or (normalize(tr.artist), normalize(tr.title)) in owned_keys
         )
-        active = bool(mb_vid and services.library.active_job(mb_vid) is not None)
+        active = bool(mb_vid and mb_vid in active_vids)
         tracks.append(
             {
                 "recording_id": tr.recording_id,
@@ -1031,6 +1121,7 @@ def release_group_tracks_route(request: Request, rg_id: str):
                 "disc_number": tr.disc_number,
                 "track_count": tr.track_count,
                 "cover_url": tr.cover_url,
+                "preview_url": tr.preview_url,
                 "owned": owned,
                 "active": active,
             }
@@ -1108,6 +1199,7 @@ def check_artist_releases(request: Request, artist: str = ""):
 
     tracks = []
     owned_count = 0
+    active_vids = services.library.active_job_video_ids()
     for row in songs:
         artists_str = row.all_artists or resolved_name or query
         owned = services.library.is_owned(row.video_id, artists_str, row.title)
@@ -1121,7 +1213,7 @@ def check_artist_releases(request: Request, artist: str = ""):
                 "album": row.album or "",
                 "in_album": bool(row.album),
                 "owned": owned,
-                "active": services.library.active_job(row.video_id) is not None,
+                "active": row.video_id in active_vids,
             }
         )
     return {

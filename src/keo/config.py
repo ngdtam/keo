@@ -6,8 +6,11 @@ exits on ConfigError, so every message names the setting to fix.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
+import tempfile
 import threading
 import tomllib
 from collections.abc import Mapping
@@ -32,7 +35,9 @@ DEFAULT_HOUR = 22
 DEFAULT_RECYCLE_DAYS = 7
 DEFAULT_MAX_FALLBACK_DURATION = 600
 DEFAULT_PLAYLIST_SYNC_LIMIT = 200
+DEFAULT_CHARTS_COUNTRY = "VN"
 RECYCLE_DAYS = ("0", "3", "7", "14", "30", "90")
+CHARTS_COUNTRIES = ("VN", "US", "GB", "JP", "KR", "ZZ")
 
 
 class ConfigError(Exception):
@@ -85,6 +90,8 @@ class Settings:
     media_refresh_url: str = ""
     max_fallback_duration: int = DEFAULT_MAX_FALLBACK_DURATION
     playlist_sync_limit: int = DEFAULT_PLAYLIST_SYNC_LIMIT
+    disable_query_apikey: bool = False
+    charts_country: str = DEFAULT_CHARTS_COUNTRY
 
 
 _DEFAULT_SPOTDL = SpotdlSettings()
@@ -98,6 +105,8 @@ _ALLOWED = {
     "media_refresh_url",
     "max_fallback_duration",
     "playlist_sync_limit",
+    "disable_query_apikey",
+    "charts_country",
 }
 
 
@@ -123,7 +132,17 @@ def load_settings(env: Mapping[str, str]) -> Settings:
             "KEO_YTM_CLIENT_SECRET are required"
         )
     config_path = Path(env.get("KEO_CONFIG", "/config/keo.toml"))
-    spotdl, hour, recycle_days, notify_url, media_refresh_url, max_fallback_duration, playlist_sync_limit = _load_file(config_path)
+    (
+        spotdl,
+        hour,
+        recycle_days,
+        notify_url,
+        media_refresh_url,
+        max_fallback_duration,
+        playlist_sync_limit,
+        disable_query_apikey,
+        charts_country,
+    ) = _load_file(config_path)
     return Settings(
         token=token,
         music_dir=music_dir,
@@ -140,6 +159,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         media_refresh_url=media_refresh_url,
         max_fallback_duration=max_fallback_duration,
         playlist_sync_limit=playlist_sync_limit,
+        disable_query_apikey=disable_query_apikey,
+        charts_country=charts_country,
     )
 
 
@@ -167,7 +188,7 @@ def _zone(value: str) -> str:
     return name
 
 
-def _load_file(path: Path) -> tuple[SpotdlSettings, int, int]:
+def _load_file(path: Path) -> tuple[SpotdlSettings, int, int, str, str, int, int, bool, str]:
     data: dict[str, Any] = {}
     if path.is_file():
         try:
@@ -210,6 +231,14 @@ def _load_file(path: Path) -> tuple[SpotdlSettings, int, int]:
     )
     if playlist_sync_limit < 0:
         raise ConfigError("keo.toml: playlist_sync_limit must be 0 or greater")
+    disable_query_apikey = _coerce(
+        "disable_query_apikey",
+        data.get("disable_query_apikey", False),
+        False,
+    )
+    charts_country = _validate_charts_country(
+        _coerce("charts_country", data.get("charts_country", DEFAULT_CHARTS_COUNTRY), DEFAULT_CHARTS_COUNTRY)
+    )
     return (
         spotdl,
         hour,
@@ -218,7 +247,16 @@ def _load_file(path: Path) -> tuple[SpotdlSettings, int, int]:
         media_refresh_url,
         max_fallback_duration,
         playlist_sync_limit,
+        disable_query_apikey,
+        charts_country,
     )
+
+
+def _validate_charts_country(raw: str) -> str:
+    code = raw.strip().upper()
+    if not re.fullmatch(r"[A-Z]{2}", code):
+        raise ConfigError("keo.toml: charts_country must be a 2-letter ISO code (e.g. VN, US, ZZ)")
+    return code
 
 
 def _coerce(name: str, value: Any, default: Any) -> Any:
@@ -339,14 +377,45 @@ def apply_choice(settings: SpotdlSettings, name: str, value: str) -> SpotdlSetti
 _CONFIG_LOCK = threading.Lock()
 
 
+def atomic_write_bytes(path: Path, data: bytes, *, mode: int | None = None) -> None:
+    """Write bytes atomically via temp file + fsync + os.replace, with in-place fallback for bind mounts."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp:
+            tmp_path = Path(tmp.name)
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        if mode is not None and os.name != "nt":
+            os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+        tmp_path = None
+    except OSError as exc:
+        if exc.errno not in (errno.EACCES, errno.EPERM, errno.EBUSY, errno.EXDEV) or not path.is_file():
+            raise
+        # Single-file Docker bind mounts disallow sibling temp creation or os.replace(EBUSY); overwrite in place.
+        with open(path, "wb") as dst:
+            dst.write(data)
+            dst.flush()
+            os.fsync(dst.fileno())
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
 def save_cookie_file(path: Path, settings: SpotdlSettings, cookie_path: Path) -> SpotdlSettings:
     updated = replace(settings, cookie_file=str(cookie_path))
     with _CONFIG_LOCK:
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        path.write_text(
-            _replace_assignment(text, "cookie_file", _render("cookie_file", updated.cookie_file)),
-            encoding="utf-8",
-        )
+        content = _replace_assignment(text, "cookie_file", _render("cookie_file", updated.cookie_file))
+        atomic_write_bytes(path, content.encode("utf-8"), mode=0o600)
     return updated
 
 
@@ -354,7 +423,8 @@ def save_choice(path: Path, settings: SpotdlSettings, name: str, value: str) -> 
     updated = apply_choice(settings, name, value)
     with _CONFIG_LOCK:
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        path.write_text(_replace_assignment(text, name, _render(name, getattr(updated, name))), encoding="utf-8")
+        content = _replace_assignment(text, name, _render(name, getattr(updated, name)))
+        atomic_write_bytes(path, content.encode("utf-8"), mode=0o600)
     return updated
 
 
@@ -364,8 +434,18 @@ def save_recycle_days(path: Path, value: str) -> int:
     days = int(value)
     with _CONFIG_LOCK:
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
-        path.write_text(_replace_assignment(text, "recycle_days", _render("recycle_days", days)), encoding="utf-8")
+        content = _replace_assignment(text, "recycle_days", _render("recycle_days", days))
+        atomic_write_bytes(path, content.encode("utf-8"), mode=0o600)
     return days
+
+
+def save_charts_country(path: Path, value: str) -> str:
+    code = _validate_charts_country(value)
+    with _CONFIG_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        content = _replace_assignment(text, "charts_country", _render("charts_country", code))
+        atomic_write_bytes(path, content.encode("utf-8"), mode=0o600)
+    return code
 
 
 def save_integrations(path: Path, notify_url: str, media_refresh_url: str) -> tuple[str, str]:
@@ -378,7 +458,7 @@ def save_integrations(path: Path, notify_url: str, media_refresh_url: str) -> tu
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
         text = _replace_assignment(text, "notify_url", _render("notify_url", notify))
         text = _replace_assignment(text, "media_refresh_url", _render("media_refresh_url", refresh))
-        path.write_text(text, encoding="utf-8")
+        atomic_write_bytes(path, text.encode("utf-8"), mode=0o600)
     return notify, refresh
 
 

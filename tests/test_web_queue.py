@@ -494,3 +494,31 @@ def test_api_downloads_synthesizes_mb_video_id_from_recording_id(client, auth):
     assert res2.status_code == 200
     assert res2.json()["job"]["video_id"].startswith("mb:")
 
+
+def test_api_downloads_batch_queues_missing_skips_owned_and_caps_size(client, auth, library):
+    library.mark_owned("v_owned", "Owned Artist", "Owned Title", "sp_owned")
+    res = client.post(
+        "/api/downloads/batch",
+        headers=auth,
+        json={
+            "items": [
+                {"video_id": "v_owned", "title": "Owned Title", "artists": ["Owned Artist"]},
+                {"recording_id": "rec_a", "title": "Track A", "artists": ["Artist"], "allow_missing": True},
+                {"video_id": "v_b", "title": "Track B", "artists": ["Artist"]},
+            ]
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["owned"] == 1
+    assert data["queued"] == 2
+    assert [j["video_id"] for j in data["jobs"]] == ["mb:rec_a", "v_b"]
+
+    too_many = client.post(
+        "/api/downloads/batch",
+        headers=auth,
+        json={"items": [{"title": f"T{i}", "artists": ["A"]} for i in range(201)]},
+    )
+    assert too_many.status_code == 422
+
+

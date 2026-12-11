@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
-_cache: dict[tuple[str, int, int], "AudioView | None"] = {}
+_CACHE_MAX_SIZE = 2048
+_cache: OrderedDict[tuple[str, int, int], "AudioView | None"] = OrderedDict()
 _lock = threading.Lock()
 
 
@@ -158,6 +160,7 @@ def load(path: Path) -> AudioView | None:
         return None
     with _lock:
         if key in _cache:
+            _cache.move_to_end(key)
             return _cache[key]
     try:
         view = _parse(path)
@@ -171,6 +174,9 @@ def load(path: Path) -> AudioView | None:
         view = None
     with _lock:
         _cache[key] = view
+        _cache.move_to_end(key)
+        while len(_cache) > _CACHE_MAX_SIZE:
+            _cache.popitem(last=False)
     return view
 
 

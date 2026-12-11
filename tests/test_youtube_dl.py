@@ -170,8 +170,8 @@ def test_build_yt_dlp_args_supports_artist_subfolder_template(tmp_path):
 
 def test_build_yt_dlp_args_uses_ytsearch_for_synthetic_mb_id(tmp_path):
     music_dir = tmp_path / "music"
-    args = build_yt_dlp_args("mb:rec1", "Artist", "Title", music_dir)
-    assert args[-1] == "ytsearch1:Artist - Title"
+    assert build_yt_dlp_args("mb:rec1", "Artist", "Title", music_dir)[-1] == "ytsearch1:Artist - Title"
+    assert build_yt_dlp_args("dz:998877", "Artist", "Title", music_dir)[-1] == "ytsearch1:Artist - Title"
 
 
 def test_fetch_lrclib_lrc_queries_synced_lyrics_and_handles_misses():

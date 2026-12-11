@@ -232,3 +232,22 @@ def test_catalog_serializes_concurrent_calls():
         t.join()
     assert max_active == 1
 
+
+def test_song_filters_ytmusic_view_counts_from_artists():
+    from keo.catalog import _song
+
+    song = _song(
+        {
+            "videoId": "vid1",
+            "title": "LAVIAI (REMIX)",
+            "artists": [
+                {"name": "Wxrdie", "id": "UC123"},
+                {"name": "30M views", "id": None},
+                {"name": "542K views", "id": None},
+                {"name": "The Views", "id": None},
+            ],
+        }
+    )
+    assert song is not None
+    assert song.artists == ("Wxrdie", "The Views")
+

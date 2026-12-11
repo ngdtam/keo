@@ -11,12 +11,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from keo.catalog import CatalogError
 from keo.deezer import synthetic_mb_id
 from keo.history import run_pull, sync_followed_artists, sync_watched_playlists
 from keo.library import Job
+from keo.match import clean_title
 from keo.web.deps import get_services, require_api, require_download, require_page
 
 log = logging.getLogger(__name__)
@@ -32,6 +33,10 @@ class DownloadRequest(BaseModel):
     artists: list[str]
     recording_id: str | None = None
     allow_missing: bool = False
+
+
+class BatchDownloadRequest(BaseModel):
+    items: list[DownloadRequest] = Field(default_factory=list, max_length=200)
 
 
 def format_job_time(updated_at: str, zone: str) -> str:
@@ -52,28 +57,46 @@ def queued(job: Job | None) -> dict:
     return {"owned": job is None, "job": asdict(job) if job else None}
 
 
+def _submit_download_item(services, body: DownloadRequest) -> Job | None:
+    artist = ", ".join(a for a in body.artists if a)
+    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, body.title, body.recording_id)
+    return services.worker.submit(
+        video_id,
+        artist,
+        body.title,
+        spotify_id=body.spotify_id or None,
+        allow_missing=body.allow_missing,
+    )
+
+
 @router.post("/api/downloads", **API)
 def api_download(request: Request, body: DownloadRequest):
     services = get_services(request)
     require_download(services)
-    artist = ", ".join(a for a in body.artists if a)
-    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, body.title, body.recording_id)
-    return queued(
-        services.worker.submit(
-            video_id,
-            artist,
-            body.title,
-            spotify_id=body.spotify_id or None,
-            allow_missing=body.allow_missing,
-        )
-    )
+    return queued(_submit_download_item(services, body))
+
+
+@router.post("/api/downloads/batch", **API)
+def api_download_batch(request: Request, body: BatchDownloadRequest):
+    services = get_services(request)
+    require_download(services)
+    jobs: list[dict] = []
+    owned = 0
+    for item in body.items:
+        job = _submit_download_item(services, item)
+        if job is None:
+            owned += 1
+        else:
+            jobs.append(asdict(job))
+    return {"queued": len(jobs), "owned": owned, "jobs": jobs}
 
 
 def _review_candidates(services, video_id: str, q: str = "") -> tuple:
     row = services.library.get_review(video_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Unknown review song")
-    query = q.strip() or f"{row.heard_artist} {row.heard_title}".strip()
+    clean = clean_title(row.heard_title, row.heard_artist) or row.heard_title
+    query = q.strip() or f"{row.heard_artist} {clean}".strip()
     candidates = []
     error = ""
     if query:

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from keo.archive import archive_ids, drop_track
-from keo.match import normalize
+from keo.match import clean_title, normalize
 from keo.records import HistoryItem
 
 AUDIO_EXT = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav"}
@@ -33,7 +33,7 @@ def list_audio(folder: Path) -> set[Path]:
         for path in folder.rglob("*")
         if path.is_file()
         and path.suffix.lower() in AUDIO_EXT
-        and ".recycle" not in path.relative_to(folder).parts
+        and not any(part in {".recycle", ".tmp"} for part in path.relative_to(folder).parts)
     }
 
 
@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS songs (
     album_type TEXT,
     track_number INTEGER,
     disc_number INTEGER,
+    file_state TEXT NOT NULL DEFAULT 'bookmarked',
+    tag_schema_version INTEGER NOT NULL DEFAULT 0,
     UNIQUE (artist_key, title_key, album_key)
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(
@@ -104,10 +106,18 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     format TEXT,
-    premium INTEGER
+    premium INTEGER,
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    next_retry_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_one_active
     ON jobs (video_id) WHERE status IN ('queued', 'running');
+CREATE TABLE IF NOT EXISTS recycle_entries (
+    recycle_name TEXT PRIMARY KEY,
+    original_rel_path TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS review (
     video_id TEXT PRIMARY KEY,
     heard_artist TEXT NOT NULL,
@@ -165,6 +175,12 @@ CREATE TABLE IF NOT EXISTS auth_user (
     session_secret TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS auth_sessions (
+    token_hash TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL
+);
 """
 
 
@@ -190,6 +206,8 @@ class Song:
     track_number: int | None = None
     disc_number: int | None = None
     album_artist: str | None = None
+    file_state: str = "bookmarked"
+    tag_schema_version: int = 0
 
 
 @dataclass(frozen=True)
@@ -207,6 +225,8 @@ class Job:
     updated_at: str
     format: str | None = None
     premium: int | None = None
+    retry_count: int = 0
+    next_retry_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -357,7 +377,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 17
+LATEST_VERSION = 19
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -369,6 +389,7 @@ def _row_to_song(row: sqlite3.Row) -> Song:
         except (ValueError, TypeError):
             details = ()
     raw_cover = row["has_cover"]
+    keys = row.keys()
     return Song(
         id=row["id"],
         video_id=row["video_id"],
@@ -387,9 +408,11 @@ def _row_to_song(row: sqlite3.Row) -> Song:
         mb_release_group_id=row["mb_release_group_id"],
         cover_url=row["cover_url"],
         album_type=row["album_type"],
-        track_number=row["track_number"] if "track_number" in row.keys() else None,
-        disc_number=row["disc_number"] if "disc_number" in row.keys() else None,
-        album_artist=row["album_artist"] if "album_artist" in row.keys() else None,
+        track_number=row["track_number"] if "track_number" in keys else None,
+        disc_number=row["disc_number"] if "disc_number" in keys else None,
+        album_artist=row["album_artist"] if "album_artist" in keys else None,
+        file_state=row["file_state"] if "file_state" in keys else "bookmarked",
+        tag_schema_version=int(row["tag_schema_version"]) if "tag_schema_version" in keys and row["tag_schema_version"] is not None else 0,
     )
 
 
@@ -412,6 +435,10 @@ class Library:
         self._db = sqlite3.connect(db_path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode = WAL")
+        self._db.execute("PRAGMA synchronous = NORMAL")
+        self._db.execute("PRAGMA foreign_keys = ON")
+        self._db.execute("PRAGMA busy_timeout = 5000")
+        self._db.execute("PRAGMA temp_store = MEMORY")
         is_fresh = (
             self._db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
@@ -421,9 +448,53 @@ class Library:
         self._db.executescript(SCHEMA)
         self._migrate(is_fresh)
 
+    def _ensure_indexes_and_triggers(self) -> None:
+        with self._db:
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_songs_title_key ON songs (title_key)")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_songs_audio_path ON songs (audio_path) WHERE audio_path IS NOT NULL"
+            )
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_songs_rg_id ON songs (mb_release_group_id) WHERE mb_release_group_id IS NOT NULL"
+            )
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs (status, created_at)")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_spotify_id ON jobs (spotify_id) WHERE spotify_id IS NOT NULL"
+            )
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_history_items_pull_id ON history_items (pull_id)")
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions (expires_at)")
+            self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_jobs_retry ON jobs (status, next_retry_at)"
+                " WHERE next_retry_at IS NOT NULL"
+            )
+            self._db.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS songs_fts_ai AFTER INSERT ON songs BEGIN
+                    INSERT OR REPLACE INTO songs_fts(rowid, artist, title, album)
+                    VALUES (NEW.id, NEW.artist, NEW.title, COALESCE(NEW.album, ''));
+                END
+                """
+            )
+            self._db.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS songs_fts_ad AFTER DELETE ON songs BEGIN
+                    DELETE FROM songs_fts WHERE rowid = OLD.id;
+                END
+                """
+            )
+            self._db.execute(
+                """
+                CREATE TRIGGER IF NOT EXISTS songs_fts_au AFTER UPDATE OF artist, title, album ON songs BEGIN
+                    INSERT OR REPLACE INTO songs_fts(rowid, artist, title, album)
+                    VALUES (NEW.id, NEW.artist, NEW.title, COALESCE(NEW.album, ''));
+                END
+                """
+            )
+
     def _migrate(self, is_fresh: bool) -> None:
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if is_fresh and version == 0:
+            self._ensure_indexes_and_triggers()
             with self._db:
                 self._db.execute(f"PRAGMA user_version = {LATEST_VERSION}")
             return
@@ -604,6 +675,65 @@ class Library:
                                 )
                             self._sync_fts_locked(int(r["id"]))
                 self._db.execute("PRAGMA user_version = 17")
+        if version < 18:
+            song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
+            with self._db:
+                if "file_state" not in song_columns:
+                    self._db.execute(
+                        "ALTER TABLE songs ADD COLUMN file_state TEXT NOT NULL DEFAULT 'bookmarked'"
+                    )
+                if "tag_schema_version" not in song_columns:
+                    self._db.execute(
+                        "ALTER TABLE songs ADD COLUMN tag_schema_version INTEGER NOT NULL DEFAULT 0"
+                    )
+                self._db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS recycle_entries (
+                        recycle_name TEXT PRIMARY KEY,
+                        original_rel_path TEXT NOT NULL,
+                        deleted_at TEXT NOT NULL,
+                        size INTEGER NOT NULL DEFAULT 0
+                    )
+                    """
+                )
+                self._db.execute(
+                    "UPDATE songs SET file_state = 'on_disk' WHERE audio_path IS NOT NULL"
+                )
+                self._db.execute(
+                    "UPDATE songs SET file_state = 'missing'"
+                    " WHERE audio_path IS NULL AND ("
+                    "   EXISTS (SELECT 1 FROM jobs j WHERE j.video_id = songs.video_id)"
+                    "   OR (songs.spotify_id IS NOT NULL AND EXISTS (SELECT 1 FROM jobs j WHERE j.spotify_id = songs.spotify_id))"
+                    " )"
+                )
+                self._db.execute("DELETE FROM songs_fts")
+                self._db.execute(
+                    "INSERT INTO songs_fts(rowid, artist, title, album)"
+                    " SELECT id, artist, title, COALESCE(album, '') FROM songs"
+                )
+                self._db.execute("INSERT INTO songs_fts(songs_fts) VALUES('optimize')")
+                self._db.execute("PRAGMA user_version = 18")
+        if version < 19:
+            job_columns = {row[1] for row in self._db.execute("PRAGMA table_info(jobs)")}
+            with self._db:
+                if "retry_count" not in job_columns:
+                    self._db.execute(
+                        "ALTER TABLE jobs ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0"
+                    )
+                if "next_retry_at" not in job_columns:
+                    self._db.execute("ALTER TABLE jobs ADD COLUMN next_retry_at TEXT")
+                self._db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS auth_sessions (
+                        token_hash TEXT PRIMARY KEY,
+                        created_at TEXT NOT NULL,
+                        expires_at TEXT NOT NULL,
+                        last_seen_at TEXT NOT NULL
+                    )
+                    """
+                )
+                self._db.execute("PRAGMA user_version = 19")
+        self._ensure_indexes_and_triggers()
 
     def _add_album_key_unique(self) -> None:
         song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
@@ -744,25 +874,25 @@ class Library:
     # Owned songs
 
     def is_owned(self, video_id: str, artist: str, title: str) -> bool:
-        norm_title = normalize(title)
+        norm_title = normalize(clean_title(title, artist))
         norm_artist = normalize(artist)
         with self._lock:
             # 1. Match video_id in songs or jobs linked to an existing song
-            if self._db.execute("SELECT 1 FROM songs WHERE video_id = ?", (video_id,)).fetchone() is not None:
+            if self._db.execute("SELECT 1 FROM songs WHERE video_id = ? AND file_state != 'missing'", (video_id,)).fetchone() is not None:
                 return True
             if self._db.execute(
                 "SELECT 1 FROM songs s JOIN jobs j ON (s.spotify_id = j.spotify_id)"
-                " WHERE j.video_id = ? AND j.spotify_id IS NOT NULL",
+                " WHERE j.video_id = ? AND j.spotify_id IS NOT NULL AND s.file_state != 'missing'",
                 (video_id,),
             ).fetchone() is not None:
                 return True
 
             # 2. Exact match on (artist_key, title_key)
-            if self._db.execute("SELECT 1 FROM songs WHERE artist_key = ? AND title_key = ?", (norm_artist, norm_title)).fetchone() is not None:
+            if self._db.execute("SELECT 1 FROM songs WHERE artist_key = ? AND title_key = ? AND file_state != 'missing'", (norm_artist, norm_title)).fetchone() is not None:
                 return True
 
             # 3. Match by title with artist overlap or audio_path filename match
-            cursor = self._db.execute("SELECT artist, audio_path FROM songs WHERE title_key = ?", (norm_title,))
+            cursor = self._db.execute("SELECT artist, audio_path FROM songs WHERE title_key = ? AND file_state != 'missing'", (norm_title,))
             for s_row in cursor.fetchall():
                 db_artist = str(s_row["artist"] or "")
                 raw_path = str(s_row["audio_path"] or "")
@@ -815,30 +945,25 @@ class Library:
     def set_audio_path(self, identifier: str, path: str) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "UPDATE songs SET audio_path = ? WHERE spotify_id = ? OR video_id = ?",
+                "UPDATE songs SET audio_path = ?, file_state = 'on_disk' WHERE spotify_id = ? OR video_id = ?",
                 (path, identifier, identifier),
             )
 
     def forget_spotify(self, spotify_id: str) -> None:
         drop_track(self._archive_path, spotify_id)
         with self._lock, self._db:
-            ids = [r[0] for r in self._db.execute("SELECT id FROM songs WHERE spotify_id = ?", (spotify_id,)).fetchall()]
             self._db.execute("DELETE FROM songs WHERE spotify_id = ?", (spotify_id,))
-            self._delete_fts_locked(ids)
 
     def drop_archive_track(self, spotify_id: str) -> None:
         drop_track(self._archive_path, spotify_id)
 
     def forget_video(self, video_id: str) -> None:
         with self._lock, self._db:
-            ids = [r[0] for r in self._db.execute("SELECT id FROM songs WHERE video_id = ?", (video_id,)).fetchall()]
             self._db.execute("DELETE FROM songs WHERE video_id = ?", (video_id,))
-            self._delete_fts_locked(ids)
 
     def forget_song(self, song_id: int) -> None:
         with self._lock, self._db:
             self._db.execute("DELETE FROM songs WHERE id = ?", (song_id,))
-            self._delete_fts_locked([song_id])
 
     def list_songs(self) -> list[Song]:
         with self._lock:
@@ -885,8 +1010,8 @@ class Library:
                     ).fetchone()
             if row is None:
                 self._db.execute(
-                    "INSERT OR IGNORE INTO songs (video_id, artist_key, title_key, album_key, spotify_id, artist, title, album, audio_path)"
-                    " VALUES (NULL, ?, ?, ?, NULL, ?, ?, ?, ?)",
+                    "INSERT OR IGNORE INTO songs (video_id, artist_key, title_key, album_key, spotify_id, artist, title, album, audio_path, file_state)"
+                    " VALUES (NULL, ?, ?, ?, NULL, ?, ?, ?, ?, 'on_disk')",
                     (norm_artist, norm_title, norm_album, artist, title, clean_album, audio_path),
                 )
                 row = self._db.execute(
@@ -898,8 +1023,6 @@ class Library:
                         "SELECT * FROM songs WHERE artist_key = ? AND title_key = ?",
                         (norm_artist, norm_title),
                     ).fetchone()
-            if row is not None:
-                self._sync_fts_locked(row["id"])
         assert row is not None
         return _row_to_song(row)
 
@@ -920,7 +1043,8 @@ class Library:
                     " audio_size = COALESCE(audio_size, ?),"
                     " audio_card = COALESCE(audio_card, ?),"
                     " audio_details = COALESCE(audio_details, ?),"
-                    " has_cover = COALESCE(has_cover, ?)"
+                    " has_cover = COALESCE(has_cover, ?),"
+                    " file_state = CASE WHEN COALESCE(audio_path, ?) IS NOT NULL THEN 'on_disk' ELSE file_state END"
                     " WHERE id = ?",
                     (
                         src["audio_path"],
@@ -929,11 +1053,11 @@ class Library:
                         src["audio_card"],
                         src["audio_details"],
                         src["has_cover"],
+                        src["audio_path"],
                         existing["id"],
                     ),
                 )
                 self._db.execute("DELETE FROM songs WHERE id = ?", (song_id,))
-                self._delete_fts_locked([song_id])
                 row = self._db.execute("SELECT * FROM songs WHERE id = ?", (existing["id"],)).fetchone()
             else:
                 self._db.execute(
@@ -942,8 +1066,6 @@ class Library:
                     (video_id, artist, title, norm_artist, norm_title, song_id),
                 )
                 row = self._db.execute("SELECT * FROM songs WHERE id = ?", (song_id,)).fetchone()
-            if row is not None:
-                self._sync_fts_locked(row["id"])
         return _row_to_song(row) if row is not None else None
 
     def set_audio_cache(
@@ -960,6 +1082,7 @@ class Library:
         album_artist: str | None = None,
         track_number: int | None = None,
         disc_number: int | None = None,
+        tag_schema_version: int | None = None,
     ) -> None:
         clean_album = album.strip() if album and album.strip() else None
         norm_album = normalize(clean_album or "")
@@ -968,7 +1091,8 @@ class Library:
             try:
                 self._db.execute(
                     "UPDATE songs SET audio_path = ?, audio_mtime = ?, audio_size = ?,"
-                    " audio_card = ?, audio_details = ?, has_cover = ?,"
+                    " audio_card = ?, audio_details = ?, has_cover = ?, file_state = 'on_disk',"
+                    " tag_schema_version = COALESCE(?, tag_schema_version),"
                     " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
                     " album_artist = COALESCE(?, album_artist),"
@@ -977,6 +1101,7 @@ class Library:
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
+                        tag_schema_version,
                         clean_album, clean_album, norm_album, norm_album, clean_aa,
                         track_number, track_number, disc_number, disc_number, song_id,
                     ),
@@ -984,7 +1109,8 @@ class Library:
             except sqlite3.IntegrityError:
                 self._db.execute(
                     "UPDATE songs SET audio_path = ?, audio_mtime = ?, audio_size = ?,"
-                    " audio_card = ?, audio_details = ?, has_cover = ?,"
+                    " audio_card = ?, audio_details = ?, has_cover = ?, file_state = 'on_disk',"
+                    " tag_schema_version = COALESCE(?, tag_schema_version),"
                     " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_artist = COALESCE(?, album_artist),"
                     " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
@@ -992,11 +1118,11 @@ class Library:
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
+                        tag_schema_version,
                         clean_album, clean_album, clean_aa,
                         track_number, track_number, disc_number, disc_number, song_id,
                     ),
                 )
-            self._sync_fts_locked(song_id)
 
     def set_song_scan_tags(
         self,
@@ -1006,11 +1132,12 @@ class Library:
         album_artist: str | None = None,
         track_number: int | None = None,
         disc_number: int | None = None,
+        tag_schema_version: int | None = None,
     ) -> None:
         clean_album = album.strip() if album and album.strip() else None
         clean_aa = album_artist.strip() if album_artist and album_artist.strip() else None
         norm_album = normalize(clean_album or "")
-        if not any((clean_album, clean_aa, track_number is not None, disc_number is not None)):
+        if not any((clean_album, clean_aa, track_number is not None, disc_number is not None, tag_schema_version is not None)):
             return
         with self._lock, self._db:
             try:
@@ -1020,9 +1147,10 @@ class Library:
                     " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
                     " album_artist = COALESCE(album_artist, ?),"
                     " track_number = COALESCE(track_number, ?),"
-                    " disc_number = COALESCE(disc_number, ?)"
+                    " disc_number = COALESCE(disc_number, ?),"
+                    " tag_schema_version = COALESCE(?, tag_schema_version)"
                     " WHERE id = ?",
-                    (clean_album, norm_album, norm_album, clean_aa, track_number, disc_number, song_id),
+                    (clean_album, norm_album, norm_album, clean_aa, track_number, disc_number, tag_schema_version, song_id),
                 )
             except sqlite3.IntegrityError:
                 self._db.execute(
@@ -1030,11 +1158,11 @@ class Library:
                     " album = COALESCE(album, ?),"
                     " album_artist = COALESCE(album_artist, ?),"
                     " track_number = COALESCE(track_number, ?),"
-                    " disc_number = COALESCE(disc_number, ?)"
+                    " disc_number = COALESCE(disc_number, ?),"
+                    " tag_schema_version = COALESCE(?, tag_schema_version)"
                     " WHERE id = ?",
-                    (clean_album, clean_aa, track_number, disc_number, song_id),
+                    (clean_album, clean_aa, track_number, disc_number, tag_schema_version, song_id),
                 )
-            self._sync_fts_locked(song_id)
 
     def set_song_album(self, song_id: int, album: str) -> None:
         clean = album.strip()
@@ -1052,7 +1180,6 @@ class Library:
                     "UPDATE songs SET album = ? WHERE id = ?",
                     (clean, song_id),
                 )
-            self._sync_fts_locked(song_id)
 
     def set_song_spotify_id(self, song_id: int, spotify_id: str) -> None:
         clean = spotify_id.strip()
@@ -1091,22 +1218,24 @@ class Library:
                     "UPDATE songs SET artist = ?, title = ?, artist_key = ?, title_key = ? WHERE id = ?",
                     (next_artist, next_title, normalize(next_artist), normalize(next_title), song_id),
                 )
-                self._sync_fts_locked(song_id)
             except sqlite3.IntegrityError:
                 pass
 
-    def set_song_audio_path(self, song_id: int, audio_path: str | None) -> None:
+    def set_song_audio_path(
+        self, song_id: int, audio_path: str | None, *, file_state: str | None = None
+    ) -> None:
         with self._lock, self._db:
             if audio_path is None:
                 self._db.execute(
                     "UPDATE songs SET audio_path = NULL, audio_mtime = NULL, audio_size = NULL,"
-                    " audio_card = NULL, audio_details = NULL, has_cover = NULL"
+                    " audio_card = NULL, audio_details = NULL, has_cover = NULL,"
+                    " file_state = ?"
                     " WHERE id = ?",
-                    (song_id,),
+                    (file_state or "missing", song_id),
                 )
             else:
                 self._db.execute(
-                    "UPDATE songs SET audio_path = ? WHERE id = ?",
+                    "UPDATE songs SET audio_path = ?, file_state = 'on_disk' WHERE id = ?",
                     (audio_path, song_id),
                 )
 
@@ -1120,7 +1249,8 @@ class Library:
                 placeholders = ", ".join("?" for _ in missing_ids)
                 self._db.execute(
                     f"UPDATE songs SET audio_path = NULL, audio_mtime = NULL, audio_size = NULL,"
-                    f" audio_card = NULL, audio_details = NULL, has_cover = NULL"
+                    f" audio_card = NULL, audio_details = NULL, has_cover = NULL,"
+                    f" file_state = 'missing'"
                     f" WHERE id IN ({placeholders})",
                     missing_ids,
                 )
@@ -1244,8 +1374,6 @@ class Library:
                 row = self._db.execute(
                     "SELECT * FROM songs WHERE id = ?", (cursor.lastrowid,)
                 ).fetchone()
-            if row is not None:
-                self._sync_fts_locked(row["id"])
         assert row is not None
         return _row_to_song(row)
 
@@ -1255,7 +1383,7 @@ class Library:
         with self._lock, self._db:
             if spotify_id:
                 self._db.execute(
-                    "UPDATE songs SET video_id = coalesce(video_id, ?) WHERE spotify_id = ?",
+                    "UPDATE songs SET video_id = coalesce(video_id, ?), file_state = 'on_disk' WHERE spotify_id = ?",
                     (video_id, spotify_id),
                 )
             existing = None
@@ -1283,23 +1411,21 @@ class Library:
                     and self._db.execute("SELECT 1 FROM songs WHERE spotify_id = ?", (spotify_id,)).fetchone() is None
                     else None
                 )
-                if new_vid is not None or new_sp is not None:
-                    self._db.execute(
-                        "UPDATE songs SET"
-                        " video_id = COALESCE(video_id, ?),"
-                        " spotify_id = COALESCE(spotify_id, ?)"
-                        " WHERE id = ?",
-                        (new_vid, new_sp, existing["id"]),
-                    )
+                self._db.execute(
+                    "UPDATE songs SET"
+                    " video_id = COALESCE(video_id, ?),"
+                    " spotify_id = COALESCE(spotify_id, ?),"
+                    " file_state = 'on_disk'"
+                    " WHERE id = ?",
+                    (new_vid, new_sp, existing["id"]),
+                )
             else:
-                cur = self._db.execute(
+                self._db.execute(
                     "INSERT OR IGNORE INTO songs"
-                    " (video_id, artist_key, title_key, spotify_id, artist, title)"
-                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    " (video_id, artist_key, title_key, spotify_id, artist, title, file_state)"
+                    " VALUES (?, ?, ?, ?, ?, ?, 'on_disk')",
                     (video_id, norm_artist, norm_title, spotify_id, artist, title),
                 )
-                if cur.lastrowid:
-                    self._sync_fts_locked(cur.lastrowid)
             self._db.execute("DELETE FROM review WHERE video_id = ?", (video_id,))
 
     # Jobs
@@ -1354,9 +1480,32 @@ class Library:
     def finish(self, job_id: int, *, ok: bool, error: str | None = None) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "UPDATE jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?",
+                "UPDATE jobs SET status = ?, error = ?, next_retry_at = NULL, updated_at = ? WHERE id = ?",
                 ("succeeded" if ok else "failed", error, _now(), job_id),
             )
+
+    def schedule_retry(
+        self, job_id: int, next_retry_at: str, error: str | None = None
+    ) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "UPDATE jobs SET status = 'failed', error = ?, retry_count = retry_count + 1,"
+                " next_retry_at = ?, updated_at = ? WHERE id = ?",
+                (error, next_retry_at, _now(), job_id),
+            )
+
+    def requeue_due_retries(self, now_iso: str) -> int:
+        now = _now()
+        with self._lock, self._db:
+            cur = self._db.execute(
+                "UPDATE jobs SET status = 'queued', next_retry_at = NULL, updated_at = ?"
+                " WHERE status = 'failed' AND next_retry_at IS NOT NULL AND next_retry_at <= ?"
+                " AND NOT EXISTS ("
+                "   SELECT 1 FROM jobs a WHERE a.video_id = jobs.video_id AND a.status IN ('queued', 'running')"
+                " )",
+                (now, now_iso),
+            )
+            return int(cur.rowcount or 0)
 
     def get_job(self, job_id: int) -> Job | None:
         with self._lock:
@@ -1389,7 +1538,7 @@ class Library:
             if active is not None:
                 return active
             self._db.execute(
-                "UPDATE jobs SET status = 'queued', error = NULL, updated_at = ? WHERE id = ?",
+                "UPDATE jobs SET status = 'queued', error = NULL, retry_count = 0, next_retry_at = NULL, updated_at = ? WHERE id = ?",
                 (_now(), job_id),
             )
             return self._job(job_id)
@@ -1601,8 +1750,11 @@ class Library:
         now: datetime | None = None,
     ) -> tuple[int, int]:
         """Trim history pulls/items older than keep_days and finished jobs beyond keep_jobs."""
-        cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=keep_days)).isoformat(timespec="seconds")
+        now_dt = now or datetime.now(timezone.utc)
+        cutoff = (now_dt - timedelta(days=keep_days)).isoformat(timespec="seconds")
+        now_iso = now_dt.isoformat(timespec="seconds")
         with self._lock, self._db:
+            self._db.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now_iso,))
             self._db.execute(
                 "DELETE FROM history_items WHERE pull_id IN "
                 "(SELECT id FROM history_pulls WHERE started_at < ?)",
@@ -1711,6 +1863,112 @@ class Library:
             for name, hours in defaults
         ]
 
+    def get_task_last_run(self, name: str) -> str | None:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT last_run FROM scheduled_tasks WHERE name = ?", (name,)
+            ).fetchone()
+        return str(row[0]) if row is not None and row[0] else None
+
+    def has_audio_on_disk(
+        self, video_id: str, artist: str, title: str, spotify_id: str | None = None
+    ) -> bool:
+        norm_artist = normalize(artist)
+        norm_title = normalize(title)
+        with self._lock:
+            if video_id and self._db.execute(
+                "SELECT 1 FROM songs WHERE video_id = ? AND audio_path IS NOT NULL",
+                (video_id,),
+            ).fetchone() is not None:
+                return True
+            if spotify_id and self._db.execute(
+                "SELECT 1 FROM songs WHERE spotify_id = ? AND audio_path IS NOT NULL",
+                (spotify_id,),
+            ).fetchone() is not None:
+                return True
+            if self._db.execute(
+                "SELECT 1 FROM songs WHERE artist_key = ? AND title_key = ? AND audio_path IS NOT NULL",
+                (norm_artist, norm_title),
+            ).fetchone() is not None:
+                return True
+        return False
+
+    def count_tracked_audio(self) -> int:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COUNT(*) FROM songs WHERE audio_path IS NOT NULL"
+            ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    def count_review(self) -> int:
+        with self._lock:
+            row = self._db.execute("SELECT COUNT(*) FROM review").fetchone()
+        return int(row[0]) if row is not None else 0
+
+    def active_job_video_ids(self) -> set[str]:
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT video_id FROM jobs WHERE status IN ('queued', 'running')"
+            ).fetchall()
+        return {str(r[0]) for r in rows if r[0]}
+
+    def record_recycle_entry(
+        self, recycle_name: str, original_rel_path: str, deleted_at: str, size: int
+    ) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO recycle_entries (recycle_name, original_rel_path, deleted_at, size)"
+                " VALUES (?, ?, ?, ?)",
+                (recycle_name, original_rel_path, deleted_at, size),
+            )
+
+    def pop_recycle_entry(self, recycle_name: str) -> str | None:
+        with self._lock, self._db:
+            row = self._db.execute(
+                "SELECT original_rel_path FROM recycle_entries WHERE recycle_name = ?",
+                (recycle_name,),
+            ).fetchone()
+            if row is not None:
+                self._db.execute(
+                    "DELETE FROM recycle_entries WHERE recycle_name = ?",
+                    (recycle_name,),
+                )
+                return str(row[0])
+        return None
+
+    def delete_recycle_entries(self, names: list[str] | None = None) -> None:
+        with self._lock, self._db:
+            if names is None:
+                self._db.execute("DELETE FROM recycle_entries")
+            elif names:
+                placeholders = ", ".join("?" for _ in names)
+                self._db.execute(
+                    f"DELETE FROM recycle_entries WHERE recycle_name IN ({placeholders})",
+                    names,
+                )
+
+    def gc_covers(self, covers_dir: Path) -> int:
+        if not covers_dir.is_dir():
+            return 0
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT audio_path, audio_mtime FROM songs"
+                " WHERE audio_path IS NOT NULL AND audio_mtime IS NOT NULL"
+            ).fetchall()
+        keep_keys = {
+            hashlib.sha1(f"{r['audio_path']}:{int(float(r['audio_mtime']) * 1000)}".encode("utf-8")).hexdigest()
+            for r in rows
+        }
+        removed = 0
+        for path in list(covers_dir.iterdir()):
+            if path.is_file() and path.stem not in keep_keys:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    continue
+        return removed
+
     # Auth user
 
     def get_auth_user(self) -> AuthUser | None:
@@ -1774,6 +2032,7 @@ class Library:
                     " WHERE id = 1",
                     (norm_username, pw_hash, salt, session_secret, now),
                 )
+                self._db.execute("DELETE FROM auth_sessions")
                 return AuthUser(
                     username=norm_username,
                     password_hash=pw_hash,
@@ -1854,6 +2113,7 @@ class Library:
                 " WHERE id = 1",
                 (session_secret, now),
             )
+            self._db.execute("DELETE FROM auth_sessions")
 
     def update_credentials(self, username: str, password: str) -> AuthUser:
         norm_username = _validate_credentials(username, password)
@@ -1865,9 +2125,59 @@ class Library:
             row = self._db.execute(
                 "SELECT api_key, api_key_rotated FROM auth_user WHERE id = 1"
             ).fetchone()
+            self._db.execute("DELETE FROM auth_sessions")
             return self._upsert_auth_user_locked(
                 row, norm_username, pw_hash, salt, session_secret, now
             )
+
+    def create_session(self, ttl_seconds: int) -> str:
+        """Create and persist a server-side auth session, returning the raw cookie token."""
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat(timespec="seconds")
+        expires_iso = (now_dt + timedelta(seconds=max(1, ttl_seconds))).isoformat(timespec="seconds")
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT INTO auth_sessions (token_hash, created_at, expires_at, last_seen_at)"
+                " VALUES (?, ?, ?, ?)",
+                (token_hash, now_iso, expires_iso, now_iso),
+            )
+        return raw_token
+
+    def verify_session(self, raw_token: str) -> bool:
+        """Verify a server-side session token; deletes and rejects expired tokens."""
+        if not raw_token:
+            return False
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        now_iso = _now()
+        with self._lock, self._db:
+            row = self._db.execute(
+                "SELECT expires_at, last_seen_at FROM auth_sessions WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if row is None:
+                return False
+            if str(row["expires_at"]) <= now_iso:
+                self._db.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,))
+                return False
+            if str(row["last_seen_at"]) != now_iso:
+                self._db.execute(
+                    "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ?",
+                    (now_iso, token_hash),
+                )
+        return True
+
+    def delete_session(self, raw_token: str) -> None:
+        if not raw_token:
+            return
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (token_hash,))
+
+    def clear_sessions(self) -> None:
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM auth_sessions")
 
     def _upsert_auth_user_locked(
         self,

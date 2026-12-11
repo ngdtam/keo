@@ -663,3 +663,150 @@ def test_migrate_v16_to_v17_deduplicates_and_restores_album(tmp_path):
     assert 2 in (lib.search_song_ids("bật nó lên") or set())
     assert 4 not in (lib.search_song_ids("heyyy") or set())
 
+
+def test_is_owned_matches_mv_title_against_clean_song(tmp_path):
+    lib = Library(tmp_path / "keo.db", tmp_path / "archive.txt")
+    lib.mark_owned("clean_vid", "MIN", "Vì Yêu Cứ Đâm Đầu", "sp_min")
+    assert lib.is_owned("mv_vid", "MIN", "MIN x ĐEN VÂU - Vì Yêu Cứ Đâm Đầu | OFFICIAL MUSIC VIDEO")
+    assert not lib.is_owned("remix_vid", "MIN", "Vì Yêu Cứ Đâm Đầu (Remix)")
+
+
+def test_migrate_v17_to_v18_backfills_file_state_indexes_and_fts_triggers(tmp_path):
+    import hashlib
+    from keo.library import LATEST_VERSION
+
+    db = tmp_path / "v17.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE songs (
+            id INTEGER PRIMARY KEY, video_id TEXT UNIQUE, artist_key TEXT NOT NULL,
+            title_key TEXT NOT NULL, spotify_id TEXT UNIQUE, artist TEXT NOT NULL,
+            title TEXT NOT NULL, audio_path TEXT, audio_mtime REAL, audio_size INTEGER,
+            audio_card TEXT, audio_details TEXT, has_cover INTEGER,
+            album TEXT, album_key TEXT NOT NULL DEFAULT '', album_artist TEXT,
+            mb_release_group_id TEXT, cover_url TEXT, album_type TEXT,
+            track_number INTEGER, disc_number INTEGER,
+            UNIQUE (artist_key, title_key, album_key)
+        );
+        CREATE VIRTUAL TABLE songs_fts USING fts5(artist, title, album, tokenize='unicode61');
+        CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, artist TEXT NOT NULL,
+            title TEXT NOT NULL, spotify_url TEXT, spotify_id TEXT,
+            status TEXT NOT NULL, source TEXT NOT NULL, error TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, format TEXT, premium INTEGER
+        );
+        CREATE TABLE history_pulls (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, status TEXT NOT NULL, error TEXT);
+        CREATE TABLE history_items (id INTEGER PRIMARY KEY, pull_id INTEGER NOT NULL, video_id TEXT NOT NULL, artist TEXT NOT NULL, title TEXT NOT NULL, played_label TEXT NOT NULL);
+        INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, audio_path)
+            VALUES (1, 'v_disk', 'a', 'on disk', '', 'A', 'On Disk', '/music/a.opus'),
+                   (2, 'v_miss', 'b', 'missing', '', 'B', 'Missing', NULL),
+                   (3, 'v_book', 'c', 'bookmarked', '', 'C', 'Bookmarked', NULL);
+        INSERT INTO jobs (video_id, artist, title, status, source, created_at, updated_at)
+            VALUES ('v_miss', 'B', 'Missing', 'failed', 'manual', '2026-01-01', '2026-01-01');
+        PRAGMA user_version = 17;
+        """
+    )
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    assert lib.get_song(1).file_state == "on_disk"
+    assert lib.get_song(2).file_state == "missing"
+    assert lib.get_song(3).file_state == "bookmarked"
+    assert lib.count_tracked_audio() == 1
+    assert lib.has_audio_on_disk("v_disk", "A", "On Disk") is True
+    assert lib.has_audio_on_disk("v_miss", "B", "Missing") is False
+
+    # FTS5 triggers keep songs_fts in sync even on direct SQL writes
+    with lib._db:
+        lib._db.execute(
+            "INSERT INTO songs (video_id, artist_key, title_key, album_key, artist, title, album)"
+            " VALUES ('v_trig', 'd', 'trigger song', '', 'D', 'Trigger Song', 'TrigAlbum')"
+        )
+    assert lib.search_song_ids("TrigAlbum")
+    with lib._db:
+        lib._db.execute("UPDATE songs SET album = 'RenamedAlbum' WHERE video_id = 'v_trig'")
+    assert lib.search_song_ids("RenamedAlbum")
+    assert not lib.search_song_ids("TrigAlbum")
+
+    # gc_covers keeps referenced covers and prunes orphans
+    covers = tmp_path / "covers"
+    covers.mkdir()
+    lib.set_audio_cache(1, audio_path="/music/a.opus", mtime=12.345, size=10, card="OPUS", details=(), has_cover=True)
+    keep_key = hashlib.sha1(b"/music/a.opus:12345").hexdigest()
+    (covers / f"{keep_key}.jpg").write_bytes(b"keep")
+    (covers / "deadbeef.jpg").write_bytes(b"stale")
+    assert lib.gc_covers(covers) == 1
+    assert (covers / f"{keep_key}.jpg").is_file()
+    assert not (covers / "deadbeef.jpg").exists()
+
+    ro = sqlite3.connect(db)
+    assert ro.execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+    assert ro.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recycle_entries'").fetchone()
+    assert ro.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_songs_title_key'").fetchone()
+    ro.close()
+
+
+def test_migrate_v18_to_v19_sessions_retries_and_list_audio_ignores_tmp(tmp_path):
+    db = tmp_path / "legacy18.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE history_pulls (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, status TEXT NOT NULL, error TEXT);
+        CREATE TABLE history_items (id INTEGER PRIMARY KEY, pull_id INTEGER NOT NULL, video_id TEXT NOT NULL, artist TEXT NOT NULL, title TEXT NOT NULL, played_label TEXT NOT NULL);
+        CREATE TABLE songs (
+            id INTEGER PRIMARY KEY, video_id TEXT UNIQUE, artist_key TEXT NOT NULL,
+            title_key TEXT NOT NULL, spotify_id TEXT UNIQUE, artist TEXT NOT NULL,
+            title TEXT NOT NULL, audio_path TEXT, audio_mtime REAL, audio_size INTEGER,
+            audio_card TEXT, audio_details TEXT, has_cover INTEGER, album TEXT,
+            album_key TEXT NOT NULL DEFAULT '', album_artist TEXT, mb_release_group_id TEXT,
+            cover_url TEXT, album_type TEXT, track_number INTEGER, disc_number INTEGER,
+            file_state TEXT NOT NULL DEFAULT 'bookmarked', tag_schema_version INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (artist_key, title_key, album_key)
+        );
+        CREATE VIRTUAL TABLE songs_fts USING fts5(artist, title, album, tokenize='unicode61');
+        CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, artist TEXT NOT NULL,
+            title TEXT NOT NULL, spotify_url TEXT, spotify_id TEXT,
+            status TEXT NOT NULL, source TEXT NOT NULL, error TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, format TEXT, premium INTEGER
+        );
+        CREATE TABLE recycle_entries (recycle_name TEXT PRIMARY KEY, original_rel_path TEXT NOT NULL, deleted_at TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO jobs (video_id, artist, title, status, source, created_at, updated_at)
+            VALUES ('v1', 'A', 'T', 'queued', 'manual', '2026-01-01', '2026-01-01');
+        PRAGMA user_version = 18;
+        """
+    )
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    job = lib.get_job(1)
+    assert job is not None and job.retry_count == 0 and job.next_retry_at is None
+
+    # Persistent retry scheduling + due requeue
+    lib.schedule_retry(1, "2026-01-01T00:01:00+00:00", "net err")
+    assert lib.get_job(1).retry_count == 1
+    assert lib.requeue_due_retries("2026-01-01T00:00:30+00:00") == 0
+    assert lib.requeue_due_retries("2026-01-01T00:01:00+00:00") == 1
+    assert lib.get_job(1).status == "queued"
+
+    # Server-side sessions lifecycle + credential update revocation
+    lib.create_initial_user("admin", "secret")
+    tok1 = lib.create_session(3600)
+    tok2 = lib.create_session(3600)
+    assert lib.verify_session(tok1) is True
+    lib.delete_session(tok1)
+    assert lib.verify_session(tok1) is False
+    assert lib.verify_session(tok2) is True
+    lib.update_credentials("admin", "new-secret")
+    assert lib.verify_session(tok2) is False
+
+    # list_audio excludes .tmp staging files
+    from keo.library import list_audio
+    music = tmp_path / "music"
+    (music / ".tmp" / "job_1").mkdir(parents=True)
+    (music / ".tmp" / "job_1" / "staged.mp3").write_bytes(b"tmp")
+    (music / "real.mp3").write_bytes(b"real")
+    assert list_audio(music) == {music / "real.mp3"}
+
+

@@ -543,3 +543,45 @@ def test_login_rate_limit_and_https_secure_cookie(tmp_path):
             assert ok.status_code == 200
             set_cookie = ok.headers.get("set-cookie", "")
             assert "Secure" in set_cookie or "secure" in set_cookie
+
+
+def test_logout_revokes_session_spray_limit_query_toggle_and_origin_csrf(tmp_path):
+    lib = Library(tmp_path / "keo.db", tmp_path / "archive.txt")
+    user = lib.create_initial_user("admin", "correct-password")
+    services = Services(
+        token="",
+        catalog=SimpleNamespace(is_configured=lambda: False),
+        library=lib,
+        worker=SimpleNamespace(backoff_status=lambda: {"active": False}),
+        spotdl=SimpleNamespace(),
+        cookies=CookieGate(),
+        disable_query_apikey=True,
+    )
+    app = create_app(services)
+    with TestClient(app) as c:
+        login = c.post("/api/auth/login", json={"username": "admin", "password": "correct-password"})
+        assert login.status_code == 200
+        session_cookie = login.cookies.get("keo_session")
+        assert session_cookie
+
+        # Cross-origin cookie mutation is blocked with 403
+        csrf_blocked = c.post(
+            "/api/auth/api-key/reset",
+            headers={"Origin": "https://evil.example"},
+        )
+        assert csrf_blocked.status_code == 403
+
+        # Server-side session revocation on logout invalidates replayed cookie
+        assert c.post("/api/auth/logout").status_code == 200
+        assert c.get("/api/nav-counts", cookies={"keo_session": session_cookie}).status_code == 401
+
+        # disable_query_apikey blocks ?apikey= while header still works
+        assert c.get(f"/api/nav-counts?apikey={user.api_key}").status_code == 401
+        assert c.get("/api/nav-counts", headers={"X-Api-Key": user.api_key}).status_code == 200
+
+        # Per-IP username spray limit kicks in at 30 failures across distinct usernames
+        for idx in range(30):
+            r = c.post("/api/auth/login", json={"username": f"user_{idx}", "password": "wrong"})
+            assert r.status_code == 401
+        assert c.post("/api/auth/login", json={"username": "victim_next", "password": "wrong"}).status_code == 429
+

@@ -209,6 +209,15 @@ def test_settings_check_updates_renders_latest_versions(page, monkeypatch):
     )
     resp = page.post("/api/settings/check-updates")
     assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    by_pkg = {item["package"]: item for item in body["updates"]}
+    assert by_pkg["yt-dlp"] == {
+        "package": "yt-dlp",
+        "installed": "2026.10.21",
+        "latest": "2026.11.10",
+        "update_available": True,
+    }
     updates = page.app.state.services.package_updates
     assert updates["yt-dlp"] == ("2026.10.21", "2026.11.10", True)
     assert updates["ytmusicapi"] == ("1.12.4", "1.12.4", False)
@@ -245,3 +254,14 @@ def test_settings_runs_search_reindex_task(page, library):
     tasks = {t.name: t for t in library.list_tasks()}
     assert tasks["search_reindex"].last_run is not None
     assert library.search_song_ids("lac") is not None
+
+
+def test_settings_saves_charts_country(page, config_file):
+    data = page.get("/api/settings").json()
+    charts_group = next(g for g in data["groups"] if g["title"] == "Charts country")
+    assert any(c["value"] == "VN" and c["selected"] is True for c in charts_group["choices"])
+    resp = page.post("/api/settings", json={"name": "charts_country", "value": "US"})
+    assert resp.status_code == 200
+    assert 'charts_country = "US"' in config_file.read_text(encoding="utf-8")
+    assert page.app.state.services.charts_country == "US"
+

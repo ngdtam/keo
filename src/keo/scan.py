@@ -13,6 +13,7 @@ from keo.library import Library, Song, inside_music, list_audio
 from keo.youtube_dl import format_output_template
 
 log = logging.getLogger(__name__)
+TAG_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -194,6 +195,7 @@ def _cache_song(
         album_artist=easy.album_artist,
         track_number=easy.track_number,
         disc_number=easy.disc_number,
+        tag_schema_version=TAG_SCHEMA_VERSION,
     )
 
 
@@ -223,22 +225,17 @@ def scan_file(
 
     current = by_path.get(path_str)
     if current is not None and current.audio_mtime == st.st_mtime and current.has_cover is not None:
-        needs_tags = (
-            current.album is None
-            or current.album_artist is None
-            or current.track_number is None
-            or current.disc_number is None
-        )
-        if needs_tags or current.spotify_id:
+        needs_tags = current.tag_schema_version < TAG_SCHEMA_VERSION or current.album is None
+        if needs_tags:
             easy = _read_easy_tags(path)
-            if needs_tags:
-                library.set_song_scan_tags(
-                    current.id,
-                    album=easy.album,
-                    album_artist=easy.album_artist,
-                    track_number=easy.track_number,
-                    disc_number=easy.disc_number,
-                )
+            library.set_song_scan_tags(
+                current.id,
+                album=easy.album,
+                album_artist=easy.album_artist,
+                track_number=easy.track_number,
+                disc_number=easy.disc_number,
+                tag_schema_version=TAG_SCHEMA_VERSION,
+            )
             _sync_spotify_tags(library, current, path, easy=easy)
         return (False, False)
 
@@ -278,7 +275,7 @@ def scan(
         except OSError:
             continue
 
-    tracked_count = sum(1 for s in library.list_songs() if s.audio_path)
+    tracked_count = library.count_tracked_audio()
     if not files and tracked_count >= 5:
         log.warning(
             "Music folder %s has no audio files while library tracks %d files; skipping scan to avoid wiping paths on an unmounted share",

@@ -16,10 +16,13 @@ def test_browse_api_needs_the_token(client, path):
     assert client.get(path).status_code == 401
 
 
-def test_charts_api_lists_vietnam_playlists(client, auth):
+def test_charts_api_lists_vietnam_playlists(client, auth, catalog):
     assert client.get("/api/charts", headers=auth).json() == [
         {"playlist_id": "PLvn", "title": "Top 100 Songs Vietnam"}
     ]
+    client.app.state.services.charts_country = "US"
+    client.get("/api/charts", headers=auth)
+    assert catalog.charts_calls == ["VN", "US"]
 
 
 def test_moods_api(client, auth):

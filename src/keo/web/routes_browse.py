@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, Request
 
+from keo.match import is_synthetic_id
 from keo.web.deps import get_services, require_api, song_json
 
 router = APIRouter(tags=["Browse"])
@@ -14,7 +15,8 @@ API = {"dependencies": [Depends(require_api)]}
 
 @router.get("/api/charts", **API)
 def api_charts(request: Request):
-    return [asdict(playlist) for playlist in get_services(request).catalog.charts()]
+    services = get_services(request)
+    return [asdict(playlist) for playlist in services.catalog.charts(services.charts_country)]
 
 
 @router.get("/api/moods", **API)
@@ -40,7 +42,7 @@ def api_playlist(request: Request, playlist_id: str):
 def api_radio(request: Request, video_id: str):
     services = get_services(request)
     target_id = video_id
-    if video_id.startswith(("mb:", "dz:")):
+    if is_synthetic_id(video_id):
         song = services.library.get_song_by_identifier("video", video_id)
         if song is not None:
             matches = services.catalog.search(f"{song.artist} {song.title}".strip())

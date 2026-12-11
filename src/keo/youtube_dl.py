@@ -7,6 +7,7 @@ import logging
 import re
 import shutil
 import subprocess
+import threading
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -14,7 +15,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from keo.match import is_synthetic_id
+from keo.spotdl_cmd import run_tracked_subprocess, terminate_proc
+
 log = logging.getLogger(__name__)
+_ACTIVE_PROC_LOCK = threading.Lock()
+_ACTIVE_YT_PROC: subprocess.Popen[str] | None = None
+
+
+def _set_active_yt_proc(proc: subprocess.Popen[str] | None) -> None:
+    global _ACTIVE_YT_PROC
+    with _ACTIVE_PROC_LOCK:
+        _ACTIVE_YT_PROC = proc
+
+
+def terminate_active_youtube() -> None:
+    with _ACTIVE_PROC_LOCK:
+        proc = _ACTIVE_YT_PROC
+    terminate_proc(proc)
 
 Runner = Callable[..., subprocess.CompletedProcess]
 DOWNLOAD_TIMEOUT_SECONDS = 600
@@ -177,7 +195,7 @@ def build_yt_dlp_args(
         args.extend(["--match-filter", f"duration <= {max_duration}"])
     target = (
         f"ytsearch1:{artist} - {title}"
-        if not video_id or video_id.startswith("mb:")
+        if not video_id or is_synthetic_id(video_id)
         else f"https://www.youtube.com/watch?v={video_id}"
     )
     args.append(target)
@@ -212,12 +230,11 @@ def download_youtube_audio(
     )
     music_dir.mkdir(parents=True, exist_ok=True)
     try:
-        proc = runner(
+        proc = run_tracked_subprocess(
             args,
-            capture_output=True,
-            text=True,
             timeout=DOWNLOAD_TIMEOUT_SECONDS,
-            check=False,
+            runner=runner,
+            on_proc=_set_active_yt_proc,
         )
         output = (proc.stdout or "") + (proc.stderr or "")
         return DownloadResult(ok=proc.returncode == 0, output=output)

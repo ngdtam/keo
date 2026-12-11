@@ -80,6 +80,7 @@ def api_search(request: Request, q: str, source: str | None = None):
                 "track_number": tr.track_number,
                 "track_count": tr.track_count,
                 "cover_url": tr.cover_url,
+                "preview_url": tr.preview_url,
             }
             for tr in services.deezer.search_tracks(q)
         ]

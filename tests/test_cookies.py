@@ -191,3 +191,53 @@ def test_missing_yt_dlp_is_unknown(monkeypatch, tmp_path):
     cookies = CookieGate(clock=lambda: 0.0)
     assert cookies.check(path) == UNKNOWN
     assert cookies.line(SpotdlSettings(cookie_file=path)) == FAILED_LINE
+
+
+def test_live_probe_falls_back_across_probe_urls(monkeypatch, tmp_path):
+    from keo.cookies import PROBE_URLS, live_probe
+
+    path = cookie(tmp_path)
+    seen_urls = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, url, download=False):
+            seen_urls.append(url)
+            if len(seen_urls) == 1:
+                raise RuntimeError("Video unavailable")
+            return {"formats": [{"format_id": "141"}]}
+
+    monkeypatch.setattr("keo.cookies._youtube_dl", lambda: FakeYDL)
+    result = live_probe(path)
+    assert seen_urls == list(PROBE_URLS[:2])
+    assert classify(result.text, result.formats) == PREMIUM
+
+
+def test_cookie_mtime_change_invalidates_expired_cache(tmp_path):
+    import os
+
+    path = tmp_path / "cookies.txt"
+    path.write_text("old", encoding="utf-8")
+    os.utime(path, (1_000_000, 1_000_000))
+    cookies, script, _clock = gate(
+        tmp_path,
+        [
+            ProbeResult([{"format_id": "251"}], ""),
+            premium_info(),
+        ],
+    )
+    settings = SpotdlSettings(format="opus", cookie_file=str(path))
+    assert cookies.allow(settings) == FREE_LINE
+
+    path.write_text("new-premium-cookie", encoding="utf-8")
+    os.utime(path, (2_000_000, 2_000_000))
+    assert cookies.allow(settings) is None
+    assert len(script.calls) == 2

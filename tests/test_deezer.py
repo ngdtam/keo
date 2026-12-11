@@ -113,3 +113,30 @@ def test_release_group_tracks_promotes_mistagged_multi_track_single():
     tracks = dz.release_group_tracks("675589651", album_type="Single")
     assert len(tracks) == 7
     assert all(t.album_type == "album" for t in tracks)
+
+
+def test_deezer_captures_preview_urls_on_tracks():
+    def fake_fetch(url: str):
+        if "search/track" in url:
+            return {
+                "data": [
+                    {
+                        "id": 42,
+                        "title": "Preview Song",
+                        "preview": "https://cdn-preview.dz/42.mp3",
+                        "artist": {"name": "A"},
+                        "album": {"id": 9, "title": "Alb", "cover_medium": ""},
+                    }
+                ]
+            }
+        return {
+            "id": 9,
+            "title": "Alb",
+            "artist": {"name": "A"},
+            "tracks": {"data": [{"id": 42, "title": "Preview Song", "preview": "https://cdn-preview.dz/42.mp3"}]},
+        }
+
+    dz = Deezer(fetcher=fake_fetch)
+    assert dz.search_tracks("Preview")[0].preview_url == "https://cdn-preview.dz/42.mp3"
+    assert dz.release_group_tracks("9")[0].preview_url == "https://cdn-preview.dz/42.mp3"
+

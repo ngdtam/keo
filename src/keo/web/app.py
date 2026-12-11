@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from keo.catalog import CatalogError
 from keo.web.auth import ensure_services_auth_user, is_authorized
@@ -73,6 +74,13 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.services = services
+    trusted_proxies = [
+        host.strip()
+        for host in os.environ.get("KEO_TRUSTED_PROXIES", "127.0.0.1").split(",")
+        if host.strip()
+    ]
+    if trusted_proxies:
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted_proxies)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],

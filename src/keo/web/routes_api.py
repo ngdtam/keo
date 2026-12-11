@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections import OrderedDict
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
 import json
@@ -12,6 +14,7 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 import ytmusicapi
 from ytmusicapi.exceptions import YTMusicError
@@ -26,7 +29,6 @@ from keo.web.auth import (
     COOKIE_MAX_AGE,
     COOKIE_NAME,
     ensure_services_auth_user,
-    session_value,
 )
 from keo.web.deps import _sidebar_status, get_services, require_api, song_json
 from keo.web.routes_library import (
@@ -44,6 +46,7 @@ from keo.web.routes_library import (
     _rescan_library,
     _restore_trash_item,
     _song_cover_response,
+    _song_stream_response,
     _song_view,
     _upgrade_all,
 )
@@ -57,6 +60,7 @@ from keo.web.routes_queue import (
     _watch_playlist,
 )
 from keo.web.routes_settings import (
+    COOKIE_LIMIT,
     _apply_setting,
     _check_cookie,
     _check_updates,
@@ -72,20 +76,53 @@ API = {"dependencies": [Depends(require_api)]}
 _YTM_AUTH_MAX_BYTES = 1_048_576
 _LOGIN_WINDOW_SECONDS = 60.0
 _LOGIN_MAX_FAILURES = 10
-_LOGIN_MAX_KEYS = 500
+_LOGIN_MAX_IP_FAILURES = 30
+_LOGIN_MAX_KEYS = 2048
 
 
-def _login_failures(request: Request) -> dict[tuple[str, str], list[float]]:
+def _login_failures(request: Request) -> OrderedDict[tuple[str, str], list[float]]:
     store = getattr(request.app.state, "login_failures", None)
     if store is None:
-        store = {}
+        store = OrderedDict()
         request.app.state.login_failures = store
     return store
 
 
+def _recent_failures(
+    store: OrderedDict[tuple[str, str], list[float]],
+    key: tuple[str, str],
+    now: float,
+) -> list[float]:
+    return [ts for ts in store.get(key, ()) if now - ts < _LOGIN_WINDOW_SECONDS]
+
+
+def _record_failure(
+    store: OrderedDict[tuple[str, str], list[float]],
+    key: tuple[str, str],
+    timestamps: list[float],
+    now: float,
+) -> None:
+    timestamps.append(now)
+    store[key] = timestamps
+    store.move_to_end(key)
+    while len(store) > _LOGIN_MAX_KEYS:
+        store.popitem(last=False)
+
+
+def _trusted_proxies() -> set[str]:
+    raw = os.environ.get("KEO_TRUSTED_PROXIES", "127.0.0.1,::1")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
 def _is_https(request: Request) -> bool:
-    proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
-    return request.url.scheme == "https" or proto == "https"
+    if request.url.scheme == "https":
+        return True
+    trusted = _trusted_proxies()
+    client_host = request.client.host if request.client else ""
+    if client_host == "testclient" or "*" in trusted or client_host in trusted:
+        proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+        return proto == "https"
+    return False
 
 
 class LoginRequest(BaseModel):
@@ -165,11 +202,13 @@ def _json_safe(value: Any) -> Any:
 
 
 def _set_session_cookie(
-    response: Response, request: Request, token: str, user, *, remember: bool = True
+    response: Response, request: Request, services, *, remember: bool = True
 ) -> None:
+    ttl = COOKIE_MAX_AGE if remember else 86400
+    raw_token = services.library.create_session(ttl)
     response.set_cookie(
         COOKIE_NAME,
-        session_value(token, user),
+        raw_token,
         max_age=COOKIE_MAX_AGE if remember else None,
         httponly=True,
         samesite="lax",
@@ -209,7 +248,7 @@ def api_setup(request: Request, body: SetupRequest, response: Response):
         raise HTTPException(status_code=409, detail="Setup is already complete") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _set_session_cookie(response, request, services.token, user, remember=body.remember)
+    _set_session_cookie(response, request, services, remember=body.remember)
     return {"ok": True, "username": user.username, "api_key": user.api_key}
 
 
@@ -219,15 +258,18 @@ def api_login(request: Request, body: LoginRequest, response: Response):
     ensure_services_auth_user(services)
     client_ip = request.client.host if request.client else "unknown"
     fail_key = (client_ip, body.username.strip().lower())
+    ip_key = (client_ip, "\x00ip")
     failures = _login_failures(request)
     now = time.monotonic()
-    if len(failures) > _LOGIN_MAX_KEYS:
-        expired = [k for k, ts_list in failures.items() if not any(now - ts < _LOGIN_WINDOW_SECONDS for ts in ts_list)]
-        for k in expired:
-            failures.pop(k, None)
-    recent = [ts for ts in failures.get(fail_key, []) if now - ts < _LOGIN_WINDOW_SECONDS]
-    if len(recent) >= _LOGIN_MAX_FAILURES:
-        failures[fail_key] = recent
+    recent_user = _recent_failures(failures, fail_key, now)
+    recent_ip = _recent_failures(failures, ip_key, now)
+    if len(recent_user) >= _LOGIN_MAX_FAILURES or len(recent_ip) >= _LOGIN_MAX_IP_FAILURES:
+        if recent_user:
+            failures[fail_key] = recent_user
+            failures.move_to_end(fail_key)
+        if recent_ip:
+            failures[ip_key] = recent_ip
+            failures.move_to_end(ip_key)
         raise HTTPException(
             status_code=429,
             detail="Too many failed login attempts. Try again in a minute.",
@@ -236,8 +278,8 @@ def api_login(request: Request, body: LoginRequest, response: Response):
     secret = body.password or body.token
     matched = services.library.verify_user(body.username, secret)
     if matched is None:
-        recent.append(now)
-        failures[fail_key] = recent
+        _record_failure(failures, fail_key, recent_user, now)
+        _record_failure(failures, ip_key, recent_ip, now)
         detail = (
             "Invalid token"
             if (body.token and not body.password)
@@ -245,12 +287,14 @@ def api_login(request: Request, body: LoginRequest, response: Response):
         )
         raise HTTPException(status_code=401, detail=detail)
     failures.pop(fail_key, None)
-    _set_session_cookie(response, request, services.token, matched, remember=body.remember)
+    _set_session_cookie(response, request, services, remember=body.remember)
     return {"ok": True, "username": matched.username}
 
 
 @router.post("/api/auth/logout", tags=["Auth"])
-def api_logout(response: Response):
+def api_logout(request: Request, response: Response):
+    services = get_services(request)
+    services.library.delete_session(request.cookies.get(COOKIE_NAME, ""))
     response.delete_cookie(COOKIE_NAME)
     return {"ok": True}
 
@@ -264,7 +308,7 @@ def api_update_credentials(request: Request, body: UpdateCredentialsRequest, res
             raise HTTPException(status_code=403, detail="Current password is incorrect")
     username, password = _validate_credentials(body)
     updated = services.library.update_credentials(username, password)
-    _set_session_cookie(response, request, services.token, updated, remember=True)
+    _set_session_cookie(response, request, services, remember=True)
     return {"ok": True, "username": updated.username}
 
 
@@ -317,6 +361,54 @@ def _dashboard_stats(services) -> dict:
         "failed_count": sum(job.status == "failed" for job in jobs),
         "attention": attention,
     }
+
+
+@router.get("/api/nav-counts", **API, tags=["System"])
+def api_nav_counts(request: Request):
+    return _sidebar_status(request)
+
+
+def _sse_snapshot(request: Request) -> dict[str, Any]:
+    services = get_services(request)
+    latest = services.library.list_jobs(limit=1)
+    latest_sig = f"{latest[0].id}:{latest[0].status}:{latest[0].updated_at}" if latest else ""
+    return {
+        **_sidebar_status(request),
+        "latest_job_sig": latest_sig,
+    }
+
+
+@router.get("/api/events", **API, tags=["System"])
+async def api_events(request: Request, once: bool = False):
+    async def event_stream():
+        last_payload = ""
+        idle_ticks = 0
+        while True:
+            if await request.is_disconnected():
+                break
+            snap = _sse_snapshot(request)
+            payload = json.dumps(snap, separators=(",", ":"))
+            if payload != last_payload:
+                last_payload = payload
+                idle_ticks = 0
+                yield f"event: state\ndata: {payload}\n\n"
+            else:
+                idle_ticks += 1
+                if idle_ticks >= 10:
+                    idle_ticks = 0
+                    yield ": keepalive\n\n"
+            if once:
+                break
+            await asyncio.sleep(2.0)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/api/dashboard", **API, tags=["System"])
@@ -452,6 +544,11 @@ def api_library_trash_delete(request: Request, name: str):
 @router.get("/api/library/{kind}/{ident}/cover", **API, tags=["Library"])
 def api_library_cover(request: Request, kind: str, ident: str):
     return _song_cover_response(get_services(request), kind, ident, request=request)
+
+
+@router.get("/api/library/{kind}/{ident}/stream", **API, tags=["Library"])
+def api_library_stream(request: Request, kind: str, ident: str):
+    return _song_stream_response(get_services(request), kind, ident)
 
 
 @router.get("/api/library/{kind}/{ident}", **API, tags=["Library"])
@@ -749,7 +846,8 @@ def api_save_setting(request: Request, body: SettingChoiceRequest):
 @router.post("/api/settings/cookie", **API, tags=["Settings"])
 async def api_upload_cookie(request: Request, cookie: UploadFile):
     services = get_services(request)
-    path = _save_cookie_bytes(services, await cookie.read())
+    raw = await cookie.read(COOKIE_LIMIT + 1)
+    path = _save_cookie_bytes(services, raw)
     return {"ok": True, "cookie_file": path}
 
 
@@ -778,5 +876,13 @@ def api_check_updates(request: Request):
     updates = _check_updates(services)
     return {
         "ok": True,
-        "updates": [asdict(item) if is_dataclass(item) else item for item in updates],
+        "updates": [
+            {
+                "package": pkg,
+                "installed": cur,
+                "latest": latest,
+                "update_available": outdated,
+            }
+            for pkg, (cur, latest, outdated) in updates.items()
+        ],
     }

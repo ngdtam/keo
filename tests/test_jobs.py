@@ -593,3 +593,83 @@ def test_worker_fallback_enforces_max_duration_but_direct_youtube_does_not(
     assert library.list_events()[0].detail == "youtube-direct"
 
 
+def test_worker_persistent_retry_survives_restart_staging_and_format(
+    library, spotdl, cookies, tmp_path
+):
+    from keo.config import SpotdlSettings
+    from keo.spotdl_cmd import DownloadResult
+
+    music = tmp_path / "music"
+    music.mkdir()
+    spotdl.settings = SpotdlSettings(format="flac")
+    spotdl.candidates["Artist - Track"] = candidate(name="Track", artist="Artist", song_id="sp_stg")
+    spotdl.download_ok = False
+    spotdl.download_output = "temporary glitch"
+
+    w1 = Worker(library, spotdl, music_dir=music, cookies=cookies, retry_delay_seconds=0.0)
+    job = w1.submit("v_persist", "Artist", "Track")
+    assert w1.run_once() is True
+    after_first = library.get_job(job.id)
+    assert after_first.status == "failed" and after_first.retry_count == 1
+    assert not (music / ".tmp" / f"job_{job.id}").exists()
+
+    # Fresh Worker simulates container restart: requeues from SQLite, honors job.format, moves from staging
+    spotdl.use(SpotdlSettings(format="mp3"))
+
+    def staged_download(url, spotify_id, *, video_id=None, output_dir=None, audio_format=None):
+        spotdl.download_formats.append(audio_format)
+        assert output_dir is not None
+        (output_dir / "Artist - Track.flac").write_bytes(b"flac-bytes")
+        (output_dir / "Artist - Track.lrc").write_bytes(b"[00:01.00] line\n")
+        return DownloadResult(True, "ok")
+
+    spotdl.download = staged_download
+    w2 = Worker(library, spotdl, music_dir=music, cookies=cookies, retry_delay_seconds=0.0)
+    assert w2.run_once() is True
+    assert library.get_job(job.id).status == "succeeded"
+    assert spotdl.download_formats[-1] == "flac"
+    assert (music / "Artist - Track.flac").is_file()
+    assert (music / "Artist - Track.lrc").is_file()
+    assert not (music / ".tmp" / f"job_{job.id}").exists()
+
+
+def test_worker_youtube_failure_triggers_provider_backoff_and_resets_on_success(
+    library, spotdl, cookies, tmp_path
+):
+    now = [1000.0]
+    music = tmp_path / "music"
+    music.mkdir()
+
+    def failing_yt(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="HTTP Error 429: Too Many Requests")
+
+    w = Worker(
+        library,
+        spotdl,
+        music_dir=music,
+        cookies=cookies,
+        youtube_runner=failing_yt,
+        mono_clock=lambda: now[0],
+    )
+    j1 = w.submit("yt_429_1", "Artist", "One", source="youtube")
+    j2 = w.submit("yt_429_2", "Artist", "Two", source="youtube")
+    assert w.run_once() is True
+    assert library.get_job(j1.id).status == "failed"
+    assert w.backoff_status()["active"] is True
+    assert w.run_once() is False
+
+    now[0] += 61.0
+    out_file = music / "Artist - Two.mp3"
+
+    def ok_yt(args, **kwargs):
+        out_file.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out_file}\n", stderr="")
+
+    w._youtube_runner = ok_yt
+    assert w.run_once() is True
+    assert library.get_job(j2.id).status == "succeeded"
+    assert w.backoff_status()["active"] is False
+    assert w.backoff_status()["failures"] == 0
+
+
+

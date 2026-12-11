@@ -60,12 +60,18 @@ def session_value(token: str, user: AuthUser | None = None) -> str:
     return hmac.new(key, b"keo-session", hashlib.sha256).hexdigest()
 
 
-def extract_api_key(request: Request, provided_key: str | None = None) -> str:
-    for candidate in (
+def extract_api_key(
+    request: Request,
+    provided_key: str | None = None,
+    *,
+    allow_query: bool = True,
+) -> str:
+    candidates: tuple[str | None, ...] = (
         provided_key,
-        request.query_params.get("apikey"),
+        request.query_params.get("apikey") if allow_query else None,
         request.headers.get("x-api-key"),
-    ):
+    )
+    for candidate in candidates:
         if candidate and candidate.strip():
             return candidate.strip()
     auth_header = request.headers.get("authorization", "")
@@ -96,7 +102,8 @@ def is_authorized(request: Request, target: Any, provided_key: str | None = None
     if library is not None:
         user = ensure_services_auth_user(services)
 
-    candidate_key = extract_api_key(request, provided_key)
+    allow_query = not getattr(services, "disable_query_apikey", False)
+    candidate_key = extract_api_key(request, provided_key, allow_query=allow_query)
     if candidate_key:
         if user is not None:
             if user.api_key and hmac.compare_digest(candidate_key.encode(), user.api_key.encode()):
@@ -111,6 +118,8 @@ def is_authorized(request: Request, target: Any, provided_key: str | None = None
     cookie = request.cookies.get(COOKIE_NAME, "")
     if not cookie:
         return False
+    if library is not None and library.verify_session(cookie):
+        return True
     if user is not None:
         if not user.password_hash or not (user.session_secret or token):
             return False

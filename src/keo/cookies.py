@@ -12,6 +12,11 @@ from typing import Any
 from keo.config import SpotdlSettings, cookie_ready, is_premium
 
 PROBE_URL = "https://music.youtube.com/watch?v=mrGn459nxGM"
+PROBE_URLS = (
+    PROBE_URL,
+    "https://music.youtube.com/watch?v=kJQP7kiw5Fk",
+    "https://music.youtube.com/watch?v=fJ9rUzIMcZQ",
+)
 FRESH_SECONDS = 1800
 PREMIUM = "premium"
 EXPIRED = "expired"
@@ -73,10 +78,7 @@ class _Logger:
         self.notes.append(str(msg))
 
 
-def live_probe(cookie_file: str) -> ProbeResult:
-    youtube_dl = _youtube_dl()
-    if youtube_dl is None:
-        return ProbeResult(None, "")
+def _probe_one(youtube_dl, cookie_file: str, url: str) -> ProbeResult:
     logger = _Logger()
     try:
         with youtube_dl(
@@ -88,7 +90,7 @@ def live_probe(cookie_file: str) -> ProbeResult:
                 "logger": logger,
             }
         ) as ydl:
-            info = ydl.extract_info(PROBE_URL, download=False)
+            info = ydl.extract_info(url, download=False)
     except Exception as exc:
         logger.notes.append(str(exc))
         return ProbeResult(None, "\n".join(logger.notes))
@@ -96,6 +98,27 @@ def live_probe(cookie_file: str) -> ProbeResult:
     if not isinstance(formats, list):
         formats = None
     return ProbeResult(formats, "\n".join(logger.notes))
+
+
+def live_probe(cookie_file: str) -> ProbeResult:
+    youtube_dl = _youtube_dl()
+    if youtube_dl is None:
+        return ProbeResult(None, "")
+    last = ProbeResult(None, "")
+    for url in PROBE_URLS:
+        last = _probe_one(youtube_dl, cookie_file, url)
+        if classify(last.text, last.formats) != UNKNOWN:
+            return last
+    return last
+
+
+def _cookie_mtime(cookie_file: str) -> int | None:
+    if not cookie_file:
+        return None
+    try:
+        return Path(cookie_file).stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 class CookieGate:
@@ -110,6 +133,7 @@ class CookieGate:
         self._status: str | None = None
         self._at = 0.0
         self._latest_unknown = False
+        self._cookie_mtime_ns: int | None = None
 
     def check(self, cookie_file: str) -> str:
         with self._lock:
@@ -121,6 +145,10 @@ class CookieGate:
                 return None
             if not cookie_ready(settings):
                 return MISSING_LINE
+            mtime = _cookie_mtime(settings.cookie_file)
+            if self._cookie_mtime_ns is not None and mtime != self._cookie_mtime_ns:
+                self._status = None
+                self._latest_unknown = False
             if self._status in {EXPIRED, FREE}:
                 return _LINES[self._status]
             if self._status == PREMIUM and self._clock() - self._at < FRESH_SECONDS:
@@ -145,6 +173,7 @@ class CookieGate:
     def _check(self, cookie_file: str) -> str:
         if not cookie_file or not Path(cookie_file).is_file():
             return ""
+        self._cookie_mtime_ns = _cookie_mtime(cookie_file)
         try:
             result = self._probe(cookie_file)
         except Exception as exc:

@@ -524,7 +524,10 @@ def test_library_shows_more_than_100_songs_and_deletes_oldest(logged_in, library
     assert "Title 104" in titles
     resp = logged_in.delete("/api/library/spotify/sp0")
     assert resp.status_code == 200
-    assert not library.has_spotify("sp0")
+    removed = library.get_song_by_identifier("spotify", "sp0")
+    assert removed is not None
+    assert removed.audio_path is None
+    assert removed.file_state == "missing"
 
 
 def test_library_uses_cached_metadata_without_opening_files(logged_in, library, tmp_path, monkeypatch):
@@ -1641,3 +1644,114 @@ def test_group_albums_promotes_mistagged_single_with_more_than_six_tracks(logged
     assert data["albums"][0]["album_type"] == "album"
     assert data["albums"][0]["track_count"] == 7
     assert data["non_album_rows"] == []
+
+
+def test_nav_counts_and_quality_cutoff_and_jobless_upgrade(logged_in, library, spotdl, probe, tmp_path):
+    from dataclasses import replace
+    from keo.cookies import ProbeResult
+
+    library.add_review("rev1", "Artist", "Title", reason="pending")
+    library.enqueue("q1", "A", "Queued", source="manual")
+    nav = logged_in.get("/api/nav-counts")
+    assert nav.status_code == 200
+    assert nav.json()["nav_review_count"] == 1
+    assert nav.json()["nav_active_jobs_count"] == 1
+
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    cookie = tmp_path / "cookies.txt"
+    cookie.write_text("cookie", encoding="utf-8")
+    probe.results.append(ProbeResult([{"format_id": "141"}], ""))
+    spotdl.settings = replace(spotdl.settings, format="opus", bitrate="disable", cookie_file=str(cookie))
+
+    flac = music / "Lossless - Track.flac"
+    flac.write_bytes(b"flac")
+    s_flac = library.upsert_scanned_song("Lossless", "Track", str(flac))
+    library.set_audio_cache(
+        s_flac.id, audio_path=str(flac), mtime=1.0, size=4,
+        card="FLAC · 900 kbps", details=(), has_cover=False,
+    )
+
+    low_mp3 = music / "Scanned - Low.mp3"
+    low_mp3.write_bytes(b"mp3")
+    s_low = library.upsert_scanned_song("Scanned", "Low", str(low_mp3))
+    library.set_audio_cache(
+        s_low.id, audio_path=str(low_mp3), mtime=1.0, size=3,
+        card="MP3 · 128 kbps", details=(), has_cover=False,
+    )
+
+    upg = logged_in.get("/api/library?filter=upgradable").json()["rows"]
+    upg_titles = {r["title"] for r in upg}
+    assert "Track" not in upg_titles
+    assert "Low" in upg_titles
+
+    res = logged_in.post("/api/library/upgrade-all")
+    assert res.status_code == 200
+    assert res.json()["queued"] == 1
+    assert not low_mp3.exists()
+    assert flac.is_file()
+
+
+def test_delete_scope_file_keeps_song_row_as_missing_for_all_kinds(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    local_audio = music / "Local - Unmatched.mp3"
+    local_audio.write_bytes(b"mp3")
+    s_local = library.upsert_scanned_song("Local", "Unmatched", str(local_audio))
+    library.set_audio_cache(
+        s_local.id, audio_path=str(local_audio), mtime=1.0, size=3,
+        card="MP3 · 320 kbps", details=(), has_cover=False,
+    )
+
+    res = logged_in.delete(f"/api/library/song/{s_local.id}?scope=file")
+    assert res.status_code == 200
+    updated = library.get_song(s_local.id)
+    assert updated is not None
+    assert updated.audio_path is None
+    assert updated.file_state == "missing"
+
+    detail = logged_in.get(f"/api/library/song/{s_local.id}").json()["song"]
+    assert detail["label"] == "Missing"
+    assert detail["color"] == "red"
+
+
+def test_sse_events_requires_auth(client):
+    assert client.get("/api/events?once=true").status_code == 401
+
+
+def test_library_stream_supports_byte_ranges_and_sse_events(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    audio = music / "Stream - Track.mp3"
+    audio.write_bytes(b"0123456789ABCDEF")
+    song = library.upsert_scanned_song("Stream", "Track", str(audio))
+
+    # Full + 206 Range request
+    full = logged_in.get(f"/api/library/song/{song.id}/stream")
+    assert full.status_code == 200
+    assert full.content == b"0123456789ABCDEF"
+    assert full.headers.get("accept-ranges") == "bytes"
+
+    partial = logged_in.get(
+        f"/api/library/song/{song.id}/stream",
+        headers={"Range": "bytes=4-7"},
+    )
+    assert partial.status_code == 206
+    assert partial.content == b"4567"
+
+    # Path outside music_dir is refused
+    outside = tmp_path / "secret.mp3"
+    outside.write_bytes(b"secret")
+    bad = library.upsert_scanned_song("Other", "Secret", str(outside))
+    assert logged_in.get(f"/api/library/song/{bad.id}/stream").status_code == 404
+
+    # SSE endpoint emits single snapshot when once=true
+    library.add_review("rev_sse", "A", "T", reason="pending")
+    library.enqueue("job_sse", "A", "T", source="manual")
+    ev = logged_in.get("/api/events?once=true")
+    assert ev.status_code == 200
+    assert ev.headers["content-type"].startswith("text/event-stream")
+    assert "event: state" in ev.text
+    assert '"nav_review_count":1' in ev.text
+    assert '"nav_active_jobs_count":1' in ev.text
+

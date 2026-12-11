@@ -34,6 +34,7 @@ class FakeCatalog:
         self.songs = [SONG]
         self.history_items = []
         self.radio_calls = []
+        self.charts_calls = []
         self.fail = False
         self.configured = configured
 
@@ -52,8 +53,9 @@ class FakeCatalog:
         self._check()
         return [f"{query} remix"]
 
-    def charts(self):
+    def charts(self, country="VN"):
         self._check()
+        self.charts_calls.append(country)
         return [PlaylistRef("PLvn", "Top 100 Songs Vietnam")]
 
     def moods(self):
@@ -96,6 +98,8 @@ class FakeSpotdl:
         self.lookups = []
         self.downloads = []
         self.download_video_ids = []
+        self.download_formats = []
+        self.download_output_dirs = []
         self.settings = SpotdlSettings()
 
     def use(self, settings):
@@ -107,9 +111,19 @@ class FakeSpotdl:
             raise RuntimeError(f"lookup crashed for {query}")
         return Lookup(self.candidates.get(query), "fake lookup output")
 
-    def download(self, url, spotify_id, *, video_id=None):
+    def download(
+        self,
+        url,
+        spotify_id,
+        *,
+        video_id=None,
+        output_dir=None,
+        audio_format=None,
+    ):
         self.downloads.append(url)
         self.download_video_ids.append(video_id)
+        self.download_formats.append(audio_format)
+        self.download_output_dirs.append(output_dir)
         if self.download_error is not None:
             raise self.download_error
         return DownloadResult(self.download_ok, self.download_output)

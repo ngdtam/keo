@@ -78,6 +78,8 @@ def build_app() -> FastAPI:
         notify_url=settings.notify_url,
         media_refresh_url=settings.media_refresh_url,
         playlist_sync_limit=settings.playlist_sync_limit,
+        disable_query_apikey=settings.disable_query_apikey,
+        charts_country=settings.charts_country,
     )
     services_ref.append(services)
 
@@ -91,7 +93,7 @@ def build_app() -> FastAPI:
         hour=settings.history_hour,
         progress=services.history_progress,
         music_dir=settings.music_dir,
-        recycle_days=settings.recycle_days,
+        recycle_days=lambda: services.recycle_days,
         data_dir=settings.data_dir,
         config_path=settings.config_path,
         playlist_sync_limit=settings.playlist_sync_limit,

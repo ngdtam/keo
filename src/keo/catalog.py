@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -32,6 +33,8 @@ MOOD_SECTION_PATHS = (
 
 
 _UNCONFIGURED_MSG = "YouTube Music is not configured yet. Set it up in Setup or Settings."
+# ytmusicapi puts OMV/UGC view counts ("30M views") in artists with id=None
+_VIEW_COUNT_RE = re.compile(r"^\d[\d.,]*\s*[KMB]?\s+views?$", re.IGNORECASE)
 
 
 class CatalogError(Exception):
@@ -74,9 +77,9 @@ class Catalog:
         ytm = self._require_ytm()
         return list(self._call(ytm.get_search_suggestions, query))
 
-    def charts(self) -> list[PlaylistRef]:
+    def charts(self, country: str = "VN") -> list[PlaylistRef]:
         ytm = self._require_ytm()
-        data = self._call(ytm.get_charts, "VN")
+        data = self._call(ytm.get_charts, country or "VN")
         return [
             PlaylistRef(item["playlistId"], item.get("title") or "")
             for key in CHART_CAROUSELS
@@ -213,7 +216,11 @@ def _song(item: dict[str, Any]) -> SongRow | None:
     video_id = item.get("videoId")
     if not video_id:
         return None
-    artists = tuple(a["name"] for a in item.get("artists") or [] if a.get("name"))
+    artists = tuple(
+        a["name"]
+        for a in item.get("artists") or []
+        if a.get("name") and not (a.get("id") is None and _VIEW_COUNT_RE.match(a["name"].strip()))
+    )
     album = item.get("album")
     thumbs = item.get("thumbnails") or []
     thumb_url = thumbs[-1].get("url") if thumbs and isinstance(thumbs[-1], dict) else None

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from keo.library import AUDIO_EXT, Library
+from keo.library import AUDIO_EXT, Library, inside_music
 from keo.scan import scan_file
 
 RECYCLE_DIR = ".recycle"
@@ -50,14 +51,30 @@ def _unique_dest(directory: Path, name: str) -> Path:
     return candidate
 
 
-def move_to_recycle(music_dir: Path, audio_path: Path) -> Path:
+def move_to_recycle(
+    music_dir: Path, audio_path: Path, *, library: Library | None = None
+) -> Path:
     root = recycle_root(music_dir)
     root.mkdir(parents=True, exist_ok=True)
+    try:
+        rel_path = audio_path.resolve().relative_to(music_dir.resolve()).as_posix()
+    except ValueError:
+        rel_path = audio_path.name
     dest = _unique_dest(root, audio_path.name)
     shutil.move(str(audio_path), str(dest))
+    os.utime(dest, None)
     lyrics = audio_path.with_suffix(".lrc")
     if lyrics.is_file():
-        shutil.move(str(lyrics), str(dest.with_suffix(".lrc")))
+        dest_lrc = dest.with_suffix(".lrc")
+        shutil.move(str(lyrics), str(dest_lrc))
+        os.utime(dest_lrc, None)
+    if library is not None:
+        try:
+            size = dest.stat().st_size
+        except OSError:
+            size = 0
+        deleted_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        library.record_recycle_entry(dest.name, rel_path, deleted_at, size)
     return dest
 
 
@@ -83,7 +100,16 @@ def restore_from_recycle(music_dir: Path, filename: str, library: Library) -> Pa
     src = _safe_entry(music_dir, filename)
     if not src.is_file():
         raise FileNotFoundError(filename)
-    dest = _unique_dest(music_dir, src.name)
+    orig_rel = library.pop_recycle_entry(filename)
+    dest_dir = music_dir
+    dest_name = src.name
+    if orig_rel:
+        candidate = music_dir / orig_rel
+        if inside_music(music_dir, candidate):
+            candidate.parent.mkdir(parents=True, exist_ok=True)
+            dest_dir = candidate.parent
+            dest_name = candidate.name
+    dest = _unique_dest(dest_dir, dest_name)
     shutil.move(str(src), str(dest))
     lyrics = src.with_suffix(".lrc")
     if lyrics.is_file():
@@ -92,16 +118,20 @@ def restore_from_recycle(music_dir: Path, filename: str, library: Library) -> Pa
     return dest
 
 
-def delete_from_recycle(music_dir: Path, filename: str) -> None:
+def delete_from_recycle(
+    music_dir: Path, filename: str, *, library: Library | None = None
+) -> None:
     src = _safe_entry(music_dir, filename)
     if src.is_file():
         src.unlink()
     lyrics = src.with_suffix(".lrc")
     if lyrics.is_file():
         lyrics.unlink()
+    if library is not None:
+        library.delete_recycle_entries([filename])
 
 
-def empty_recycle(music_dir: Path) -> int:
+def empty_recycle(music_dir: Path, *, library: Library | None = None) -> int:
     root = recycle_root(music_dir)
     if not root.is_dir():
         return 0
@@ -111,10 +141,18 @@ def empty_recycle(music_dir: Path) -> int:
             if path.suffix.lower() in AUDIO_EXT:
                 removed += 1
             path.unlink()
+    if library is not None:
+        library.delete_recycle_entries()
     return removed
 
 
-def cleanup_recycle(music_dir: Path, days: int, *, now: float | None = None) -> int:
+def cleanup_recycle(
+    music_dir: Path,
+    days: int,
+    *,
+    now: float | None = None,
+    library: Library | None = None,
+) -> int:
     if days <= 0:
         return 0
     root = recycle_root(music_dir)
@@ -122,6 +160,7 @@ def cleanup_recycle(music_dir: Path, days: int, *, now: float | None = None) -> 
         return 0
     cutoff = (time.time() if now is None else now) - days * 86400
     removed = 0
+    removed_names: list[str] = []
     for path in list(root.iterdir()):
         if not path.is_file():
             continue
@@ -129,8 +168,11 @@ def cleanup_recycle(music_dir: Path, days: int, *, now: float | None = None) -> 
             if path.stat().st_mtime < cutoff:
                 if path.suffix.lower() in AUDIO_EXT:
                     removed += 1
+                    removed_names.append(path.name)
                 path.unlink()
         except OSError:
             continue
+    if library is not None and removed_names:
+        library.delete_recycle_entries(removed_names)
     return removed
 

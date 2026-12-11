@@ -14,15 +14,18 @@ from keo.config import (
     AUDIO_PROVIDERS,
     BITRATES,
     BUTTONS,
+    CHARTS_COUNTRIES,
     FORMATS,
     LYRICS_PROVIDERS,
     RECYCLE_DAYS,
     RESTRICT,
     ConfigError,
     SpotdlSettings,
+    atomic_write_bytes,
     auth_gaps,
     cookie_ready,
     is_premium,
+    save_charts_country,
     save_choice,
     save_cookie_file,
     save_integrations,
@@ -140,6 +143,23 @@ def _context(request: Request, error: str | None = None) -> dict:
             ],
         }
     )
+    charts_choices = CHARTS_COUNTRIES if services.charts_country in CHARTS_COUNTRIES else (*CHARTS_COUNTRIES, services.charts_country)
+    groups.append(
+        {
+            "title": "Charts country",
+            "choices": [
+                {
+                    "name": "charts_country",
+                    "value": value,
+                    "label": "Global" if value == "ZZ" else value,
+                    "selected": services.charts_country == value,
+                    "disabled": False,
+                    "premium": False,
+                }
+                for value in charts_choices
+            ],
+        }
+    )
     backoff = services.worker.backoff_status()
     backoff_line = ""
     if backoff["active"]:
@@ -164,12 +184,14 @@ def _context(request: Request, error: str | None = None) -> dict:
 def _apply_setting(services, name: str, value: str) -> None:
     if services.config_path is None:
         raise HTTPException(status_code=400, detail="Kéo has no config file.")
-    valid_keys = set(BUTTONS) | {"recycle_days"}
+    valid_keys = set(BUTTONS) | {"recycle_days", "charts_country"}
     if name not in valid_keys:
         raise HTTPException(status_code=400, detail="Choose one valid setting.")
     try:
         if name == "recycle_days":
             services.recycle_days = save_recycle_days(services.config_path, value)
+        elif name == "charts_country":
+            services.charts_country = save_charts_country(services.config_path, value)
         else:
             updated = save_choice(services.config_path, services.spotdl.settings, name, value)
             services.spotdl.use(updated)
@@ -190,8 +212,7 @@ def _save_cookie_bytes(services, raw: bytes) -> str:
         raise HTTPException(status_code=400, detail="The file is empty.")
     path = services.data_dir / "cookies.txt"
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
+        atomic_write_bytes(path, raw, mode=0o600)
         updated = save_cookie_file(services.config_path, services.spotdl.settings, path)
     except OSError as exc:
         raise HTTPException(status_code=500, detail=f"The cookie file could not be saved: {exc}") from exc
@@ -233,7 +254,7 @@ def _check_updates(services):
 
 def _run_scheduled_task(services, name: str) -> None:
     if name == "history_pull":
-        run_pull(
+        pull_id = run_pull(
             catalog=services.catalog,
             library=services.library,
             worker=services.worker,
@@ -242,17 +263,20 @@ def _run_scheduled_task(services, name: str) -> None:
             now=datetime.now(ZoneInfo(services.timezone)),
             progress=services.history_progress,
         )
-        services.library.record_task_run("history_pull", 24)
+        if pull_id is not None:
+            services.library.record_task_run("history_pull", 24)
     elif name == "library_scan":
         if services.music_dir is not None:
             scan(services.music_dir, services.library)
         services.library.record_task_run("library_scan", 24)
     elif name == "recycle_sweep":
         if services.music_dir is not None:
-            cleanup_recycle(services.music_dir, services.recycle_days)
+            cleanup_recycle(services.music_dir, services.recycle_days, library=services.library)
         services.library.record_task_run("recycle_sweep", 24)
     elif name == "housekeeping":
         services.library.housekeep()
+        if services.data_dir is not None:
+            services.library.gc_covers(services.data_dir / "covers")
         services.library.record_task_run("housekeeping", 24)
     elif name == "backup":
         if services.data_dir is not None:

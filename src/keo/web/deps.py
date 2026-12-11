@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -19,13 +20,13 @@ from keo.jobs import Worker
 from keo.library import Library
 from keo.records import SongRow
 from keo.spotdl_cmd import Spotdl
-from keo.web.auth import api_key_header, api_key_query, bearer_auth, is_authorized
+from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
 
 def _sidebar_status(request: Request) -> dict[str, Any]:
     services = getattr(getattr(request.app, "state", None), "services", None)
     if services is None:
         return {"nav_review_count": 0, "nav_active_jobs_count": 0, "nav_settings_warn": False}
-    review_count = len(services.library.list_review())
+    review_count = services.library.count_review()
     active_jobs_count = services.library.count_active_jobs()
     backoff = services.worker.backoff_status()
     warn = bool(backoff.get("active")) or services.ytm_auth is None
@@ -60,6 +61,8 @@ class Services:
     notify_url: str = ""
     media_refresh_url: str = ""
     playlist_sync_limit: int = 200
+    disable_query_apikey: bool = False
+    charts_country: str = "VN"
     history_progress: HistoryProgress = field(default_factory=HistoryProgress)
     deezer: Deezer = field(default_factory=Deezer)
 
@@ -78,9 +81,19 @@ def require_api(
     query_api_key: str | None = Security(api_key_query),
     bearer: HTTPAuthorizationCredentials | None = Security(bearer_auth),
 ) -> None:
-    provided = x_api_key or query_api_key or (bearer.credentials if bearer else None)
-    if not is_authorized(request, get_services(request), provided_key=provided):
+    services = get_services(request)
+    allow_query = not services.disable_query_apikey
+    provided = x_api_key or (query_api_key if allow_query else None) or (bearer.credentials if bearer else None)
+    if not is_authorized(request, services, provided_key=provided):
         raise HTTPException(status_code=401, detail="Missing or wrong token")
+    used_api_key = bool(extract_api_key(request, provided_key=provided, allow_query=allow_query))
+    if not used_api_key and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin", "").strip()
+        if origin:
+            origin_host = urllib.parse.urlparse(origin).netloc.lower()
+            expected_host = (request.headers.get("host") or request.url.netloc or "").lower()
+            if origin_host and expected_host and origin_host != expected_host:
+                raise HTTPException(status_code=403, detail="Cross-origin request blocked")
 
 
 def require_page(request: Request) -> None:

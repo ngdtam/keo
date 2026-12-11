@@ -44,6 +44,7 @@ class MBTrack:
     track_count: int
     cover_url: str
     disc_number: int = 1
+    preview_url: str = ""
 
 
 def synthetic_mb_id(artist: str, title: str, recording_id: str | None = None) -> str:
@@ -73,28 +74,30 @@ class Deezer:
         self._fetcher = fetcher or _default_fetch
         self._min_interval = (0.0 if fetcher is not None else 0.12) if min_interval is None else min_interval
         self._rate_lock = threading.Lock()
-        self._last_request = 0.0
+        self._next_allowed = 0.0
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         url = f"{_BASE_URL}/{path.lstrip('/')}"
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"
+        wait = 0.0
         with self._rate_lock:
             if self._min_interval > 0:
-                wait = self._min_interval - (time.monotonic() - self._last_request)
-                if wait > 0:
-                    time.sleep(wait)
-            self._last_request = time.monotonic()
-            try:
-                data = self._fetcher(url)
-            except (
-                urllib.error.HTTPError,
-                urllib.error.URLError,
-                TimeoutError,
-                OSError,
-                ValueError,
-            ) as exc:
-                raise DeezerError(f"Deezer request failed: {exc}") from exc
+                now = time.monotonic()
+                wait = max(0.0, self._next_allowed - now)
+                self._next_allowed = max(now, self._next_allowed) + self._min_interval
+        if wait > 0:
+            time.sleep(wait)
+        try:
+            data = self._fetcher(url)
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            ValueError,
+        ) as exc:
+            raise DeezerError(f"Deezer request failed: {exc}") from exc
         if isinstance(data, dict) and isinstance(data.get("error"), dict):
             msg = data["error"].get("message") or data["error"].get("type") or "API error"
             raise DeezerError(f"Deezer API error: {msg}")
@@ -168,6 +171,7 @@ class Deezer:
                     track_count=total,
                     cover_url=cover,
                     disc_number=disc_num,
+                    preview_url=str(tr.get("preview") or ""),
                 )
             )
         return tracks
@@ -212,6 +216,7 @@ class Deezer:
                     track_count=0,
                     cover_url=str(alb.get("cover_medium") or alb.get("cover") or ""),
                     disc_number=disc_num,
+                    preview_url=str(item.get("preview") or ""),
                 )
             )
         return tracks

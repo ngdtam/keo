@@ -100,3 +100,22 @@ def test_restore_indexes_only_restored_file(tmp_path, library):
     assert str(restored) in paths
     assert str(sibling) not in paths
 
+
+def test_recycle_updates_mtime_on_delete_and_restores_subfolder(tmp_path, library):
+    music = tmp_path / "music"
+    sub = music / "Artist" / "Album"
+    sub.mkdir(parents=True)
+    song = sub / "Track.mp3"
+    song.write_bytes(b"audio")
+    old_ts = time.time() - 30 * 86400
+    os.utime(song, (old_ts, old_ts))
+
+    trashed = move_to_recycle(music, song, library=library)
+    # Retention must measure from deletion time, not original download mtime
+    assert cleanup_recycle(music, 7, library=library) == 0
+    assert trashed.is_file()
+
+    restored = restore_from_recycle(music, trashed.name, library)
+    assert restored == song
+    assert song.is_file()
+

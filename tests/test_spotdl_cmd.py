@@ -316,7 +316,8 @@ def test_download_skips_youtube_music_url_for_synthetic_mb_video_id(paths):
         return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
 
     spotdl = Spotdl(SpotdlSettings(), paths, runner=runner)
-    res = spotdl.download(URL, None, video_id="mb:rec1")
-    assert res.ok is True
-    assert URL in seen[0]
-    assert not any("music.youtube.com" in arg for arg in seen[0])
+    for vid in ("mb:rec1", "dz:12345"):
+        res = spotdl.download(URL, None, video_id=vid)
+        assert res.ok is True
+        assert URL in seen[-1]
+        assert not any("music.youtube.com" in arg for arg in seen[-1])
