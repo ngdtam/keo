@@ -18,7 +18,7 @@ from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError, synthetic_mb_id
 from keo.library import Job, Song, inside_music
-from keo.match import Name, is_close, normalize
+from keo.match import Name, fold_diacritics, is_close, normalize
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -515,7 +515,8 @@ def _library_page_data(
         filter = "all"
     active_keys = filter_sets.get(filter)
     artist_q = artist.strip().casefold()
-    query = q.strip().casefold()
+    query = fold_diacritics(q.strip())
+    query_tokens = [t for t in re.findall(r"\w+", query) if t]
     fts_ids = services.library.search_song_ids(q) if query else None
     if sort not in ("title", "size"):
         sort = "artist"
@@ -528,10 +529,9 @@ def _library_page_data(
         if query:
             song_id = getattr(r, "song_id", None)
             fts_hit = fts_ids is not None and song_id is not None and song_id in fts_ids
-            sub_hit = (
-                query in (r.artist or "").casefold()
-                or query in (r.title or "").casefold()
-                or query in (r.album or "").casefold()
+            haystack = fold_diacritics(f"{r.artist or ''} {r.title or ''} {r.album or ''}")
+            sub_hit = query in haystack or (
+                bool(query_tokens) and all(tok in haystack for tok in query_tokens)
             )
             if not (fts_hit or sub_hit):
                 return False

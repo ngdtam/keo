@@ -32,6 +32,15 @@ class Name(NamedTuple):
     title: str
 
 
+def fold_diacritics(text: str) -> str:
+    """Casefold text and strip diacritics, including Vietnamese đ/Đ."""
+    stripped = "".join(
+        ch for ch in unicodedata.normalize("NFD", text)
+        if unicodedata.category(ch) != "Mn"
+    )
+    return unicodedata.normalize("NFC", stripped).replace("đ", "d").replace("Đ", "d").casefold()
+
+
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).casefold()
     text = _FEAT_GROUP.sub(" ", text)

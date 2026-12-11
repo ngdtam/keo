@@ -762,6 +762,24 @@ def test_library_stats_search_and_sort(logged_in, library, tmp_path):
     assert "Beta" not in titles
 
 
+def test_library_search_ignores_vietnamese_diacritics_and_d_stroke(logged_in, library):
+    library.add_to_library("Artist A", "Em ơi cứ vui", video_id="v_vi_1")
+    library.add_to_library("Artist B", "Em oi cu vui", video_id="v_vi_2")
+    library.add_to_library("Sơn Tùng M-TP", "Đừng làm trái tim anh đau", video_id="v_vi_3")
+
+    res_ascii = logged_in.get("/api/library?q=Em+oi+cu+vui")
+    assert res_ascii.status_code == 200
+    assert {r["title"] for r in res_ascii.json()["rows"]} == {"Em ơi cứ vui", "Em oi cu vui"}
+
+    res_diacritic = logged_in.get("/api/library?q=Em+%C6%A1i+c%E1%BB%A9+vui")
+    assert res_diacritic.status_code == 200
+    assert {r["title"] for r in res_diacritic.json()["rows"]} == {"Em ơi cứ vui", "Em oi cu vui"}
+
+    res_d_stroke = logged_in.get("/api/library?q=dung+lam")
+    assert res_d_stroke.status_code == 200
+    assert [r["title"] for r in res_d_stroke.json()["rows"]] == ["Đừng làm trái tim anh đau"]
+
+
 def test_library_preview_rename_shows_planned_moves_without_moving(logged_in, library, tmp_path):
     music = tmp_path / "music"
     music.mkdir(parents=True, exist_ok=True)

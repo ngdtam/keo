@@ -810,3 +810,60 @@ def test_migrate_v18_to_v19_sessions_retries_and_list_audio_ignores_tmp(tmp_path
     assert list_audio(music) == {music / "real.mp3"}
 
 
+def test_migrate_v19_to_v20_rebuilds_fts_remove_diacritics_2(tmp_path):
+    from keo.library import LATEST_VERSION
+
+    db = tmp_path / "legacy19.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE history_pulls (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, status TEXT NOT NULL, error TEXT);
+        CREATE TABLE history_items (id INTEGER PRIMARY KEY, pull_id INTEGER NOT NULL, video_id TEXT NOT NULL, artist TEXT NOT NULL, title TEXT NOT NULL, played_label TEXT NOT NULL);
+        CREATE TABLE songs (
+            id INTEGER PRIMARY KEY, video_id TEXT UNIQUE, artist_key TEXT NOT NULL,
+            title_key TEXT NOT NULL, spotify_id TEXT UNIQUE, artist TEXT NOT NULL,
+            title TEXT NOT NULL, audio_path TEXT, audio_mtime REAL, audio_size INTEGER,
+            audio_card TEXT, audio_details TEXT, has_cover INTEGER, album TEXT,
+            album_key TEXT NOT NULL DEFAULT '', album_artist TEXT, mb_release_group_id TEXT,
+            cover_url TEXT, album_type TEXT, track_number INTEGER, disc_number INTEGER,
+            file_state TEXT NOT NULL DEFAULT 'bookmarked', tag_schema_version INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (artist_key, title_key, album_key)
+        );
+        CREATE VIRTUAL TABLE songs_fts USING fts5(artist, title, album, tokenize='unicode61');
+        CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, artist TEXT NOT NULL,
+            title TEXT NOT NULL, spotify_url TEXT, spotify_id TEXT,
+            status TEXT NOT NULL, source TEXT NOT NULL, error TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, format TEXT, premium INTEGER,
+            retry_count INTEGER NOT NULL DEFAULT 0, next_retry_at TEXT
+        );
+        CREATE TABLE recycle_entries (recycle_name TEXT PRIMARY KEY, original_rel_path TEXT NOT NULL, deleted_at TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE review (
+            video_id TEXT PRIMARY KEY, heard_artist TEXT NOT NULL, heard_title TEXT NOT NULL,
+            candidate_artist TEXT, candidate_title TEXT, spotify_url TEXT, spotify_id TEXT,
+            reason TEXT NOT NULL, created_at TEXT NOT NULL, source_type TEXT, source_label TEXT,
+            played_label TEXT, thumbnail_url TEXT
+        );
+        CREATE TABLE dismissed (video_id TEXT PRIMARY KEY, artist TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+        CREATE TABLE watched_playlists (playlist_id TEXT PRIMARY KEY, title TEXT NOT NULL, auto_queue INTEGER NOT NULL DEFAULT 0, last_synced_at TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE followed_artists (channel_id TEXT PRIMARY KEY, name TEXT NOT NULL, auto_queue INTEGER NOT NULL DEFAULT 0, last_synced_at TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE events (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, song TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+        CREATE TABLE scheduled_tasks (name TEXT PRIMARY KEY, interval_hours INTEGER NOT NULL, last_run TEXT);
+        CREATE TABLE auth_user (id INTEGER PRIMARY KEY CHECK (id = 1), username TEXT NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL, api_key TEXT NOT NULL, api_key_rotated INTEGER NOT NULL DEFAULT 0, session_secret TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+        CREATE TABLE auth_sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
+        INSERT INTO songs (id, video_id, artist_key, title_key, artist, title, album)
+            VALUES (1, 'v1', 'a', 'em oi cu vui 1', 'Artist A', 'Em ơi cứ vui', ''),
+                   (2, 'v2', 'b', 'em oi cu vui 2', 'Artist B', 'Em oi cu vui', '');
+        INSERT INTO songs_fts(rowid, artist, title, album)
+            SELECT id, artist, title, COALESCE(album, '') FROM songs;
+        PRAGMA user_version = 19;
+        """
+    )
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+    assert lib.search_song_ids("Em oi cu vui") == {1, 2}
+    assert lib.search_song_ids("Em ơi cứ vui") == {1, 2}
+
+

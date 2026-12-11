@@ -91,7 +91,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(
     artist,
     title,
     album,
-    tokenize='unicode61'
+    tokenize='unicode61 remove_diacritics 2'
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
@@ -377,7 +377,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 19
+LATEST_VERSION = 20
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -733,6 +733,25 @@ class Library:
                     """
                 )
                 self._db.execute("PRAGMA user_version = 19")
+        if version < 20:
+            with self._db:
+                self._db.execute("DROP TABLE IF EXISTS songs_fts")
+                self._db.execute(
+                    """
+                    CREATE VIRTUAL TABLE songs_fts USING fts5(
+                        artist,
+                        title,
+                        album,
+                        tokenize='unicode61 remove_diacritics 2'
+                    )
+                    """
+                )
+                self._db.execute(
+                    "INSERT INTO songs_fts(rowid, artist, title, album)"
+                    " SELECT id, artist, title, COALESCE(album, '') FROM songs"
+                )
+                self._db.execute("INSERT INTO songs_fts(songs_fts) VALUES('optimize')")
+                self._db.execute("PRAGMA user_version = 20")
         self._ensure_indexes_and_triggers()
 
     def _add_album_key_unique(self) -> None:
