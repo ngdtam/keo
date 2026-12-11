@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { apiGet, apiPostJson } from '../api'
+import KeoLogo from '../components/KeoLogo.vue'
 
 const router = useRouter()
 const username = ref('admin')
@@ -43,7 +44,10 @@ async function onSubmit() {
   <div class="min-h-screen flex flex-col items-center justify-center p-4">
     <UCard class="w-full max-w-sm">
       <template #header>
-        <h1 class="text-lg font-semibold">Kéo</h1>
+        <h1 class="flex items-center">
+          <KeoLogo variant="lockup" :size="30" class="text-highlighted" />
+          <span class="sr-only">Kéo</span>
+        </h1>
       </template>
 
       <form class="flex flex-col gap-3" @submit.prevent="onSubmit">

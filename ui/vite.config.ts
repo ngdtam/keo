@@ -8,9 +8,9 @@ export default defineConfig({
     ui({
       ui: {
         colors: {
-          primary: 'violet',
-          secondary: 'fuchsia',
-          neutral: 'mauve',
+          primary: 'amber',
+          secondary: 'teal',
+          neutral: 'stone',
         },
         icons: {
           arrowDown: 'i-material-symbols:arrow-downward-rounded',

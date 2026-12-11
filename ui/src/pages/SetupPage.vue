@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { StepperItem } from '@nuxt/ui'
 import { apiGet, apiPostForm, apiPostJson } from '../api'
+import KeoLogo from '../components/KeoLogo.vue'
 
 interface AuthStatusResponse {
   needs_setup: boolean
@@ -132,7 +133,10 @@ async function skipForNow() {
     <UCard class="w-full max-w-lg">
       <template #header>
         <div class="flex flex-col gap-3">
-          <h1 class="text-lg font-semibold">Kéo setup</h1>
+          <div class="flex items-center gap-2.5">
+            <KeoLogo variant="mark" :size="24" class="text-primary" label="" />
+            <h1 class="text-lg font-semibold">Kéo setup</h1>
+          </div>
           <UStepper :model-value="step" :items="stepperItems" size="md" disabled />
         </div>
       </template>

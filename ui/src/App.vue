@@ -5,6 +5,7 @@ import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { apiPostJson } from './api'
 import { useSidebarState } from './composables/useSidebarState'
 import GlobalSearchModal from './components/GlobalSearchModal.vue'
+import KeoLogo from './components/KeoLogo.vue'
 
 type AppearanceMode = 'system' | 'light' | 'dark'
 const COLOR_SCHEME_KEY = 'vueuse-color-scheme'
@@ -183,10 +184,7 @@ async function signOut() {
             class="flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
             aria-label="Kéo"
           >
-            <span class="size-6 shrink-0 rounded bg-primary/15 text-primary flex items-center justify-center">
-              <UIcon name="i-material-symbols:album-outline" class="size-4" />
-            </span>
-            <span class="truncate">Kéo</span>
+            <KeoLogo variant="lockup" :size="28" class="text-highlighted transition-opacity hover:opacity-85" />
           </RouterLink>
           <UDashboardSidebarCollapse :class="collapsed ? 'mx-auto' : 'ms-auto'" />
         </template>

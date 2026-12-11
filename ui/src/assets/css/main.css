@@ -2,13 +2,18 @@
 @import "@nuxt/ui";
 
 @theme {
-  --font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   body {
     letter-spacing: -0.01em;
+  }
+
+  h1,
+  h2 {
+    letter-spacing: -0.02em;
   }
 }
 
