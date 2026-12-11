@@ -668,7 +668,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
               to="/review"
               variant="outline"
               color="neutral"
-              size="sm"
+              size="md"
               icon="i-material-symbols:arrow-back-rounded"
             >
               Back to Review
@@ -677,7 +677,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
               v-if="pickData"
               variant="outline"
               color="neutral"
-              size="sm"
+              size="md"
               :loading="busy === `yt:${videoId}`"
               @click="downloadReviewItem(pickData.item, true)"
             >
@@ -691,7 +691,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             <UButton
               variant="outline"
               color="neutral"
-              size="sm"
+              size="md"
               icon="i-material-symbols:visibility-off-outline-rounded"
               @click="openIgnored"
             >
@@ -699,7 +699,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             </UButton>
             <UButton
               color="primary"
-              size="sm"
+              size="md"
               icon="i-material-symbols:refresh-rounded"
               :loading="progress.active || busy === 'pull'"
               @click="checkHistoryNow"
@@ -731,9 +731,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
               v-model="progress.current"
               :max="progress.total"
               status
-              size="sm"
+              size="md"
             />
-            <UProgress v-else size="sm" />
+            <UProgress v-else size="md" />
           </div>
         </UCard>
 
@@ -757,7 +757,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     :href="ytmWatchUrl(pickData.item.video_id)"
                     target="_blank"
                     rel="noreferrer"
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="ghost"
                     icon="i-material-symbols:open-in-new-rounded"
@@ -825,7 +825,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                         <UBadge
                           v-for="flag in c.edition_flags || []"
                           :key="flag"
-                          size="xs"
+                          size="sm"
                           color="warning"
                           variant="subtle"
                         >
@@ -847,14 +847,14 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       :href="ytmWatchUrl(c.video_id)"
                       target="_blank"
                       rel="noreferrer"
-                      size="xs"
+                      size="sm"
                       color="neutral"
                       variant="ghost"
                       icon="i-material-symbols:open-in-new-rounded"
                       aria-label="Listen on YouTube Music"
                     />
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="primary"
                       :loading="busy === `pick:${c.video_id}`"
                       @click="pickCandidate(c)"
@@ -893,7 +893,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     <UButton
                       v-for="opt in filterOptions"
                       :key="opt.key"
-                      size="xs"
+                      size="sm"
                       :color="sourceFilter === opt.key ? 'primary' : 'neutral'"
                       :variant="sourceFilter === opt.key ? 'subtle' : 'ghost'"
                       @click="sourceFilter = opt.key"
@@ -903,7 +903,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   </div>
                   <UInput
                     v-model="searchQuery"
-                    size="xs"
+                    size="sm"
                     icon="i-material-symbols:search-rounded"
                     placeholder="Filter tracks..."
                     class="w-full sm:w-56"
@@ -917,7 +917,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   <span class="text-xs font-medium">{{ selectedIds.size }} selected</span>
                   <div class="flex flex-wrap items-center gap-2">
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="primary"
                       :loading="busy === 'bulk-dl'"
                       @click="bulkDownload(false)"
@@ -925,7 +925,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       Download selected
                     </UButton>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="neutral"
                       variant="ghost"
                       :loading="busy === 'bulk-hide'"
@@ -934,7 +934,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       Hide selected
                     </UButton>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="error"
                       variant="ghost"
                       :loading="busy === 'bulk-ignore'"
@@ -942,7 +942,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     >
                       Ignore selected
                     </UButton>
-                    <UButton size="xs" color="neutral" variant="ghost" @click="clearSelection">
+                    <UButton size="sm" color="neutral" variant="ghost" @click="clearSelection">
                       Clear
                     </UButton>
                   </div>
@@ -989,7 +989,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       <span class="truncate">{{ item.heard_artist }} — {{ item.heard_title }}</span>
                       <UBadge
                         v-if="activeJobs[item.video_id]"
-                        size="xs"
+                        size="sm"
                         color="warning"
                         variant="subtle"
                       >
@@ -1013,14 +1013,14 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     :href="ytmWatchUrl(item.video_id)"
                     target="_blank"
                     rel="noreferrer"
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="ghost"
                     icon="i-material-symbols:open-in-new-rounded"
                     aria-label="Listen on YouTube Music"
                   />
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="primary"
                     :disabled="Boolean(activeJobs[item.video_id])"
                     :loading="busy === `dl:${item.video_id}`"
@@ -1029,7 +1029,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     Download
                   </UButton>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :to="`/review/${encodeURIComponent(item.video_id)}/pick`"
@@ -1037,7 +1037,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     Pick match
                   </UButton>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="ghost"
                     :loading="busy === `dismiss:${item.video_id}`"
@@ -1046,7 +1046,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     Hide
                   </UButton>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="error"
                     variant="ghost"
                     :loading="busy === `ignore:${item.video_id}`"
@@ -1065,7 +1065,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-medium text-sm">Watched playlists</span>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'sync-playlists'"
@@ -1086,7 +1086,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     />
                     <UButton
                       type="submit"
-                      size="sm"
+                      size="md"
                       color="primary"
                       :loading="busy === 'watch-playlist'"
                     >
@@ -1114,7 +1114,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       </p>
                     </div>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="error"
                       variant="ghost"
                       :loading="busy === `unwatch:${p.playlist_id}`"
@@ -1132,7 +1132,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-medium text-sm">Followed artists</span>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'sync-artists'"
@@ -1153,7 +1153,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     />
                     <UButton
                       type="submit"
-                      size="sm"
+                      size="md"
                       color="primary"
                       :loading="busy === 'follow-artist'"
                     >
@@ -1181,7 +1181,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       </p>
                     </div>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="error"
                       variant="ghost"
                       :loading="busy === `unfollow:${a.channel_id}`"
@@ -1220,7 +1220,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             </p>
           </div>
           <UButton
-            size="xs"
+            size="sm"
             color="neutral"
             variant="outline"
             :loading="busy === `restore:${d.video_id}`"

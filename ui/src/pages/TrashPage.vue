@@ -114,14 +114,14 @@ onMounted(loadTrash)
       <UDashboardNavbar title="Trash">
         <template #right>
           <div class="flex items-center gap-2">
-            <UButton to="/library" variant="outline" color="neutral" size="sm" icon="i-material-symbols:arrow-back-rounded">
+            <UButton to="/library" variant="outline" color="neutral" size="md" icon="i-material-symbols:arrow-back-rounded">
               Back to Library
             </UButton>
             <UButton
               v-if="items.length > 0"
               color="error"
               variant="outline"
-              size="sm"
+              size="md"
               icon="i-material-symbols:delete-outline-rounded"
               :disabled="busy === 'empty'"
               @click="pendingAction = { type: 'empty' }"
@@ -167,7 +167,7 @@ onMounted(loadTrash)
             <template #actions-cell="{ row }">
               <div class="flex justify-end gap-2">
                 <UButton
-                  size="xs"
+                  size="sm"
                   variant="outline"
                   color="neutral"
                   :loading="busy === `restore:${row.original.name}`"
@@ -176,7 +176,7 @@ onMounted(loadTrash)
                   Restore
                 </UButton>
                 <UButton
-                  size="xs"
+                  size="sm"
                   color="error"
                   variant="outline"
                   :disabled="busy === `delete:${row.original.name}`"

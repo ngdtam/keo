@@ -170,7 +170,7 @@ async function addToLibrary(song: SongItem) {
             <UButton
               variant="ghost"
               color="neutral"
-              size="sm"
+              size="md"
               :icon="playingKey === songKey(song) ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
               :aria-label="playingKey === songKey(song) ? 'Stop preview' : 'Preview'"
               @click="togglePreview(song)"
@@ -180,7 +180,7 @@ async function addToLibrary(song: SongItem) {
             <UButton
               variant="ghost"
               color="neutral"
-              size="sm"
+              size="md"
               icon="i-material-symbols:radio-rounded"
               aria-label="Radio"
               :to="`/songs/${encodeURIComponent(song.video_id)}/radio`"
@@ -189,23 +189,23 @@ async function addToLibrary(song: SongItem) {
           <UButton
             variant="outline"
             color="neutral"
-            size="xs"
+            size="sm"
             :disabled="song.in_library || song.owned || added[songKey(song)] || adding[songKey(song)]"
             :loading="adding[songKey(song)]"
             @click="addToLibrary(song)"
           >
             {{ song.in_library || song.owned || added[songKey(song)] ? 'In library' : 'Add to library' }}
           </UButton>
-          <UBadge v-if="song.owned" color="success" variant="subtle" size="xs">
+          <UBadge v-if="song.owned" color="success" variant="subtle" size="sm">
             Owned
           </UBadge>
-          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle" size="xs">
+          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle" size="sm">
             Queued
           </UBadge>
           <UButton
             v-else
             color="primary"
-            size="xs"
+            size="sm"
             :disabled="loading[songKey(song)]"
             :loading="loading[songKey(song)]"
             @click="download(song)"
@@ -214,7 +214,7 @@ async function addToLibrary(song: SongItem) {
           </UButton>
         </div>
       </div>
-      <UProgress v-if="queued[songKey(song)]" size="xs" color="primary" />
+      <UProgress v-if="queued[songKey(song)]" size="sm" color="primary" />
     </div>
   </div>
 </template>

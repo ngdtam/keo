@@ -102,7 +102,7 @@ watch(
             icon="i-material-symbols:close-rounded"
             color="neutral"
             variant="ghost"
-            size="sm"
+            size="md"
             aria-label="Close"
             class="shrink-0"
             @click="close"

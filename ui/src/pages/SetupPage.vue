@@ -133,7 +133,7 @@ async function skipForNow() {
       <template #header>
         <div class="flex flex-col gap-3">
           <h1 class="text-lg font-semibold">Kéo setup</h1>
-          <UStepper :model-value="step" :items="stepperItems" size="sm" disabled />
+          <UStepper :model-value="step" :items="stepperItems" size="md" disabled />
         </div>
       </template>
 
@@ -199,7 +199,7 @@ async function skipForNow() {
           <UFieldGroup>
             <UButton
               type="button"
-              size="xs"
+              size="sm"
               :color="ytmMode === 'headers' ? 'primary' : 'neutral'"
               :variant="ytmMode === 'headers' ? 'solid' : 'outline'"
               @click="ytmMode = 'headers'"
@@ -208,7 +208,7 @@ async function skipForNow() {
             </UButton>
             <UButton
               type="button"
-              size="xs"
+              size="sm"
               :color="ytmMode === 'file' ? 'primary' : 'neutral'"
               :variant="ytmMode === 'file' ? 'solid' : 'outline'"
               @click="ytmMode = 'file'"
@@ -239,7 +239,7 @@ async function skipForNow() {
             v-model="authFile"
             variant="area"
             layout="list"
-            size="sm"
+            size="md"
             color="neutral"
             accept=".json,application/json"
             label="Select browser.json"
@@ -257,7 +257,7 @@ async function skipForNow() {
                 v-model="cookieFile"
                 variant="area"
                 layout="list"
-                size="sm"
+                size="md"
                 color="neutral"
                 accept=".txt,text/plain"
                 label="Select cookies.txt"

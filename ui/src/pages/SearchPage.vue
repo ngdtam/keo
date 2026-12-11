@@ -296,7 +296,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
           <datalist id="search-suggestions">
             <option v-for="item in suggestions" :key="item" :value="item" />
           </datalist>
-          <UFieldGroup size="sm">
+          <UFieldGroup size="md">
             <UButton
               type="button"
               :color="source === 'deezer' ? 'primary' : 'neutral'"
@@ -380,7 +380,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                   </p>
                   <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="primary"
                       variant="soft"
                       :disabled="album.in_library || addedAlbum[album.rg_id] || addingAlbum[album.rg_id]"
@@ -390,7 +390,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                       {{ album.in_library || addedAlbum[album.rg_id] ? 'In library' : 'Add to library' }}
                     </UButton>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="neutral"
                       variant="ghost"
                       @click="openAlbumTracks(album)"
@@ -430,7 +430,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
         <template #header-action>
           <UButton
             v-if="modalAlbum"
-            size="sm"
+            size="md"
             color="primary"
             :disabled="modalAlbum.in_library || addedAlbum[modalAlbum.rg_id] || addingAlbum[modalAlbum.rg_id]"
             :loading="addingAlbum[modalAlbum.rg_id]"
@@ -445,7 +445,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
             v-if="(track as typeof slideoverTracks[number]).raw.owned"
             color="success"
             variant="subtle"
-            size="xs"
+            size="sm"
           >
             Owned
           </UBadge>
@@ -453,13 +453,13 @@ async function queueTrack(track: ReleaseGroupTrack) {
             v-else-if="(track as typeof slideoverTracks[number]).raw.active"
             color="warning"
             variant="subtle"
-            size="xs"
+            size="sm"
           >
             Queued
           </UBadge>
           <template v-else>
             <UButton
-              size="xs"
+              size="sm"
               color="neutral"
               variant="outline"
               :disabled="
@@ -472,7 +472,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
               {{ addedTrackIds[(track as typeof slideoverTracks[number]).raw.recording_id || track.title] ? 'Added' : 'Add' }}
             </UButton>
             <UButton
-              size="xs"
+              size="sm"
               color="primary"
               variant="soft"
               :loading="queueingTrackId === ((track as typeof slideoverTracks[number]).raw.recording_id || track.title)"

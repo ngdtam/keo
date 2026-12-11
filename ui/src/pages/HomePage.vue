@@ -70,10 +70,6 @@ onMounted(async () => {
   <UDashboardPanel id="home">
     <template #header>
       <UDashboardNavbar title="Home" :ui="{ right: 'gap-3' }">
-        <template #leading>
-          <UDashboardSidebarCollapse class="hidden lg:inline-flex" />
-        </template>
-
         <template #right>
           <UTooltip text="Review queue">
             <UButton
@@ -94,7 +90,7 @@ onMounted(async () => {
               color="primary"
               variant="outline"
               icon="i-material-symbols:add-rounded"
-              size="md"
+              size="lg"
               class="rounded-full"
               aria-label="Quick actions"
             />
@@ -151,7 +147,7 @@ onMounted(async () => {
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.library_count }}
               </span>
-              <UBadge color="neutral" variant="subtle" size="xs" class="tabular-nums">
+              <UBadge color="neutral" variant="subtle" size="sm" class="tabular-nums">
                 {{ data.library_size }}
               </UBadge>
             </div>
@@ -169,7 +165,7 @@ onMounted(async () => {
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.review_count }}
               </span>
-              <UBadge :color="data.review_count > 0 ? 'primary' : 'neutral'" variant="subtle" size="xs">
+              <UBadge :color="data.review_count > 0 ? 'primary' : 'neutral'" variant="subtle" size="sm">
                 waiting
               </UBadge>
             </div>
@@ -187,10 +183,10 @@ onMounted(async () => {
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.active_count }}
               </span>
-              <UBadge v-if="data.failed_count > 0" color="error" variant="subtle" size="xs" class="tabular-nums">
+              <UBadge v-if="data.failed_count > 0" color="error" variant="subtle" size="sm" class="tabular-nums">
                 {{ data.failed_count }} failed
               </UBadge>
-              <UBadge v-else color="success" variant="subtle" size="xs">
+              <UBadge v-else color="success" variant="subtle" size="sm">
                 active
               </UBadge>
             </div>
@@ -208,7 +204,7 @@ onMounted(async () => {
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.missing_count }}
               </span>
-              <UBadge :color="data.missing_count > 0 ? 'warning' : 'success'" variant="subtle" size="xs">
+              <UBadge :color="data.missing_count > 0 ? 'warning' : 'success'" variant="subtle" size="sm">
                 {{ data.missing_count > 0 ? 'tracks' : 'complete' }}
               </UBadge>
             </div>
@@ -238,7 +234,7 @@ onMounted(async () => {
               <RouterLink :to="item.href" class="hover:text-primary transition-colors truncate">
                 <span class="font-medium">{{ item.artist }}</span> — {{ item.title }}
               </RouterLink>
-              <UBadge color="warning" variant="subtle" size="xs" class="shrink-0">
+              <UBadge color="warning" variant="subtle" size="sm" class="shrink-0">
                 Check
               </UBadge>
             </div>

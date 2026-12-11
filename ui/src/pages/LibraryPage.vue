@@ -871,7 +871,7 @@ onMounted(loadLibrary)
           <div class="flex flex-wrap items-center gap-2">
             <UButton
               v-if="data && data.missing_count > 0"
-              size="sm"
+              size="md"
               color="primary"
               icon="i-material-symbols:download-rounded"
               :loading="busy === 'redownload-missing'"
@@ -881,7 +881,7 @@ onMounted(loadLibrary)
             </UButton>
             <UButton
               v-if="data && data.upgradable_count > 0"
-              size="sm"
+              size="md"
               color="primary"
               variant="soft"
               icon="i-material-symbols:arrow-circle-up-outline-rounded"
@@ -891,7 +891,7 @@ onMounted(loadLibrary)
               Upgrade all
             </UButton>
             <UButton
-              size="sm"
+              size="md"
               variant="outline"
               color="neutral"
               icon="i-material-symbols:refresh-rounded"
@@ -902,7 +902,7 @@ onMounted(loadLibrary)
             </UButton>
             <UDropdownMenu :items="libraryMenuItems">
               <UButton
-                size="sm"
+                size="md"
                 variant="outline"
                 color="neutral"
                 icon="i-material-symbols:more-horiz"
@@ -920,11 +920,11 @@ onMounted(loadLibrary)
               :model-value="libraryView"
               :items="libraryViewTabs"
               :content="false"
-              size="sm"
+              size="md"
               @update:model-value="setLibraryView($event as 'albums' | 'non-albums')"
             />
 
-            <UFieldGroup size="xs">
+            <UFieldGroup size="sm">
               <UButton
                 v-for="btn in filterButtons"
                 :key="btn.id"
@@ -943,15 +943,15 @@ onMounted(loadLibrary)
             <USelect
               v-model="sort"
               :items="sortItems"
-              size="sm"
+              size="md"
               class="w-28"
               @update:model-value="onSortChange"
             />
             <div v-if="viewMode === 'grid'" class="hidden sm:flex items-center gap-2 w-28" title="Cover size">
               <UIcon name="i-material-symbols:grid-view-outline-rounded" class="size-4 text-muted shrink-0" />
-              <USlider v-model="coverSize" :min="96" :max="320" :step="8" size="sm" />
+              <USlider v-model="coverSize" :min="96" :max="320" :step="8" size="md" />
             </div>
-            <UFieldGroup size="sm">
+            <UFieldGroup size="md">
               <UButton
                 icon="i-material-symbols:grid-view-outline-rounded"
                 aria-label="Grid view"
@@ -989,7 +989,7 @@ onMounted(loadLibrary)
             <span>Search: <strong>{{ search }}</strong></span>
           </div>
           <UButton
-            size="xs"
+            size="sm"
             color="neutral"
             variant="ghost"
             icon="i-material-symbols:close-rounded"
@@ -1009,7 +1009,7 @@ onMounted(loadLibrary)
           </div>
           <div class="flex items-center gap-2">
             <UButton
-              size="xs"
+              size="sm"
               color="primary"
               variant="soft"
               icon="i-material-symbols:album-outline"
@@ -1018,7 +1018,7 @@ onMounted(loadLibrary)
               Check artist releases
             </UButton>
             <UButton
-              size="xs"
+              size="sm"
               color="neutral"
               variant="ghost"
               icon="i-material-symbols:close-rounded"
@@ -1179,7 +1179,7 @@ onMounted(loadLibrary)
               <div class="flex justify-end">
                 <UButton
                   v-if="row.original.missing_count > 0"
-                  size="xs"
+                  size="sm"
                   color="primary"
                   variant="soft"
                   icon="i-material-symbols:download-rounded"
@@ -1277,7 +1277,7 @@ onMounted(loadLibrary)
                   <div class="flex items-center gap-1 shrink-0">
                     <UButton
                       v-if="row.color === 'red' || row.color === 'blue'"
-                      size="xs"
+                      size="sm"
                       color="primary"
                       variant="soft"
                       icon="i-material-symbols:download-rounded"
@@ -1287,7 +1287,7 @@ onMounted(loadLibrary)
                     />
                     <UDropdownMenu :items="rowMenuItems(row)">
                       <UButton
-                        size="xs"
+                        size="sm"
                         color="neutral"
                         variant="ghost"
                         icon="i-material-symbols:more-horiz"
@@ -1367,7 +1367,7 @@ onMounted(loadLibrary)
               >
                 {{ isSingleAlbum(row.original) ? 'Single' : row.original.album }}
               </span>
-              <UBadge v-else color="neutral" variant="subtle" size="xs">No album</UBadge>
+              <UBadge v-else color="neutral" variant="subtle" size="sm">No album</UBadge>
             </template>
 
             <template #quality-cell="{ row }">
@@ -1387,7 +1387,7 @@ onMounted(loadLibrary)
             </template>
 
             <template #status-cell="{ row }">
-              <UBadge :color="statusBadgeColor(row.original.color)" variant="subtle" size="xs">
+              <UBadge :color="statusBadgeColor(row.original.color)" variant="subtle" size="sm">
                 {{ row.original.label }}
               </UBadge>
             </template>
@@ -1396,7 +1396,7 @@ onMounted(loadLibrary)
               <div class="flex justify-end items-center gap-1">
                 <UButton
                   v-if="row.original.color === 'red' || row.original.color === 'blue'"
-                  size="xs"
+                  size="sm"
                   color="primary"
                   variant="soft"
                   :loading="downloadingKey === itemKey(row.original)"
@@ -1406,7 +1406,7 @@ onMounted(loadLibrary)
                 </UButton>
                 <UDropdownMenu :items="rowMenuItems(row.original)">
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="ghost"
                     icon="i-material-symbols:more-horiz"
@@ -1425,11 +1425,11 @@ onMounted(loadLibrary)
         >
           <span class="text-sm font-medium tabular-nums">{{ selected.length }} selected</span>
           <div class="flex flex-wrap items-center gap-2">
-            <UButton size="sm" variant="ghost" color="neutral" @click="selected = []">
+            <UButton size="md" variant="ghost" color="neutral" @click="selected = []">
               Clear
             </UButton>
             <UButton
-              size="sm"
+              size="md"
               color="primary"
               :loading="busy === 'bulk-redownload'"
               @click="runBulk('redownload')"
@@ -1437,7 +1437,7 @@ onMounted(loadLibrary)
               Re-download selected
             </UButton>
             <UButton
-              size="sm"
+              size="md"
               color="error"
               variant="outline"
               :disabled="busy === 'bulk-delete'"
@@ -1510,7 +1510,7 @@ onMounted(loadLibrary)
           <template #header-action>
             <UButton
               v-if="selectedAlbum && selectedAlbum.missing_count > 0"
-              size="sm"
+              size="md"
               color="primary"
               icon="i-material-symbols:download-rounded"
               :loading="downloadingAlbumMissing"
@@ -1520,7 +1520,7 @@ onMounted(loadLibrary)
             </UButton>
             <UButton
               v-if="selectedAlbum"
-              size="sm"
+              size="md"
               color="neutral"
               variant="outline"
               icon="i-material-symbols:refresh-rounded"
@@ -1535,13 +1535,13 @@ onMounted(loadLibrary)
             <UBadge
               :color="statusBadgeColor((track as typeof selectedAlbumTracks[number]).raw.color)"
               variant="subtle"
-              size="xs"
+              size="sm"
             >
               {{ (track as typeof selectedAlbumTracks[number]).raw.label }}
             </UBadge>
             <UButton
               v-if="(track as typeof selectedAlbumTracks[number]).raw.color === 'red' || (track as typeof selectedAlbumTracks[number]).raw.color === 'blue'"
-              size="xs"
+              size="sm"
               color="primary"
               variant="soft"
               :loading="downloadingAlbumTrackKey === track.key"
@@ -1612,7 +1612,7 @@ onMounted(loadLibrary)
                       </div>
                       <div class="flex items-center gap-1.5 shrink-0">
                         <UButton
-                          size="xs"
+                          size="sm"
                           color="primary"
                           variant="soft"
                           :disabled="addedRg[rg.rg_id] || addingRg[rg.rg_id]"
@@ -1622,7 +1622,7 @@ onMounted(loadLibrary)
                           {{ addedRg[rg.rg_id] ? 'Added' : 'Add album' }}
                         </UButton>
                         <UButton
-                          size="xs"
+                          size="sm"
                           color="neutral"
                           variant="ghost"
                           :icon="expandedRgIds[rg.rg_id] ? 'i-material-symbols:keyboard-arrow-up-rounded' : 'i-material-symbols:keyboard-arrow-down-rounded'"
@@ -1657,15 +1657,15 @@ onMounted(loadLibrary)
                             </p>
                           </div>
                           <div class="flex items-center gap-1.5 shrink-0">
-                            <UBadge v-if="track.owned" color="success" variant="subtle" size="xs">
+                            <UBadge v-if="track.owned" color="success" variant="subtle" size="sm">
                               Owned
                             </UBadge>
-                            <UBadge v-else-if="track.active" color="warning" variant="subtle" size="xs">
+                            <UBadge v-else-if="track.active" color="warning" variant="subtle" size="sm">
                               Queued
                             </UBadge>
                             <template v-else>
                               <UButton
-                                size="xs"
+                                size="sm"
                                 color="neutral"
                                 variant="outline"
                                 :disabled="addedRgTracks[track.recording_id || track.title] || addingRgTrack === (track.recording_id || track.title)"
@@ -1675,7 +1675,7 @@ onMounted(loadLibrary)
                                 {{ addedRgTracks[track.recording_id || track.title] ? 'Added' : 'Add' }}
                               </UButton>
                               <UButton
-                                size="xs"
+                                size="sm"
                                 color="primary"
                                 variant="soft"
                                 :loading="queueingRgTrack === (track.recording_id || track.title)"
@@ -1696,7 +1696,7 @@ onMounted(loadLibrary)
                   <p class="text-xs text-muted tabular-nums">
                     {{ artistCheckData.owned_count ?? 0 }} owned · {{ artistCheckData.missing_count ?? 0 }} missing ({{ artistCheckData.total }} total)
                   </p>
-                  <UFieldGroup size="xs">
+                  <UFieldGroup size="sm">
                     <UButton
                       :color="artistCheckFilter === 'all' ? 'primary' : 'neutral'"
                       :variant="artistCheckFilter === 'all' ? 'solid' : 'outline'"
@@ -1741,15 +1741,15 @@ onMounted(loadLibrary)
                         <span v-else class="italic">No album / single</span>
                       </p>
                     </div>
-                    <UBadge v-if="track.owned" color="success" variant="subtle" size="xs">
+                    <UBadge v-if="track.owned" color="success" variant="subtle" size="sm">
                       Owned
                     </UBadge>
-                    <UBadge v-else-if="track.active" color="warning" variant="subtle" size="xs">
+                    <UBadge v-else-if="track.active" color="warning" variant="subtle" size="sm">
                       Queued
                     </UBadge>
                     <UButton
                       v-else
-                      size="xs"
+                      size="sm"
                       color="primary"
                       variant="soft"
                       :loading="queueingVideoId === track.video_id"

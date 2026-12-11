@@ -131,7 +131,7 @@ watch(() => route.fullPath, load, { immediate: true })
                   :key="m.params"
                   variant="outline"
                   color="neutral"
-                  size="sm"
+                  size="md"
                   :to="`/moods/${encodeURIComponent(m.params)}`"
                 >
                   {{ m.title }}

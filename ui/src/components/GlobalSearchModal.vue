@@ -247,14 +247,14 @@ async function downloadSong(song: SongItem) {
             v-model="query"
             placeholder="Search your library or new songs, artists, albums..."
             icon="i-material-symbols:search-rounded"
-            size="md"
+            size="lg"
             class="flex-1"
           >
             <template v-if="query" #trailing>
               <UButton
                 color="neutral"
                 variant="ghost"
-                size="xs"
+                size="sm"
                 icon="i-material-symbols:close-rounded"
                 aria-label="Clear search"
                 @click="query = ''"
@@ -264,7 +264,7 @@ async function downloadSong(song: SongItem) {
           <UButton
             color="neutral"
             variant="ghost"
-            size="sm"
+            size="md"
             icon="i-material-symbols:close-rounded"
             aria-label="Close search"
             @click="open = false"
@@ -273,7 +273,7 @@ async function downloadSong(song: SongItem) {
 
         <div class="flex items-center justify-between gap-2 text-xs text-muted">
           <span>Catalog source</span>
-          <UFieldGroup size="xs">
+          <UFieldGroup size="sm">
             <UButton
               :color="source === 'deezer' ? 'primary' : 'neutral'"
               :variant="source === 'deezer' ? 'solid' : 'outline'"
@@ -306,7 +306,7 @@ async function downloadSong(song: SongItem) {
               :key="item.to"
               color="neutral"
               variant="outline"
-              size="sm"
+              size="md"
               :icon="item.icon"
               class="justify-start"
               @click="navigateTo(item.to)"
@@ -330,7 +330,7 @@ async function downloadSong(song: SongItem) {
                 In your library
               </span>
               <UButton
-                size="xs"
+                size="sm"
                 color="neutral"
                 variant="link"
                 trailing-icon="i-material-symbols:arrow-forward-rounded"
@@ -374,7 +374,7 @@ async function downloadSong(song: SongItem) {
                   </div>
                 </div>
                 <UBadge
-                  size="xs"
+                  size="sm"
                   :color="row.color === 'green' ? 'success' : row.color === 'red' ? 'error' : row.color === 'yellow' ? 'warning' : 'info'"
                   variant="subtle"
                   class="shrink-0"
@@ -392,7 +392,7 @@ async function downloadSong(song: SongItem) {
                 Discover new ({{ source === 'ytm' ? 'YouTube Music' : 'Deezer' }})
               </span>
               <UButton
-                size="xs"
+                size="sm"
                 color="primary"
                 variant="link"
                 trailing-icon="i-material-symbols:open-in-new-rounded"
@@ -427,12 +427,12 @@ async function downloadSong(song: SongItem) {
                     <p class="text-[11px] text-muted truncate">{{ alb.artist }}</p>
                   </div>
                 </div>
-                <UBadge v-if="alb.in_library || added[`alb:${alb.rg_id}`]" size="xs" color="success" variant="subtle">
+                <UBadge v-if="alb.in_library || added[`alb:${alb.rg_id}`]" size="sm" color="success" variant="subtle">
                   In library
                 </UBadge>
                 <UButton
                   v-else
-                  size="xs"
+                  size="sm"
                   color="neutral"
                   variant="outline"
                   :loading="adding[`alb:${alb.rg_id}`]"
@@ -481,16 +481,16 @@ async function downloadSong(song: SongItem) {
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <UBadge v-if="song.owned" size="xs" color="success" variant="subtle">
+                  <UBadge v-if="song.owned" size="sm" color="success" variant="subtle">
                     Owned
                   </UBadge>
-                  <UBadge v-else-if="song.active || queued[songKey(song)]" size="xs" color="warning" variant="subtle">
+                  <UBadge v-else-if="song.active || queued[songKey(song)]" size="sm" color="warning" variant="subtle">
                     Queued
                   </UBadge>
                   <template v-else>
                     <UButton
                       v-if="!song.in_library && !added[songKey(song)]"
-                      size="xs"
+                      size="sm"
                       color="neutral"
                       variant="outline"
                       :loading="adding[songKey(song)]"
@@ -498,11 +498,11 @@ async function downloadSong(song: SongItem) {
                     >
                       Add
                     </UButton>
-                    <UBadge v-else size="xs" color="neutral" variant="subtle">
+                    <UBadge v-else size="sm" color="neutral" variant="subtle">
                       In library
                     </UBadge>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="primary"
                       variant="outline"
                       icon="i-material-symbols:download-rounded"

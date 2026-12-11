@@ -386,7 +386,7 @@ onMounted(() => {
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <UButton
                   v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
-                  size="sm"
+                  size="md"
                   color="primary"
                   icon="i-material-symbols:download-rounded"
                   :loading="busy === 'download'"
@@ -399,7 +399,7 @@ onMounted(() => {
                   :to="`/songs/${encodeURIComponent(radioVideoId)}/radio`"
                   variant="outline"
                   color="neutral"
-                  size="sm"
+                  size="md"
                   icon="i-material-symbols:radio-rounded"
                 >
                   Radio
@@ -408,7 +408,7 @@ onMounted(() => {
                   <UButton
                     variant="outline"
                     color="neutral"
-                    size="sm"
+                    size="md"
                     icon="i-material-symbols:more-horiz"
                     aria-label="More actions"
                   >
@@ -453,7 +453,7 @@ onMounted(() => {
                     <dd class="font-mono break-all">{{ data.song.path }}</dd>
                   </div>
                   <UButton
-                    size="xs"
+                    size="sm"
                     variant="ghost"
                     color="neutral"
                     icon="i-material-symbols:content-copy-rounded"
@@ -470,7 +470,7 @@ onMounted(() => {
                     <dd class="font-mono truncate">{{ data.song.video_id || data.song.ident }}</dd>
                   </div>
                   <UButton
-                    size="xs"
+                    size="sm"
                     variant="ghost"
                     color="neutral"
                     icon="i-material-symbols:content-copy-rounded"
@@ -493,10 +493,10 @@ onMounted(() => {
                   v-model="candidateQuery"
                   placeholder="Search YouTube Music..."
                   icon="i-material-symbols:search-rounded"
-                  size="sm"
+                  size="md"
                   class="flex-1"
                 />
-                <UButton type="submit" size="sm" variant="outline" color="neutral" :loading="loading">
+                <UButton type="submit" size="md" variant="outline" color="neutral" :loading="loading">
                   Find
                 </UButton>
               </form>
@@ -521,17 +521,17 @@ onMounted(() => {
               </div>
 
               <form class="flex flex-col gap-2.5" @submit.prevent="linkSong">
-                <UFormField label="YouTube video ID" size="sm">
-                  <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="sm" required class="w-full" />
+                <UFormField label="YouTube video ID" size="md">
+                  <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="md" required class="w-full" />
                 </UFormField>
-                <UFormField label="Artist" size="sm">
-                  <UInput v-model="linkArtist" placeholder="Artist" size="sm" required class="w-full" />
+                <UFormField label="Artist" size="md">
+                  <UInput v-model="linkArtist" placeholder="Artist" size="md" required class="w-full" />
                 </UFormField>
-                <UFormField label="Title" size="sm">
-                  <UInput v-model="linkTitle" placeholder="Title" size="sm" required class="w-full" />
+                <UFormField label="Title" size="md">
+                  <UInput v-model="linkTitle" placeholder="Title" size="md" required class="w-full" />
                 </UFormField>
                 <div>
-                  <UButton type="submit" size="sm" :loading="busy === 'link'">
+                  <UButton type="submit" size="md" :loading="busy === 'link'">
                     Link
                   </UButton>
                 </div>
@@ -554,7 +554,7 @@ onMounted(() => {
 
           <UTable v-else :data="data.jobs" :columns="jobColumns">
             <template #status-cell="{ row }">
-              <UBadge :color="jobBadgeColor(row.original.status)" variant="subtle" size="sm">
+              <UBadge :color="jobBadgeColor(row.original.status)" variant="subtle" size="md">
                 {{ row.original.status }}
               </UBadge>
             </template>
@@ -564,7 +564,7 @@ onMounted(() => {
                 <p class="text-sm">{{ row.original.line }}</p>
                 <UCollapsible v-if="row.original.error">
                   <UButton
-                    size="xs"
+                    size="sm"
                     variant="link"
                     color="neutral"
                     icon="i-material-symbols:terminal-rounded"
@@ -575,7 +575,7 @@ onMounted(() => {
                   <template #content>
                     <div class="relative mt-1 rounded bg-muted p-2">
                       <UButton
-                        size="xs"
+                        size="sm"
                         variant="ghost"
                         color="neutral"
                         icon="i-material-symbols:content-copy-rounded"
@@ -593,7 +593,7 @@ onMounted(() => {
             <template #actions-cell="{ row }">
               <UButton
                 v-if="row.original.status === 'failed'"
-                size="xs"
+                size="sm"
                 variant="outline"
                 color="neutral"
                 :loading="retryingId === row.original.id"

@@ -147,7 +147,7 @@ onMounted(loadActivity)
           <UButton
             color="neutral"
             variant="outline"
-            size="sm"
+            size="md"
             icon="i-material-symbols:refresh-rounded"
             :loading="loading"
             @click="loadActivity(false)"
@@ -172,7 +172,7 @@ onMounted(loadActivity)
           </p>
           <UTable v-else :data="jobs" :columns="jobColumns" :loading="loading">
             <template #status-cell="{ row }">
-              <UBadge :color="statusColor(row.original.status)" variant="subtle" size="xs">
+              <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
                 {{ row.original.status }}
               </UBadge>
             </template>
@@ -184,7 +184,7 @@ onMounted(loadActivity)
                 </span>
                 <UProgress
                   v-if="isPulling(row.original.status)"
-                  size="xs"
+                  size="sm"
                   :color="row.original.status === 'running' ? 'primary' : 'neutral'"
                 />
                 <details v-if="row.original.error" class="text-xs text-error">
@@ -200,7 +200,7 @@ onMounted(loadActivity)
               <div class="flex justify-end">
                 <UButton
                   v-if="row.original.status === 'failed'"
-                  size="xs"
+                  size="sm"
                   color="primary"
                   variant="outline"
                   :loading="retryingId === row.original.id"
@@ -223,7 +223,7 @@ onMounted(loadActivity)
           </p>
           <UTable v-else :data="history" :columns="historyColumns" :loading="loading">
             <template #kind-cell="{ row }">
-              <UBadge color="neutral" variant="subtle" size="xs">
+              <UBadge color="neutral" variant="subtle" size="sm">
                 {{ row.original.kind }}
               </UBadge>
             </template>

@@ -25,7 +25,7 @@ const meta = computed<{ label: string; color: 'primary' | 'error' | 'neutral' }>
     <UBadge
       :color="meta.color"
       variant="subtle"
-      size="xs"
+      size="sm"
       :aria-label="meta.label"
       class="px-1.5 py-1"
     >

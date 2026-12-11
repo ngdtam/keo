@@ -321,11 +321,7 @@ onMounted(loadSettings)
 <template>
   <UDashboardPanel id="settings">
     <template #header>
-      <UDashboardNavbar title="Settings" :ui="{ right: 'gap-3' }">
-        <template #leading>
-          <UDashboardSidebarCollapse class="hidden lg:inline-flex" />
-        </template>
-      </UDashboardNavbar>
+      <UDashboardNavbar title="Settings" :ui="{ right: 'gap-3' }" />
 
       <UDashboardToolbar>
         <UNavigationMenu
@@ -378,7 +374,7 @@ onMounted(loadSettings)
                     <UButton
                       v-for="choice in group.choices"
                       :key="`${choice.name}:${choice.value}`"
-                      size="xs"
+                      size="sm"
                       :color="choice.selected ? 'primary' : 'neutral'"
                       :variant="choice.selected ? 'solid' : 'outline'"
                       :disabled="choice.disabled || !data.config_writable || busy !== ''"
@@ -412,7 +408,7 @@ onMounted(loadSettings)
                   <UButton
                     v-for="choice in recycleGroup.choices"
                     :key="choice.value"
-                    size="xs"
+                    size="sm"
                     :color="choice.selected ? 'primary' : 'neutral'"
                     :variant="choice.selected ? 'solid' : 'outline'"
                     :disabled="choice.disabled || !data.config_writable || busy !== ''"
@@ -481,7 +477,7 @@ onMounted(loadSettings)
                     v-model="cookieFile"
                     variant="area"
                     layout="list"
-                    size="sm"
+                    size="md"
                     color="neutral"
                     accept=".txt,text/plain"
                     label="Select cookies.txt"
@@ -492,7 +488,7 @@ onMounted(loadSettings)
                   <div class="flex flex-wrap items-center gap-2">
                     <UButton
                       type="submit"
-                      size="xs"
+                      size="sm"
                       color="primary"
                       variant="solid"
                       :disabled="!cookieFile || !data.config_writable"
@@ -501,7 +497,7 @@ onMounted(loadSettings)
                       Upload cookie
                     </UButton>
                     <UButton
-                      size="xs"
+                      size="sm"
                       color="neutral"
                       variant="outline"
                       :loading="busy === 'cookie-check'"
@@ -516,7 +512,7 @@ onMounted(loadSettings)
                   <div>
                     <UButton
                       type="button"
-                      size="xs"
+                      size="sm"
                       color="neutral"
                       variant="outline"
                       :aria-expanded="showYtmForm"
@@ -534,7 +530,7 @@ onMounted(loadSettings)
                     <UFieldGroup>
                       <UButton
                         type="button"
-                        size="xs"
+                        size="sm"
                         :color="ytmMode === 'headers' ? 'primary' : 'neutral'"
                         :variant="ytmMode === 'headers' ? 'solid' : 'outline'"
                         @click="ytmMode = 'headers'"
@@ -543,7 +539,7 @@ onMounted(loadSettings)
                       </UButton>
                       <UButton
                         type="button"
-                        size="xs"
+                        size="sm"
                         :color="ytmMode === 'file' ? 'primary' : 'neutral'"
                         :variant="ytmMode === 'file' ? 'solid' : 'outline'"
                         @click="ytmMode = 'file'"
@@ -570,7 +566,7 @@ onMounted(loadSettings)
                         v-model="ytmAuthFile"
                         variant="area"
                         layout="list"
-                        size="sm"
+                        size="md"
                         color="neutral"
                         accept=".json,application/json"
                         label="Select browser.json"
@@ -582,7 +578,7 @@ onMounted(loadSettings)
                     <div class="flex flex-wrap items-center gap-2">
                       <UButton
                         type="submit"
-                        size="xs"
+                        size="sm"
                         color="primary"
                         variant="solid"
                         :loading="busy === 'ytm-auth'"
@@ -595,7 +591,7 @@ onMounted(loadSettings)
                       </UButton>
                       <UButton
                         type="button"
-                        size="xs"
+                        size="sm"
                         color="neutral"
                         variant="ghost"
                         :disabled="busy === 'ytm-auth'"
@@ -634,7 +630,7 @@ onMounted(loadSettings)
                 <div>
                   <UButton
                     type="submit"
-                    size="sm"
+                    size="md"
                     color="primary"
                     variant="solid"
                     :disabled="!data.config_writable"
@@ -687,7 +683,7 @@ onMounted(loadSettings)
 
                 <div class="flex flex-wrap items-center gap-2">
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'backup'"
@@ -696,7 +692,7 @@ onMounted(loadSettings)
                     Run backup now
                   </UButton>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'updates'"
@@ -729,7 +725,7 @@ onMounted(loadSettings)
                     </p>
                   </div>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :loading="busy === `task:${task.name}`"
@@ -799,7 +795,7 @@ onMounted(loadSettings)
                 <div>
                   <UButton
                     type="submit"
-                    size="sm"
+                    size="md"
                     color="primary"
                     variant="solid"
                     :disabled="busy !== '' && busy !== 'credentials'"
@@ -828,7 +824,7 @@ onMounted(loadSettings)
                     />
                     <UButton
                       type="button"
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="outline"
                       :icon="showApiKey ? 'i-material-symbols:visibility-off-outline-rounded' : 'i-material-symbols:visibility-outline-rounded'"
@@ -837,7 +833,7 @@ onMounted(loadSettings)
                     />
                     <UButton
                       type="button"
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="outline"
                       icon="i-material-symbols:content-copy-rounded"
@@ -848,7 +844,7 @@ onMounted(loadSettings)
                     <UButton
                       v-if="!confirmResetKey"
                       type="button"
-                      size="sm"
+                      size="md"
                       color="error"
                       variant="outline"
                       icon="i-material-symbols:refresh-rounded"
@@ -866,7 +862,7 @@ onMounted(loadSettings)
                   </span>
                   <UButton
                     type="button"
-                    size="xs"
+                    size="sm"
                     color="error"
                     variant="solid"
                     :loading="busy === 'api-key-reset'"
@@ -876,7 +872,7 @@ onMounted(loadSettings)
                   </UButton>
                   <UButton
                     type="button"
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="ghost"
                     :disabled="busy === 'api-key-reset'"
@@ -895,7 +891,7 @@ onMounted(loadSettings)
                     href="/docs"
                     target="_blank"
                     external
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                   >
@@ -905,7 +901,7 @@ onMounted(loadSettings)
                     href="/openapi.json"
                     target="_blank"
                     external
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                   >
