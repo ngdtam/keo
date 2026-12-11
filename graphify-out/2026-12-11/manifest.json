@@ -700,5 +700,17 @@
     "seen": 1797015105.9707394,
     "ast_hash": "4144f7f4f1937e026ac9e1726bc86691",
     "semantic_hash": ""
+  },
+  "tests/test_web_ui_icons.py": {
+    "mtime": 1797016929.905069,
+    "seen": 1797016949.1306942,
+    "ast_hash": "c6a6e4e91c2514be9d1e64c2b14136e9",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-icon-hyphenated-collection-colon-syntax.md": {
+    "mtime": 1797016929.9381878,
+    "seen": 1797016949.1307416,
+    "ast_hash": "3c24facd2610d655787375016b7ce141",
+    "semantic_hash": ""
   }
 }
