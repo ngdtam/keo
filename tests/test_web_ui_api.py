@@ -142,8 +142,13 @@ def test_api_library_detail_handles_spotify_and_404(client, auth, library):
 
 def test_spa_served_when_enabled(client, tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text('<!doctype html><html><body><div id="app"></div></body></html>')
+    (tmp_path / "favicon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+    (tmp_path / "favicon.ico").write_bytes(b"\x00\x00\x01\x00")
     monkeypatch.setattr(web_app, "UI_DIST_DIR", tmp_path)
     with TestClient(create_app(client.app.state.services, serve_ui=True)) as spa:
+        assert spa.get("/favicon.svg").status_code == 200
+        assert spa.get("/favicon.ico").status_code == 200
+
         login_res = spa.get("/login")
         assert login_res.status_code == 200
         assert '<div id="app"></div>' in login_res.text

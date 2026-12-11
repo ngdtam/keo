@@ -23,6 +23,15 @@ from keo.web.routes_browse import router as browse_router
 from keo.web.routes_settings import router as settings_router
 
 UI_DIST_DIR = Path(__file__).parent / "ui_dist"
+ROOT_ICON_FILES = (
+    "favicon.svg",
+    "favicon.ico",
+    "favicon-32x32.png",
+    "apple-touch-icon.png",
+    "safari-pinned-tab.svg",
+    "icon-192.png",
+    "icon-512.png",
+)
 SPA_ROUTES = (
     "/",
     "/setup",
@@ -107,6 +116,17 @@ def create_app(
     if serve_ui and index_html.is_file():
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="ui-assets")
+
+        def _make_icon_route(path: Path):
+            async def _serve_icon():
+                return FileResponse(path)
+
+            return _serve_icon
+
+        for icon_name in ROOT_ICON_FILES:
+            icon_path = UI_DIST_DIR / icon_name
+            if icon_path.is_file():
+                app.get(f"/{icon_name}", include_in_schema=False)(_make_icon_route(icon_path))
 
         async def spa_index(request: Request):
             needs_setup = services.library.needs_setup()
