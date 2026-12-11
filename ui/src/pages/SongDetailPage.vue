@@ -70,6 +70,12 @@ const radioVideoId = computed(() => {
   return data.value.song.video_id || (data.value.song.kind === 'video' ? data.value.song.ident : '')
 })
 
+const streamUrl = computed(() => {
+  const s = data.value?.song
+  if (!s || !s.path) return ''
+  return `/api/library/${encodeURIComponent(s.kind)}/${encodeURIComponent(s.ident)}/stream`
+})
+
 const primaryArtist = computed(() => {
   const artist = data.value?.song.artist ?? ''
   return artist.split(',')[0]?.trim() || artist.trim()
@@ -367,6 +373,15 @@ onMounted(() => {
                   {{ data.song.size_human }}
                 </UBadge>
               </div>
+
+              <audio
+                v-if="streamUrl"
+                :key="streamUrl"
+                controls
+                preload="none"
+                :src="streamUrl"
+                class="mt-1 h-9 w-full max-w-md"
+              />
 
               <div class="mt-2 flex flex-wrap items-center gap-2">
                 <UButton

@@ -43,7 +43,7 @@ onMounted(async () => {
       return
     }
     if (!status.needs_setup && !status.ytm_configured) {
-      await apiGet('/api/dashboard')
+      await apiGet('/api/nav-counts')
       step.value = 2
     }
   } catch (err) {

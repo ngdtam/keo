@@ -10,6 +10,7 @@ export interface SongItem {
   album_type?: string
   track_number?: number
   cover_url?: string
+  preview_url?: string
   in_library?: boolean
   owned?: boolean
   active?: boolean
@@ -17,7 +18,7 @@ export interface SongItem {
 </script>
 
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { onBeforeUnmount, reactive, ref } from 'vue'
 import { apiPostJson } from '../api'
 
 withDefaults(
@@ -34,6 +35,41 @@ const queued = reactive<Record<string, boolean>>({})
 const adding = reactive<Record<string, boolean>>({})
 const added = reactive<Record<string, boolean>>({})
 const brokenCovers = reactive<Record<string, boolean>>({})
+const playingKey = ref('')
+let previewAudio: HTMLAudioElement | null = null
+
+function stopPreview() {
+  if (previewAudio) {
+    previewAudio.pause()
+    previewAudio.src = ''
+    previewAudio = null
+  }
+  playingKey.value = ''
+}
+
+function togglePreview(song: SongItem) {
+  if (!song.preview_url) return
+  const key = songKey(song)
+  if (playingKey.value === key) {
+    stopPreview()
+    return
+  }
+  stopPreview()
+  const audio = new Audio(song.preview_url)
+  previewAudio = audio
+  playingKey.value = key
+  audio.addEventListener('ended', () => {
+    if (playingKey.value === key) playingKey.value = ''
+  })
+  audio.addEventListener('error', () => {
+    if (playingKey.value === key) playingKey.value = ''
+  })
+  void audio.play().catch(() => {
+    if (playingKey.value === key) playingKey.value = ''
+  })
+}
+
+onBeforeUnmount(stopPreview)
 
 function songKey(song: SongItem): string {
   return song.video_id || song.recording_id || `${song.title}::${song.artists.join(',')}`
@@ -130,6 +166,16 @@ async function addToLibrary(song: SongItem) {
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
+          <UTooltip v-if="song.preview_url" :text="playingKey === songKey(song) ? 'Stop preview' : 'Play 30s preview'">
+            <UButton
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              :icon="playingKey === songKey(song) ? 'i-lucide-pause' : 'i-lucide-play'"
+              :aria-label="playingKey === songKey(song) ? 'Stop preview' : 'Preview'"
+              @click="togglePreview(song)"
+            />
+          </UTooltip>
           <UTooltip v-if="song.video_id" text="Radio">
             <UButton
               variant="ghost"

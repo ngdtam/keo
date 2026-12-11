@@ -53,6 +53,7 @@ const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
 const confirmResetKey = ref(false)
+const showApiKey = ref(false)
 
 const cookieFile = ref<File | null>(null)
 const showYtmForm = ref(false)
@@ -361,9 +362,19 @@ onMounted(loadSettings)
                     <div class="flex flex-wrap items-center gap-2">
                       <UInput
                         :model-value="data.api_key"
+                        :type="showApiKey ? 'text' : 'password'"
                         readonly
                         class="flex-1 font-mono"
                         @focus="($event.target as HTMLInputElement)?.select()"
+                      />
+                      <UButton
+                        type="button"
+                        size="sm"
+                        color="neutral"
+                        variant="outline"
+                        :icon="showApiKey ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+                        :aria-label="showApiKey ? 'Hide API key' : 'Show API key'"
+                        @click="showApiKey = !showApiKey"
                       />
                       <UButton
                         type="button"

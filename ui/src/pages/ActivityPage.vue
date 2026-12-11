@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { apiGet, apiPostJson } from '../api'
+import { useSidebarState } from '../composables/useSidebarState'
 
 interface JobRow {
   id: number
@@ -30,6 +31,7 @@ interface ActivityResponse {
 }
 
 const toast = useToast()
+const { jobsVersion, sseConnected } = useSidebarState()
 
 const jobs = ref<JobRow[]>([])
 const history = ref<HistoryEvent[]>([])
@@ -64,16 +66,28 @@ function isPulling(status: string): boolean {
 }
 
 let pollTimer: ReturnType<typeof setInterval> | undefined
+let pollInFlight = false
 
 function syncPolling() {
   const active = jobs.value.some((j) => isPulling(j.status))
-  if (active && pollTimer === undefined) {
-    pollTimer = setInterval(loadActivity, 3000)
-  } else if (!active && pollTimer !== undefined) {
+  if (active && !sseConnected.value && pollTimer === undefined) {
+    pollTimer = setInterval(() => {
+      if (document.visibilityState !== 'visible' || pollInFlight) return
+      void loadActivity(true)
+    }, 3000)
+  } else if ((!active || sseConnected.value) && pollTimer !== undefined) {
     clearInterval(pollTimer)
     pollTimer = undefined
   }
 }
+
+watch(jobsVersion, () => {
+  if (document.visibilityState === 'visible') {
+    void loadActivity(true)
+  }
+})
+
+watch(sseConnected, syncPolling)
 
 onBeforeUnmount(() => {
   if (pollTimer !== undefined) {
@@ -82,18 +96,27 @@ onBeforeUnmount(() => {
   }
 })
 
-async function loadActivity() {
-  loading.value = true
-  error.value = ''
+async function loadActivity(silent = false) {
+  if (pollInFlight) return
+  pollInFlight = true
+  if (!silent) {
+    loading.value = true
+    error.value = ''
+  }
   try {
     const res = await apiGet<ActivityResponse>('/api/activity')
     jobs.value = res.jobs
     history.value = res.history
     syncPolling()
   } catch (err) {
-    error.value = err instanceof Error ? err.message : 'Failed to load activity'
+    if (!silent) {
+      error.value = err instanceof Error ? err.message : 'Failed to load activity'
+    }
   } finally {
-    loading.value = false
+    pollInFlight = false
+    if (!silent) {
+      loading.value = false
+    }
   }
 }
 
@@ -127,7 +150,7 @@ onMounted(loadActivity)
             size="sm"
             icon="i-lucide-refresh-cw"
             :loading="loading"
-            @click="loadActivity"
+            @click="loadActivity(false)"
           >
             Refresh
           </UButton>

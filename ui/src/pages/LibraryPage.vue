@@ -334,6 +334,7 @@ onBeforeUnmount(() => {
   scrollTarget.removeEventListener('scroll', scheduleMeasure)
   window.removeEventListener('resize', scheduleMeasure)
   if (rafId) window.cancelAnimationFrame(rafId)
+  libraryAbort?.abort()
 })
 
 watch([data, viewMode, libraryView, coverSize], () => {
@@ -398,7 +399,7 @@ function toggleSelected(row: LibraryRow, checked: boolean | 'indeterminate') {
 }
 
 const allVisibleSelected = computed<boolean | 'indeterminate'>(() => {
-  const rows = visibleRows.value
+  const rows = allVisibleRows.value
   if (rows.length === 0) return false
   const count = rows.filter((r) => selected.value.includes(itemKey(r))).length
   if (count === 0) return false
@@ -406,7 +407,7 @@ const allVisibleSelected = computed<boolean | 'indeterminate'>(() => {
 })
 
 function toggleAllVisible(checked: boolean | 'indeterminate') {
-  const rows = visibleRows.value
+  const rows = allVisibleRows.value
   const keys = rows.map(itemKey)
   if (checked === true) {
     selected.value = Array.from(new Set([...selected.value, ...keys]))
@@ -488,7 +489,12 @@ function onAlbumRowSelect(e: Event, row: TableRow<LibraryAlbum>) {
   selectedAlbumKey.value = row.original.key
 }
 
+let libraryAbort: AbortController | undefined
+
 async function loadLibrary() {
+  libraryAbort?.abort()
+  const controller = new AbortController()
+  libraryAbort = controller
   loading.value = true
   error.value = ''
   try {
@@ -499,11 +505,14 @@ async function loadLibrary() {
     if (artistFilter.value.trim()) params.set('artist', artistFilter.value.trim())
     params.set('view', libraryView.value)
     const qs = params.toString()
-    data.value = await apiGet<LibraryResponse>(`/api/library${qs ? `?${qs}` : ''}`)
+    data.value = await apiGet<LibraryResponse>(`/api/library${qs ? `?${qs}` : ''}`, controller.signal)
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     error.value = err instanceof Error ? err.message : 'Failed to load library'
   } finally {
-    loading.value = false
+    if (libraryAbort === controller) {
+      loading.value = false
+    }
   }
 }
 
@@ -709,25 +718,26 @@ async function downloadAlbumMissing(album: LibraryAlbum) {
   if (missing.length === 0) return
   downloadingAlbumMissing.value = true
   downloadingAlbumKey.value = album.key
-  let queuedCount = 0
   try {
-    for (const track of missing) {
-      await apiPostJson('/api/downloads', {
+    const res = await apiPostJson<{ queued: number; owned: number }>('/api/downloads/batch', {
+      items: missing.map((track) => ({
         video_id: track.video_id || undefined,
         spotify_id: track.spotify_id || undefined,
         title: track.title,
         artists: track.artist ? [track.artist] : [],
         allow_missing: true,
-      })
-      queuedCount += 1
+      })),
+    })
+    toast.add({
+      title: `Queued ${res.queued} missing track${res.queued === 1 ? '' : 's'}`,
+      color: 'success',
+    })
+    if (res.queued > 0 || res.owned > 0) {
+      await loadLibrary()
     }
-    toast.add({ title: `Queued ${missing.length} missing tracks`, color: 'success' })
   } catch (err) {
     showError(err, 'Failed to queue missing tracks')
   } finally {
-    if (queuedCount > 0) {
-      await loadLibrary()
-    }
     downloadingAlbumMissing.value = false
     downloadingAlbumKey.value = ''
   }
@@ -1422,6 +1432,10 @@ onMounted(loadLibrary)
           <span class="inline-flex items-center gap-1.5">
             <span class="status-dot inline-block size-2 rounded-full bg-success" />
             On disk
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="status-dot inline-block size-2 rounded-full bg-info" />
+            Bookmarked
           </span>
           <span class="inline-flex items-center gap-1.5">
             <span class="status-dot inline-block size-2 rounded-full bg-error" />

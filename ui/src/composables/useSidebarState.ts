@@ -5,17 +5,76 @@ interface SidebarDashboard {
   nav_review_count?: number
   nav_active_jobs_count?: number
   nav_settings_warn?: boolean
+  latest_job_sig?: string
 }
 
 const reviewCount = ref(0)
 const activeJobsCount = ref(0)
 const settingsWarn = ref(false)
+const jobsVersion = ref(0)
+const sseConnected = ref(false)
+
+let eventSource: EventSource | null = null
+let lastJobSig: string | null = null
+let unloadBound = false
+
+function disconnectEvents() {
+  if (eventSource) {
+    eventSource.close()
+    eventSource = null
+  }
+  sseConnected.value = false
+  lastJobSig = null
+}
+
+function connectEvents() {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return
+  if (!unloadBound) {
+    unloadBound = true
+    window.addEventListener('beforeunload', disconnectEvents)
+    window.addEventListener('pagehide', disconnectEvents)
+  }
+  if (eventSource) return
+  const es = new EventSource('/api/events')
+  eventSource = es
+  es.onopen = () => {
+    sseConnected.value = true
+  }
+  es.addEventListener('state', (evt) => {
+    sseConnected.value = true
+    try {
+      const data = JSON.parse((evt as MessageEvent<string>).data) as SidebarDashboard
+      const nextReview = data.nav_review_count ?? 0
+      const nextActive = data.nav_active_jobs_count ?? 0
+      const nextSig = `${nextReview}:${nextActive}:${data.latest_job_sig ?? ''}`
+      reviewCount.value = nextReview
+      activeJobsCount.value = nextActive
+      settingsWarn.value = Boolean(data.nav_settings_warn)
+      if (lastJobSig !== null && nextSig !== lastJobSig) {
+        jobsVersion.value += 1
+      }
+      lastJobSig = nextSig
+    } catch {
+      // ignore malformed event payload
+    }
+  })
+  es.onerror = () => {
+    sseConnected.value = false
+    if (es.readyState === EventSource.CLOSED && eventSource === es) {
+      eventSource = null
+    }
+  }
+}
 
 export function useSidebarState() {
   async function refreshSidebar(path: string) {
-    if (path === '/login' || path === '/setup') return
+    if (path === '/login' || path === '/setup') {
+      disconnectEvents()
+      return
+    }
+    connectEvents()
     try {
-      const data = await apiGet<SidebarDashboard>('/api/dashboard')
+      const data = await apiGet<SidebarDashboard>('/api/nav-counts')
       reviewCount.value = data.nav_review_count ?? 0
       activeJobsCount.value = data.nav_active_jobs_count ?? 0
       settingsWarn.value = Boolean(data.nav_settings_warn)
@@ -32,7 +91,10 @@ export function useSidebarState() {
     reviewCount,
     activeJobsCount,
     settingsWarn,
+    jobsVersion,
+    sseConnected,
     refreshSidebar,
     setReviewCount,
+    disconnectEvents,
   }
 }

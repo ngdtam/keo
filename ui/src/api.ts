@@ -24,9 +24,9 @@ async function handleResponse(res: Response): Promise<Response> {
   return res
 }
 
-export async function apiGet<T>(url: string): Promise<T> {
+export async function apiGet<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await handleResponse(
-    await fetch(url, { credentials: 'same-origin' }),
+    await fetch(url, { credentials: 'same-origin', signal }),
   )
   return res.json() as Promise<T>
 }

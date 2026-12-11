@@ -83,45 +83,60 @@ const slideoverTracks = computed<(AlbumSlideoverTrack & { raw: ReleaseGroupTrack
 )
 
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
+let suggestAbort: AbortController | undefined
+let searchAbort: AbortController | undefined
 
 onBeforeUnmount(() => {
   if (suggestTimer) clearTimeout(suggestTimer)
+  suggestAbort?.abort()
+  searchAbort?.abort()
 })
 
 watch(query, (val) => {
   if (suggestTimer) clearTimeout(suggestTimer)
+  suggestAbort?.abort()
   const trimmed = val.trim()
-  if (!trimmed) {
+  if (!trimmed || source.value !== 'ytm') {
     suggestions.value = []
     return
   }
   suggestTimer = setTimeout(async () => {
+    const controller = new AbortController()
+    suggestAbort = controller
     try {
       suggestions.value = await apiGet<string[]>(
         `/api/suggestions?q=${encodeURIComponent(trimmed)}`,
+        controller.signal,
       )
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
       suggestions.value = []
     }
   }, 250)
 })
 
 async function runSearch(q: string, src: 'deezer' | 'ytm') {
+  searchAbort?.abort()
+  const controller = new AbortController()
+  searchAbort = controller
   searching.value = true
   error.value = ''
   hasSearched.value = true
   try {
     const params = new URLSearchParams({ q, source: src })
-    const res = await apiGet<SearchResponse>(`/api/search?${params}`)
+    const res = await apiGet<SearchResponse>(`/api/search?${params}`, controller.signal)
     activeSource.value = res.source
     songs.value = res.songs ?? []
     albums.value = res.albums ?? []
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
     songs.value = []
     albums.value = []
     error.value = err instanceof Error ? err.message : 'Search failed'
   } finally {
-    searching.value = false
+    if (searchAbort === controller) {
+      searching.value = false
+    }
   }
 }
 

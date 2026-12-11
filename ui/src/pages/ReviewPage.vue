@@ -94,7 +94,7 @@ type SourceFilter = 'all' | 'history' | 'playlist' | 'artist' | 'queued'
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
-const { setReviewCount, refreshSidebar } = useSidebarState()
+const { setReviewCount, refreshSidebar, jobsVersion, sseConnected } = useSidebarState()
 
 const videoId = computed(() =>
   typeof route.params.videoId === 'string' ? route.params.videoId : '',
@@ -137,6 +137,8 @@ const pickQuery = ref('')
 
 let pollTimer: ReturnType<typeof setInterval> | undefined
 let jobPollTimer: ReturnType<typeof setInterval> | undefined
+let statusPollInFlight = false
+let jobPollInFlight = false
 
 function stopPolling() {
   if (pollTimer !== undefined) {
@@ -173,6 +175,8 @@ function showError(err: unknown, fallback: string) {
 function startPolling() {
   if (pollTimer !== undefined) return
   pollTimer = setInterval(async () => {
+    if (document.visibilityState !== 'visible' || statusPollInFlight) return
+    statusPollInFlight = true
     try {
       const snap = await apiGet<HistoryProgress>('/api/history/status')
       progress.value = snap
@@ -182,6 +186,8 @@ function startPolling() {
       }
     } catch {
       stopPolling()
+    } finally {
+      statusPollInFlight = false
     }
   }, 1000)
 }
@@ -191,19 +197,45 @@ function hasPendingReviewJobs(): boolean {
 }
 
 function startJobPolling() {
-  if (jobPollTimer !== undefined) return
+  if (sseConnected.value || jobPollTimer !== undefined) return
   jobPollTimer = setInterval(async () => {
+    if (document.visibilityState !== 'visible' || jobPollInFlight) return
+    jobPollInFlight = true
     try {
       const res = await apiGet<ReviewFullResponse>('/api/review/full')
       applyReviewResponse(res)
-      if (!hasPendingReviewJobs()) {
+      if (!hasPendingReviewJobs() || sseConnected.value) {
         stopJobPolling()
       }
     } catch {
       stopJobPolling()
+    } finally {
+      jobPollInFlight = false
     }
   }, 3000)
 }
+
+watch(jobsVersion, async () => {
+  if (!videoId.value && document.visibilityState === 'visible' && hasPendingReviewJobs() && !jobPollInFlight) {
+    jobPollInFlight = true
+    try {
+      const res = await apiGet<ReviewFullResponse>('/api/review/full')
+      applyReviewResponse(res)
+    } catch {
+      // ignore transient SSE-triggered refresh error
+    } finally {
+      jobPollInFlight = false
+    }
+  }
+})
+
+watch(sseConnected, (connected) => {
+  if (connected) {
+    stopJobPolling()
+  } else if (hasPendingReviewJobs()) {
+    startJobPolling()
+  }
+})
 
 function applyReviewResponse(res: ReviewFullResponse) {
   review.value = res.review

@@ -7,7 +7,7 @@ import { useSidebarState } from './composables/useSidebarState'
 
 const route = useRoute()
 const router = useRouter()
-const { reviewCount, activeJobsCount, settingsWarn, refreshSidebar } = useSidebarState()
+const { reviewCount, activeJobsCount, settingsWarn, refreshSidebar, disconnectEvents } = useSidebarState()
 
 async function syncSidebar() {
   await router.isReady()
@@ -58,6 +58,7 @@ const navItems = computed<NavigationMenuItem[]>(() => [
 ])
 
 async function signOut() {
+  disconnectEvents()
   await apiPostJson('/api/auth/logout')
   await router.push('/login')
 }
