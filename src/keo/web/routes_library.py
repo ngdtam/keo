@@ -482,12 +482,97 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
     return albums, album_row_keys
 
 
-def _sort_rows(rows: list[SimpleNamespace], sort: str) -> list[SimpleNamespace]:
+def _sort_rows(rows: list[SimpleNamespace], sort: str, order: str = "") -> list[SimpleNamespace]:
+    resolved_order = order if order in ("asc", "desc") else ("desc" if sort == "size" else "asc")
+    reverse = resolved_order == "desc"
     if sort == "title":
-        return sorted(rows, key=lambda r: (r.title or "").casefold())
+        return sorted(
+            rows,
+            key=lambda r: ((r.title or "").casefold(), (r.artist or "").casefold()),
+            reverse=reverse,
+        )
     if sort == "size":
-        return sorted(rows, key=lambda r: r.size or 0, reverse=True)
-    return sorted(rows, key=lambda r: ((r.artist or "").casefold(), (r.title or "").casefold()))
+        return sorted(
+            rows,
+            key=lambda r: (r.size or 0, (r.title or "").casefold()),
+            reverse=reverse,
+        )
+    if sort == "completion":
+        return sorted(
+            rows,
+            key=lambda r: (
+                0 if r.color in {"red", "blue"} else 1 if r.color == "yellow" else 2,
+                (r.artist or "").casefold(),
+                (r.title or "").casefold(),
+            ),
+            reverse=reverse,
+        )
+    return sorted(
+        rows,
+        key=lambda r: ((r.artist or "").casefold(), (r.title or "").casefold()),
+        reverse=reverse,
+    )
+
+
+def _row_artist_name(row: SimpleNamespace) -> str:
+    return (getattr(row, "album_artist", "") or _primary_artist(row.artist) or row.artist or "").strip()
+
+
+def _artist_group_key(name: str) -> str:
+    return normalize(name) or name.casefold() or "unknown"
+
+
+def _group_artists(
+    rows: list[SimpleNamespace],
+    albums: list[dict],
+) -> tuple[list[dict], dict[tuple[str, str], str]]:
+    grouped_rows: dict[str, list[SimpleNamespace]] = {}
+    row_to_artist: dict[tuple[str, str], str] = {}
+    for row in rows:
+        name = _row_artist_name(row)
+        key = _artist_group_key(name)
+        grouped_rows.setdefault(key, []).append(row)
+        row_to_artist[(row.kind, row.ident)] = key
+
+    albums_by_artist: dict[str, list[dict]] = {}
+    for album in albums:
+        key = _artist_group_key((album.get("artist") or "").strip())
+        albums_by_artist.setdefault(key, []).append(album)
+
+    artists: list[dict] = []
+    for key, artist_rows in grouped_rows.items():
+        name_counts = Counter(_row_artist_name(r) for r in artist_rows if _row_artist_name(r))
+        display_name = name_counts.most_common(1)[0][0] if name_counts else "Unknown Artist"
+        artist_albums = albums_by_artist.get(key, [])
+        local_cover = next(
+            (a["cover"] for a in artist_albums if a.get("cover", "").startswith("/")),
+            "",
+        ) or next((r.cover for r in artist_rows if r.cover and r.cover.startswith("/")), "")
+        cover_url = next((a["cover_url"] for a in artist_albums if a.get("cover_url")), "") or next(
+            (r.cover_url for r in artist_rows if r.cover_url), ""
+        )
+        cover = (
+            local_cover
+            or cover_url
+            or next((a["cover"] for a in artist_albums if a.get("cover")), "")
+            or next((r.cover for r in artist_rows if r.cover), "")
+        )
+        total_size = sum(r.size for r in artist_rows if r.size)
+        artists.append(
+            {
+                "key": key,
+                "artist": display_name,
+                "cover": cover,
+                "album_count": len(artist_albums),
+                "track_count": len(artist_rows),
+                "owned_count": sum(1 for r in artist_rows if r.color == "green"),
+                "active_count": sum(1 for r in artist_rows if r.color == "yellow"),
+                "missing_count": sum(1 for r in artist_rows if r.color in {"red", "blue"}),
+                "size": total_size,
+                "size_human": _format_bytes(total_size) if total_size else "",
+            }
+        )
+    return artists, row_to_artist
 
 
 def _library_page_data(
@@ -495,6 +580,7 @@ def _library_page_data(
     filter: str = "all",
     q: str = "",
     sort: str = "artist",
+    order: str = "",
     artist: str = "",
     view: str = "all",
     limit: int = 0,
@@ -502,36 +588,22 @@ def _library_page_data(
 ) -> dict:
     settings = services.spotdl.settings
     all_rows = _collect_rows(services)
-    missing_keys = {
-        (r.kind, r.ident) for r in all_rows if not r.path and r.label not in {"queued", "running"}
-    }
-    upgradable_keys = {(r.kind, r.ident) for r in all_rows if _is_upgradable(r, settings)}
-    unmatched_keys = {(r.kind, r.ident) for r in all_rows if r.kind == "song"}
-    in_album_keys = {(r.kind, r.ident) for r in all_rows if r.album}
-    no_album_keys = {(r.kind, r.ident) for r in all_rows if not r.album}
 
-    filter_sets = {
-        "missing": missing_keys,
-        "upgradable": upgradable_keys,
-        "unmatched": unmatched_keys,
-        "in_album": in_album_keys,
-        "no_album": no_album_keys,
-    }
-    if filter not in filter_sets:
-        filter = "all"
-    active_keys = filter_sets.get(filter)
     artist_q = artist.strip().casefold()
     query = fold_diacritics(q.strip())
     query_tokens = [t for t in re.findall(r"\w+", query) if t]
     fts_ids = services.library.search_song_ids(q) if query else None
-    if sort not in ("title", "size"):
+    if sort not in ("title", "size", "completion"):
         sort = "artist"
+    resolved_order = order if order in ("asc", "desc") else ("desc" if sort == "size" else "asc")
+    reverse = resolved_order == "desc"
 
-    def _matches(r: SimpleNamespace) -> bool:
-        if active_keys is not None and (r.kind, r.ident) not in active_keys:
-            return False
-        if artist_q and artist_q not in (r.artist or "").casefold():
-            return False
+    def _matches_scope(r: SimpleNamespace) -> bool:
+        if artist_q:
+            artist_hay = (r.artist or "").casefold()
+            album_artist_hay = (getattr(r, "album_artist", "") or "").casefold()
+            if artist_q not in artist_hay and artist_q not in album_artist_hay:
+                return False
         if query:
             song_id = getattr(r, "song_id", None)
             fts_hit = fts_ids is not None and song_id is not None and song_id in fts_ids
@@ -543,22 +615,105 @@ def _library_page_data(
                 return False
         return True
 
+    scoped_rows = [r for r in all_rows if _matches_scope(r)] if (artist_q or query) else all_rows
+    missing_keys = {
+        (r.kind, r.ident) for r in scoped_rows if not r.path and r.label not in {"queued", "running"}
+    }
+    upgradable_keys = {(r.kind, r.ident) for r in scoped_rows if _is_upgradable(r, settings)}
+    unmatched_keys = {(r.kind, r.ident) for r in scoped_rows if r.kind == "song"}
+    in_album_keys = {(r.kind, r.ident) for r in scoped_rows if r.album}
+    no_album_keys = {(r.kind, r.ident) for r in scoped_rows if not r.album}
+
+    filter_sets = {
+        "missing": missing_keys,
+        "upgradable": upgradable_keys,
+        "unmatched": unmatched_keys,
+        "in_album": in_album_keys,
+        "no_album": no_album_keys,
+    }
+    if filter not in filter_sets:
+        filter = "all"
+    active_keys = filter_sets.get(filter)
+
+    def _matches(r: SimpleNamespace) -> bool:
+        if active_keys is not None and (r.kind, r.ident) not in active_keys:
+            return False
+        return _matches_scope(r)
+
     all_albums, album_row_keys = _group_albums(all_rows)
+    scoped_albums = (
+        [a for a in all_albums if any(_matches_scope(t) for t in a["tracks"])]
+        if (artist_q or query)
+        else all_albums
+    )
+    scoped_non_album_count = sum(1 for r in scoped_rows if (r.kind, r.ident) not in album_row_keys)
+    scoped_artists, row_to_artist = _group_artists(scoped_rows, scoped_albums)
+
     filtered_albums: list[dict] = []
-    if view != "non-albums":
-        filtered_albums = [a for a in all_albums if any(_matches(t) for t in a["tracks"])]
+    if view not in ("non-albums", "artists"):
+        filtered_albums = [a for a in scoped_albums if any(_matches(t) for t in a["tracks"])]
         if sort == "title":
-            filtered_albums.sort(key=lambda a: (a["album"] or "").casefold())
+            filtered_albums.sort(
+                key=lambda a: ((a["album"] or "").casefold(), (a["artist"] or "").casefold()),
+                reverse=reverse,
+            )
         elif sort == "size":
-            filtered_albums.sort(key=lambda a: a["track_count"], reverse=True)
+            filtered_albums.sort(
+                key=lambda a: (a["track_count"], (a["album"] or "").casefold()),
+                reverse=reverse,
+            )
+        elif sort == "completion":
+            filtered_albums.sort(
+                key=lambda a: (
+                    (a["owned_count"] / a["track_count"]) if a["track_count"] else 1.0,
+                    a["owned_count"],
+                    (a["artist"] or "").casefold(),
+                    (a["album"] or "").casefold(),
+                ),
+                reverse=reverse,
+            )
         else:
-            filtered_albums.sort(key=lambda a: ((a["artist"] or "").casefold(), (a["album"] or "").casefold()))
+            filtered_albums.sort(
+                key=lambda a: ((a["artist"] or "").casefold(), (a["album"] or "").casefold()),
+                reverse=reverse,
+            )
+
+    filtered_artists: list[dict] = []
+    if view == "artists":
+        if active_keys is not None:
+            matching_artist_keys = {
+                row_to_artist[(r.kind, r.ident)]
+                for r in scoped_rows
+                if (r.kind, r.ident) in active_keys and (r.kind, r.ident) in row_to_artist
+            }
+            filtered_artists = [a for a in scoped_artists if a["key"] in matching_artist_keys]
+        else:
+            filtered_artists = list(scoped_artists)
+        if sort == "size":
+            filtered_artists.sort(
+                key=lambda a: (a["size"], (a["artist"] or "").casefold()),
+                reverse=reverse,
+            )
+        elif sort == "completion":
+            filtered_artists.sort(
+                key=lambda a: (
+                    (a["owned_count"] / a["track_count"]) if a["track_count"] else 1.0,
+                    (a["artist"] or "").casefold(),
+                ),
+                reverse=reverse,
+            )
+        else:
+            filtered_artists.sort(
+                key=lambda a: (a["artist"] or "").casefold(),
+                reverse=reverse,
+            )
 
     non_album_rows: list[SimpleNamespace] = []
-    if view != "albums":
+    if view not in ("albums", "artists"):
         non_album_rows = _sort_rows(
-            [r for r in all_rows if (r.kind, r.ident) not in album_row_keys and _matches(r)],
+            [r for r in scoped_rows if (r.kind, r.ident) not in album_row_keys and _matches(r)],
             sort,
+            resolved_order,
         )
 
     def _slice(items: list) -> list:
@@ -569,31 +724,46 @@ def _library_page_data(
         rows = []
         non_album_rows = []
         filtered_albums = _slice(filtered_albums)
+        filtered_artists = []
     elif view == "non-albums":
         rows = _slice(non_album_rows)
         non_album_rows = []
         filtered_albums = []
+        filtered_artists = []
+    elif view == "artists":
+        rows = []
+        non_album_rows = []
+        filtered_albums = []
+        filtered_artists = _slice(filtered_artists)
     else:
-        rows = _slice(_sort_rows([r for r in all_rows if _matches(r)], sort))
+        rows = _slice(_sort_rows([r for r in scoped_rows if _matches(r)], sort, resolved_order))
 
+    scoped_size = sum(r.size for r in scoped_rows if r.size)
+    scoped_owned_count = sum(1 for r in scoped_rows if r.color == "green")
     return {
         "rows": rows,
         "non_album_rows": non_album_rows,
         "albums": filtered_albums,
+        "artists": filtered_artists,
         "filter": filter,
         "q": q,
         "sort": sort,
+        "order": resolved_order,
         "artist": artist,
         "view": view,
         "stats": _library_stats(all_rows),
-        "total_count": len(all_rows),
+        "scoped_size": scoped_size,
+        "scoped_size_human": _format_bytes(scoped_size) if scoped_size else "",
+        "scoped_owned_count": scoped_owned_count,
+        "total_count": len(scoped_rows),
         "missing_count": len(missing_keys),
         "upgradable_count": len(upgradable_keys),
         "unmatched_count": len(unmatched_keys),
         "in_album_count": len(in_album_keys),
         "no_album_count": len(no_album_keys),
-        "albums_count": len(all_albums),
-        "non_album_count": len(all_rows) - len(album_row_keys),
+        "albums_count": len(scoped_albums),
+        "non_album_count": scoped_non_album_count,
+        "artists_count": len(scoped_artists),
     }
 
 

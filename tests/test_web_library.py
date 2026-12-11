@@ -1838,3 +1838,162 @@ def test_sync_album_from_deezer_stamps_tags_on_existing_files_and_skips_bookmark
     ]
     assert refreshed == [("song", str(s1.id), f1)]
 
+
+def test_library_filtered_counts_scope_to_artist_and_query(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    f1 = music / "Artist A - Track 1.mp3"
+    f1.write_bytes(b"a" * 1024)
+    f2 = music / "Artist B - Track 2.mp3"
+    f2.write_bytes(b"b" * 2048)
+
+    # Artist A: 1 album (1 owned, 1 missing) + 1 non-album missing
+    s1 = library.add_to_library(
+        "Artist A", "Track 1", album="Debut", album_type="album", video_id="mb:a1"
+    )
+    library.set_audio_cache(
+        s1.id, audio_path=str(f1), mtime=1.0, size=1024, card="MP3 · 320 kbps", details=(), has_cover=False, album="Debut"
+    )
+    library.add_to_library(
+        "Artist A", "Track 1b", album="Debut", album_type="album", video_id="mb:a2"
+    )
+    library.add_to_library("Artist A", "Loose Single", video_id="mb:a3")
+
+    # Artist B: 1 album (1 owned)
+    s2 = library.add_to_library(
+        "Artist B", "Track 2", album="Other LP", album_type="album", video_id="mb:b1"
+    )
+    library.set_audio_cache(
+        s2.id, audio_path=str(f2), mtime=1.0, size=2048, card="AAC · 256 kbps", details=(), has_cover=False, album="Other LP"
+    )
+
+    by_artist = logged_in.get("/api/library?artist=Artist%20A").json()
+    assert by_artist["total_count"] == 3
+    assert by_artist["missing_count"] == 2
+    assert by_artist["albums_count"] == 1
+    assert by_artist["non_album_count"] == 1
+    assert by_artist["artists_count"] == 1
+    assert by_artist["scoped_size"] == 1024
+    assert by_artist["scoped_size_human"] == "1 KB"
+    assert "4 songs" in by_artist["stats"]
+
+    # Filter pill selection keeps scope counts for Artist A so pills stay switchable
+    by_artist_missing = logged_in.get("/api/library?artist=Artist%20A&filter=missing").json()
+    assert by_artist_missing["total_count"] == 3
+    assert by_artist_missing["missing_count"] == 2
+    assert by_artist_missing["albums_count"] == 1
+    assert by_artist_missing["non_album_count"] == 1
+
+    # Query scopes counts to matching rows
+    by_q = logged_in.get("/api/library?q=Debut").json()
+    assert by_q["total_count"] == 2
+    assert by_q["missing_count"] == 1
+    assert by_q["albums_count"] == 1
+    assert by_q["non_album_count"] == 0
+
+
+def test_library_sort_order_and_completion_sort(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    f_half = music / "Half.mp3"
+    f_half.write_bytes(b"a" * 2048)
+    f_full1 = music / "Full1.mp3"
+    f_full1.write_bytes(b"b" * 1024)
+    f_full2 = music / "Full2.mp3"
+    f_full2.write_bytes(b"c" * 3072)
+
+    # Zero: 0/3 (0%)
+    for i in range(1, 4):
+        library.add_to_library("Zeta", f"Z{i}", album="Zero Album", album_type="album", video_id=f"mb:z{i}")
+
+    # Half: 1/2 (50%)
+    sh = library.add_to_library("Mid", "M1", album="Half Album", album_type="album", video_id="mb:m1")
+    library.set_audio_cache(sh.id, audio_path=str(f_half), mtime=1.0, size=2048, card="MP3", details=(), has_cover=False, album="Half Album")
+    library.add_to_library("Mid", "M2", album="Half Album", album_type="album", video_id="mb:m2")
+
+    # Full: 2/2 (100%)
+    sf1 = library.add_to_library("Alpha", "A1", album="Full Album", album_type="album", video_id="mb:f1")
+    library.set_audio_cache(sf1.id, audio_path=str(f_full1), mtime=1.0, size=1024, card="MP3", details=(), has_cover=False, album="Full Album")
+    sf2 = library.add_to_library("Alpha", "A2", album="Full Album", album_type="album", video_id="mb:f2")
+    library.set_audio_cache(sf2.id, audio_path=str(f_full2), mtime=1.0, size=3072, card="MP3", details=(), has_cover=False, album="Full Album")
+
+    # Non-album tracks for row sort tests
+    sn1 = library.add_to_library("Beta", "Small Song", video_id="mb:na1")
+    library.set_audio_cache(sn1.id, audio_path=str(f_full1), mtime=1.0, size=1024, card="MP3", details=(), has_cover=False)
+    sn2 = library.add_to_library("Gamma", "Big Song", video_id="mb:na2")
+    library.set_audio_cache(sn2.id, audio_path=str(f_full2), mtime=1.0, size=3072, card="MP3", details=(), has_cover=False)
+    library.add_to_library("Delta", "Missing Song", video_id="mb:na3")
+
+    comp_asc = logged_in.get("/api/library?view=albums&sort=completion&order=asc").json()
+    assert comp_asc["order"] == "asc"
+    assert [a["album"] for a in comp_asc["albums"]] == ["Zero Album", "Half Album", "Full Album"]
+
+    comp_desc = logged_in.get("/api/library?view=albums&sort=completion&order=desc").json()
+    assert comp_desc["order"] == "desc"
+    assert [a["album"] for a in comp_desc["albums"]] == ["Full Album", "Half Album", "Zero Album"]
+
+    artist_desc = logged_in.get("/api/library?view=albums&sort=artist&order=desc").json()
+    assert [a["artist"] for a in artist_desc["albums"]] == ["Zeta", "Mid", "Alpha"]
+
+    title_desc = logged_in.get("/api/library?view=albums&sort=title&order=desc").json()
+    assert [a["album"] for a in title_desc["albums"]] == ["Zero Album", "Half Album", "Full Album"]
+
+    size_asc = logged_in.get("/api/library?view=non-albums&sort=size&order=asc").json()
+    assert [r["title"] for r in size_asc["rows"]] == ["Missing Song", "Small Song", "Big Song"]
+
+    # Default order is desc for size, asc for others; invalid order falls back to default
+    size_default = logged_in.get("/api/library?view=non-albums&sort=size&order=bogus").json()
+    assert size_default["order"] == "desc"
+    assert [r["title"] for r in size_default["rows"]] == ["Big Song", "Small Song", "Missing Song"]
+
+    na_comp = logged_in.get("/api/library?view=non-albums&sort=completion&order=asc").json()
+    assert na_comp["rows"][0]["title"] == "Missing Song"
+
+
+def test_library_artists_view_aggregates_and_trims_payload(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    f1 = music / "Alpha1.mp3"
+    f1.write_bytes(b"1" * 1500)
+    f2 = music / "Alpha2.mp3"
+    f2.write_bytes(b"2" * 2500)
+
+    # Alpha album with featured artist on track 2 (album_artist='Alpha')
+    s1 = library.add_to_library(
+        "Alpha", "Intro", album="First LP", album_type="album", video_id="mb:al1", cover_url="https://img/alpha.jpg"
+    )
+    library.set_audio_cache(s1.id, audio_path=str(f1), mtime=1.0, size=1500, card="MP3", details=(), has_cover=False, album="First LP", album_artist="Alpha")
+    library.add_to_library(
+        "Alpha, Guest", "Collab", album="First LP", album_type="album", video_id="mb:al2"
+    )
+    # Alpha non-album track on disk
+    s3 = library.add_to_library("Alpha", "Standalone", video_id="mb:al3")
+    library.set_audio_cache(s3.id, audio_path=str(f2), mtime=1.0, size=2500, card="MP3", details=(), has_cover=False)
+
+    # Beta missing single
+    library.add_to_library("Beta", "Single", video_id="mb:be1")
+
+    res = logged_in.get("/api/library?view=artists")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["rows"] == []
+    assert body["non_album_rows"] == []
+    assert body["albums"] == []
+    assert body["artists_count"] == 2
+    assert len(body["artists"]) == 2
+
+    alpha = next(a for a in body["artists"] if a["artist"] == "Alpha")
+    assert alpha["album_count"] == 1
+    assert alpha["track_count"] == 3
+    assert alpha["owned_count"] == 2
+    assert alpha["missing_count"] == 1
+    assert alpha["size"] == 4000
+    assert alpha["cover"] == "https://img/alpha.jpg"
+
+    beta = next(a for a in body["artists"] if a["artist"] == "Beta")
+    assert beta["album_count"] == 0
+    assert beta["track_count"] == 1
+    assert beta["owned_count"] == 0
+    assert beta["missing_count"] == 1
+    assert beta["size"] == 0
+
