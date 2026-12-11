@@ -192,9 +192,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_api.py": {
-    "mtime": 1797004345.8582063,
-    "seen": 1797004379.5380306,
-    "ast_hash": "1645258c18246088167efa102acb8740",
+    "mtime": 1797023034.7094207,
+    "seen": 1797023395.8111982,
+    "ast_hash": "cdceb929db2a10ca509dfe3fbb786412",
     "semantic_hash": ""
   },
   "src/keo/web/routes_browse.py": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1797004432.7432048,
-    "seen": 1797004464.357172,
-    "ast_hash": "a9e3d74313e50ee491b834921e88f313",
+    "mtime": 1797023064.8514385,
+    "seen": 1797023395.8112009,
+    "ast_hash": "f6798aac857cc66b83ef22d287090f8e",
     "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
@@ -366,9 +366,9 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1797004432.973168,
-    "seen": 1797004464.3571968,
-    "ast_hash": "cf4ba59ada5cd6b65f7580464de90487",
+    "mtime": 1797023060.3115737,
+    "seen": 1797023395.8112254,
+    "ast_hash": "ccc13f782b11c10c5a75f680fb80b6b0",
     "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LibraryPage.vue": {
-    "mtime": 1797018944.9960651,
-    "seen": 1797021171.0402358,
-    "ast_hash": "16e15b3d6dc2271af6107c4e90463888",
+    "mtime": 1797024589.864321,
+    "seen": 1797024665.2400095,
+    "ast_hash": "e19f4e350442ba4dc2a452050d1ad7c7",
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
@@ -558,9 +558,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797021606.1834395,
-    "seen": 1797021814.3749342,
-    "ast_hash": "221e83060a0aaec03d27f7e250d2de74",
+    "mtime": 1797023392.237987,
+    "seen": 1797023395.811282,
+    "ast_hash": "36d765499754be52948da180a4faca0d",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -690,9 +690,9 @@
     "semantic_hash": ""
   },
   "ui/src/components/GlobalSearchModal.vue": {
-    "mtime": 1797018944.9300785,
-    "seen": 1797021171.0402257,
-    "ast_hash": "2f5a5a5b5ce7ff00ca6edafc5031bfa7",
+    "mtime": 1797023829.4514616,
+    "seen": 1797023965.4741209,
+    "ast_hash": "76ba59fd87987747356f3eee3f1b3671",
     "semantic_hash": ""
   },
   "docs/keo-app-details-and-logo-ideas.md": {
@@ -945,6 +945,18 @@
     "mtime": 1797034428.0,
     "seen": 1797021171.0403,
     "ast_hash": "5545d7db87afb92486292b58118cc8ce",
+    "semantic_hash": ""
+  },
+  "e2e/library.spec.ts": {
+    "mtime": 1797023420.9796753,
+    "seen": 1797023965.4740481,
+    "ast_hash": "19b4b3867fc64c7baf3d65750053ac10",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
+    "mtime": 1797024945.9861479,
+    "seen": 1797024962.659686,
+    "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
     "semantic_hash": ""
   }
 }
