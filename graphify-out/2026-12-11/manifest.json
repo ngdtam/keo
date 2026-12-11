@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "pyproject.toml": {
-    "mtime": 1797001121.3575172,
-    "seen": 1797001613.6370258,
-    "ast_hash": "185c67b74e849526e2ee870601f76569",
+    "mtime": 1797005230.7557068,
+    "seen": 1797005286.9655676,
+    "ast_hash": "546a806ed7545fb3f89edf6453e2b075",
     "semantic_hash": ""
   },
   "src/keo/__init__.py": {
@@ -681,6 +681,12 @@
     "mtime": 1796964248.9871433,
     "seen": 1796964375.8039055,
     "ast_hash": "07d4e8438e5226c0d6dfa9f0660c12cc",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytdlp-needs-default-extra-for-ejs-challenge-solver.md": {
+    "mtime": 1797005230.8347132,
+    "seen": 1797005286.965653,
+    "ast_hash": "b13f7b32e6e9838a77d711162981e922",
     "semantic_hash": ""
   }
 }

@@ -32,7 +32,7 @@ A **Release Group** tagged upstream as a single stays in Non-Albums only while i
 ### Synthetic ID
 A non-YouTube track identifier assigned to songs imported from external metadata catalogs (such as MusicBrainz or Deezer) rather than YouTube Music.
 
-A Synthetic ID uniquely identifies a library entry (including a **Bookmarked Track**) but does not resolve to a YouTube Music stream, so download builders must skip YouTube Music URL pairing when a track carries one.
+A Synthetic ID uniquely identifies a library entry (including a **Bookmarked Track**) but does not resolve directly to a YouTube Music stream, so downloaders resolve it via YouTube Music search + title/artist matching (falling back to `ytsearch1:`) while keeping the original Synthetic ID on the library record.
 
 ## Discovery & Downloads
 

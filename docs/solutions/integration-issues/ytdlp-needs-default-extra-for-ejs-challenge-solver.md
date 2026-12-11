@@ -1,6 +1,7 @@
 ---
-title: yt-dlp requires the [default] extra for yt-dlp-ejs JS challenge solving in Docker
+title: "yt-dlp requires the [default] extra for yt-dlp-ejs JS challenge solving in Docker"
 date: 2026-12-11
+last_updated: 2026-12-11
 category: integration-issues
 module: Packaging & CookieGate
 problem_type: integration_issue
@@ -36,5 +37,5 @@ Specify `"yt-dlp[default]>=2025.1"` in `pyproject.toml` so `yt-dlp-ejs` is insta
 
 ## Prevention / Guardrail
 
-- Keep `"yt-dlp[default]>=2025.1"` in `pyproject.toml` (never downgrade to bare `"yt-dlp"`).
+- Enforced by `tests/test_config.py::test_pyproject_declares_yt_dlp_default_extra_for_ejs` (`pyproject.toml` must declare `yt-dlp[default]`, never bare `yt-dlp`).
 - Verify `POST /api/settings/cookie/check` and a real download inside the rebuilt Docker container whenever changing `pyproject.toml` or `Dockerfile`.

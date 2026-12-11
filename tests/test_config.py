@@ -245,3 +245,13 @@ def test_atomic_write_bytes_falls_back_in_place_for_single_file_bind_mounts(tmp_
     assert [p.name for p in tmp_path.iterdir()] == ["keo.toml"]
 
 
+def test_pyproject_declares_yt_dlp_default_extra_for_ejs():
+    import tomllib
+
+    data = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    deps = data["project"]["dependencies"]
+    assert any(dep.startswith("yt-dlp[default]") for dep in deps), (
+        "pyproject.toml must declare yt-dlp[default] so yt-dlp-ejs is installed for Deno JS challenge solving"
+    )
+
+
