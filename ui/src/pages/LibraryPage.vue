@@ -1184,15 +1184,6 @@ onMounted(loadLibrary)
   <UDashboardPanel id="library">
     <template #header>
       <UDashboardNavbar title="Library">
-        <template #trailing>
-          <span
-            v-if="data?.stats"
-            class="hidden md:inline-flex items-center text-xs text-muted tabular-nums"
-          >
-            {{ data.stats }}
-          </span>
-        </template>
-
         <template #right>
           <div class="flex items-center gap-1.5 sm:gap-2">
             <UButton
@@ -2125,23 +2116,29 @@ onMounted(loadLibrary)
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-4 border-t border-default pt-3 pr-14 pb-2 text-xs text-muted lg:hidden">
-          <span class="inline-flex items-center gap-1.5">
-            <span class="status-dot inline-block size-2 rounded-full bg-success" />
-            On disk
-          </span>
-          <span class="inline-flex items-center gap-1.5">
-            <span class="status-dot inline-block size-2 rounded-full bg-info" />
-            Bookmarked
-          </span>
-          <span class="inline-flex items-center gap-1.5">
-            <span class="status-dot inline-block size-2 rounded-full bg-error" />
-            Missing
-          </span>
-          <span class="inline-flex items-center gap-1.5">
-            <span class="status-dot inline-block size-2 rounded-full bg-warning" />
-            Queued or running
-          </span>
+        <div
+          class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-default pt-3 pr-14 pb-2 text-xs text-muted"
+          :class="{ 'lg:hidden': !data?.stats }"
+        >
+          <div class="flex flex-wrap items-center gap-4 lg:hidden">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="status-dot inline-block size-2 rounded-full bg-success" />
+              On disk
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="status-dot inline-block size-2 rounded-full bg-info" />
+              Bookmarked
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="status-dot inline-block size-2 rounded-full bg-error" />
+              Missing
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="status-dot inline-block size-2 rounded-full bg-warning" />
+              Queued or running
+            </span>
+          </div>
+          <span v-if="data?.stats" class="tabular-nums">{{ data.stats }}</span>
         </div>
 
         <!-- Bulk Delete Confirmation Modal (Songs) -->
