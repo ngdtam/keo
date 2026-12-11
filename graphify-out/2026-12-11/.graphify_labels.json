@@ -1,0 +1,22 @@
+{
+  "0": "Library Page UI",
+  "10": "Review Page UI",
+  "15": "Settings & Setup UI Forms",
+  "16": "Search Page & Album Slideover",
+  "17": "Song Detail Page UI",
+  "20": "GitHub Publish Workflow",
+  "21": "Queue & History API Routes",
+  "22": "Project Docs & Feature Inventory",
+  "25": "Queue API Tests & Formatting",
+  "30": "Frontend Vite & Build Tooling",
+  "32": "Setup Wizard UI",
+  "37": "GitHub CI Workflow",
+  "40": "Docker Compose Runtime Config",
+  "42": "Activity Page UI",
+  "43": "History Pull Progress Tracker",
+  "47": "Frontend TypeScript Config",
+  "51": "Background Scheduler Loop",
+  "54": "Playwright E2E Tests",
+  "71": "Python Package Manifest",
+  "72": "Tests Package Init"
+}
