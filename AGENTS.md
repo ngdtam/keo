@@ -60,7 +60,7 @@ Switch levels with `/ponytail lite|full|ultra|off` (or "stop ponytail" / "normal
 - **Backend web (`src/keo/web/`):** `app.py` (app factory + `SPA_ROUTES`), `auth.py`, `deps.py` (`get_services()`), and route modules `routes_{api,library,queue,search,browse,settings}.py`.
 - **Frontend (`ui/src/`):** `App.vue`, `main.ts`, `api.ts` (`apiGet`, `apiPostJson`, `apiPostForm`, `apiDelete`), `composables/useSidebarState.ts`, `components/{AlbumDetailSlideover,SongList,SourceBadge}.vue`, and 12 views in `pages/`.
 - **Data flow:** Vue SPA (`ui/src/`) → `/api/*` (`src/keo/web/`) → Services (`Library`, `Worker`, `Catalog`, `Deezer`, `CookieGate`, `Scan`, `Recycle`) → SQLite (`data/keo.db`) & filesystem (`music/`).
-- **Docs:** `docs/project-overview.md` (architecture & API overview), `docs/README.md` (install & dev setup), `docs/superpowers/features.md` (living feature inventory — local/gitignored), and `docs/{specs,plans,decisions,solutions,archive}/`.
+- **Docs:** `CONCEPTS.md` (shared domain vocabulary — entities, states, and processes relevant when orienting to Kéo), `docs/project-overview.md` (architecture & API overview), `docs/README.md` (install & dev setup), `docs/superpowers/features.md` (living feature inventory — local/gitignored), and `docs/{specs,plans,decisions,solutions,archive}/`.
 
 ## 4. Invariants (do not break)
 

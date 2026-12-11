@@ -1,6 +1,7 @@
 ---
 title: Jobs marked succeeded with no song on disk due to stale archive.txt and unverified download output
 date: 2026-12-05
+last_updated: 2026-12-10
 category: logic-errors
 module: Download Worker & Archive
 problem_type: logic_error
@@ -31,7 +32,7 @@ Manual and library download jobs finished with `status = 'succeeded'` and logged
 
 ## Solution
 1. **Verify disk presence before treating `is_owned_spotify()` as owned (`src/keo/jobs.py`)**: `Worker._process()` now checks that a matching `songs` row exists with `audio_path IS NOT NULL` (and `Path(existing_sp.audio_path).is_file()` when `music_dir` is configured). If not, it calls `self._library.drop_archive_track(spotify_id)` before running `spotdl` so stale `archive.txt` entries do not cause silent skips.
-2. **Verify an audio file exists after `spotdl.download()` (`src/keo/jobs.py`)**: If `spotdl.download()` exits `0` with `music_dir` set, `Worker._process()` checks `appeared = list_audio(self._music) - before` (or an existing file on disk at `existing_song.audio_path`). If no audio file is found (`resolved_path is None`), it drops `spotify_id` from `archive.txt` and falls back to `self._process_youtube(job, is_fallback=True)` instead of calling `finish(job.id, ok=True)`.
+2. **Verify an audio file exists after `spotdl.download()` (`src/keo/jobs.py`)**: If `spotdl.download()` exits `0` with `music_dir` set, `Worker._process()` stages output in `music/.tmp/job_<id>/` and moves the audio (plus `.lrc`) via `_move_staged_audio(staging_dir, self._music)` (falling back to `list_audio(self._music) - before` for 3-arg test doubles without `output_dir`, or an existing file on disk at `existing_song.audio_path`). If no audio file is found (`resolved_path is None`), it drops `spotify_id` from `archive.txt` and falls back to `self._process_youtube(job, is_fallback=True)` instead of calling `finish(job.id, ok=True)`.
 3. **Verify an audio file exists after `_process_youtube()` (`src/keo/jobs.py`)**: When `self._music is not None` and `resolve_yt_dlp_output()` (and `existing_song.audio_path`) finds no file on disk (`path is None`), `_process_youtube()` marks the job `failed` and records a `"failed"` event without calling `mark_owned()` or `finish(ok=True)`.
 
 ```python
