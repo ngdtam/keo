@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "src/keo/config.py": {
-    "mtime": 1796932939.1142333,
-    "seen": 1796932957.6831403,
-    "ast_hash": "ec7f010625a411425a929da2434ad873",
+    "mtime": 1796963553.0641332,
+    "seen": 1796963639.4187708,
+    "ast_hash": "f34cd93b672347260ea3abad3023be64",
     "semantic_hash": ""
   },
   "src/keo/cookies.py": {
@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "src/keo/library.py": {
-    "mtime": 1796905790.4326143,
-    "seen": 1796927109.9621203,
-    "ast_hash": "fa3ad7e936fbb724df1e6094dd0e6fac",
+    "mtime": 1796963573.796898,
+    "seen": 1796963639.4187794,
+    "ast_hash": "afedb2914e50083178aee812889af328",
     "semantic_hash": ""
   },
   "src/keo/main.py": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/keo/match.py": {
-    "mtime": 1796905826.0509539,
-    "seen": 1796927109.962122,
-    "ast_hash": "3cbd71aab57e20652f5e3d2f7363b5ad",
+    "mtime": 1796963573.7875304,
+    "seen": 1796963639.418783,
+    "ast_hash": "f0a8d3968b5180349db2c394fc7114bb",
     "semantic_hash": ""
   },
   "src/keo/notify.py": {
@@ -198,9 +198,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/deps.py": {
-    "mtime": 1796928785.3972297,
-    "seen": 1796928977.1857753,
-    "ast_hash": "cfb0e2a752fd85139fbe7e1c3a071348",
+    "mtime": 1796963573.8172674,
+    "seen": 1796963639.4188,
+    "ast_hash": "71c60ca4df06f8b5c3e06a4b5a4e1484",
     "semantic_hash": ""
   },
   "src/keo/web/routes_api.py": {
@@ -210,15 +210,15 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_browse.py": {
-    "mtime": 1796928785.4341705,
-    "seen": 1796928977.1857772,
-    "ast_hash": "4d5da6966de9745c75653a30fa94c92c",
+    "mtime": 1796963573.836872,
+    "seen": 1796963639.4188032,
+    "ast_hash": "7a51c889f475abb78f28f6ecc5e2b79c",
     "semantic_hash": ""
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1796928785.2992878,
-    "seen": 1796928977.185778,
-    "ast_hash": "3e35b57060707fb5a7c15ba6c499159b",
+    "mtime": 1796963573.8079114,
+    "seen": 1796963639.418805,
+    "ast_hash": "c46cc4f5a32410a803e6e86e86c1647d",
     "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
@@ -228,9 +228,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_search.py": {
-    "mtime": 1796928785.2759893,
-    "seen": 1796928977.1857796,
-    "ast_hash": "c080ff7920b9732b32291e41f95cba70",
+    "mtime": 1796963573.8277762,
+    "seen": 1796963639.418808,
+    "ast_hash": "c53418cee64a646f615f09d1031872ce",
     "semantic_hash": ""
   },
   "src/keo/web/routes_settings.py": {
@@ -312,9 +312,9 @@
     "semantic_hash": ""
   },
   "tests/test_library.py": {
-    "mtime": 1796906089.8624463,
-    "seen": 1796927109.9621494,
-    "ast_hash": "ac3215d4926919ad7b1c207489d8d3c7",
+    "mtime": 1796963597.533838,
+    "seen": 1796963639.41883,
+    "ast_hash": "bfb3c5115818c94e5d194c57847dcc54",
     "semantic_hash": ""
   },
   "tests/test_main.py": {
@@ -372,9 +372,9 @@
     "semantic_hash": ""
   },
   "tests/test_web_browse.py": {
-    "mtime": 1796928928.3791933,
-    "seen": 1796928977.1858015,
-    "ast_hash": "7a53bb51b4503e407839d650a20df3be",
+    "mtime": 1796963601.1401935,
+    "seen": 1796963639.4188452,
+    "ast_hash": "ec61ce12de98242592d5ed546d40afc2",
     "semantic_hash": ""
   },
   "tests/test_web_home.py": {
@@ -384,9 +384,9 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1796929019.3222878,
-    "seen": 1796932957.683211,
-    "ast_hash": "2c1eb361ddd72b78aa673b3b3f2a01d3",
+    "mtime": 1796963597.5509548,
+    "seen": 1796963639.4188483,
+    "ast_hash": "cbd9639f4ccd119a56d952bee903f7c5",
     "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
@@ -480,10 +480,10 @@
     "semantic_hash": ""
   },
   "ui/src/pages/BrowsePage.vue": {
-    "mtime": 1796228578.0143194,
-    "seen": 1796504555.2162592,
-    "ast_hash": "eed4e3bfd686763790ae10e579036f97",
-    "semantic_hash": "eed4e3bfd686763790ae10e579036f97"
+    "mtime": 1796963553.0735588,
+    "seen": 1796963639.4188738,
+    "ast_hash": "5f9f2c00a3c118d27d2277196f3af7ac",
+    "semantic_hash": ""
   },
   "ui/src/pages/HomePage.vue": {
     "mtime": 1796483112.5391538,
@@ -576,9 +576,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1796928955.2751806,
-    "seen": 1796928977.18586,
-    "ast_hash": "a869a63002290d2c0ee0daed1c260dbd",
+    "mtime": 1796963597.5693626,
+    "seen": 1796963639.4189312,
+    "ast_hash": "e33bdc2a9f844cc2ad2e86ce79f8c801",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -588,9 +588,9 @@
     "semantic_hash": "06ba4ccfe95ea6b54a73c723d321308a"
   },
   "AGENTS.md": {
-    "mtime": 1796671400.4053898,
-    "seen": 1796674441.8776977,
-    "ast_hash": "976a4df8dbd12fb6a1e56bdb5a6a9fde",
+    "mtime": 1796964020.319895,
+    "seen": 1796964375.8038948,
+    "ast_hash": "77c9f85536c146461aa57c9a31477362",
     "semantic_hash": ""
   },
   "docs/plans/2026-12-05-fix-windows-toml-and-path-tests.md": {
@@ -606,9 +606,9 @@
     "semantic_hash": ""
   },
   "docs/solutions/integration-issues/spotdl-needs-ytm-pipe-url-for-premium-256k.md": {
-    "mtime": 1796507697.3813934,
-    "seen": 1796507741.413426,
-    "ast_hash": "b604c26adcf530a9be01bf4928191f3e",
+    "mtime": 1796956007.0349355,
+    "seen": 1796963639.418914,
+    "ast_hash": "979e26a86909895a064b510a1579026d",
     "semantic_hash": ""
   },
   "docs/solutions/integration-issues/ytdlp-print-requires-no-simulate.md": {
@@ -624,15 +624,15 @@
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/review-bulk-download-queued-zero-bookmarked-tracks.md": {
-    "mtime": 1796505548.5149853,
-    "seen": 1796507741.4134307,
-    "ast_hash": "6b30d1e651725a2acf1dcc3609e215c8",
+    "mtime": 1796956007.2677486,
+    "seen": 1796963639.4189236,
+    "ast_hash": "242314a24f050509a01e421bea96422c",
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/stale-archive-and-unverified-download-marked-succeeded.md": {
-    "mtime": 1796505661.7249377,
-    "seen": 1796507741.4134326,
-    "ast_hash": "eb35cea3ca8a31dff7abdf0d91035d9e",
+    "mtime": 1796956007.111389,
+    "seen": 1796963639.4189265,
+    "ast_hash": "b805d0ce1bad25f2db0a9dec863de63d",
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-dashboard-panel-inner-scroll-virtualization.md": {
@@ -654,15 +654,9 @@
     "semantic_hash": ""
   },
   "docs/solutions/integration-issues/deezer-mistagged-single-on-full-albums.md": {
-    "mtime": 1796671157.9913175,
-    "seen": 1796674441.877703,
-    "ast_hash": "52beda66d55b5f01b721b628c2b56820",
-    "semantic_hash": ""
-  },
-  "docs/solutions/workflow-issues/windows-sandbox-pytest-hang.md": {
-    "mtime": 1796671085.7617807,
-    "seen": 1796671154.094232,
-    "ast_hash": "764f519ee276859c6e31394f84425b1c",
+    "mtime": 1796956007.1859717,
+    "seen": 1796963639.4189124,
+    "ast_hash": "61299260ec662975f43f2d5977fa07c8",
     "semantic_hash": ""
   },
   "docs/solutions/integration-issues/ytmusicapi-omv-view-count-in-artists.md": {
@@ -705,6 +699,18 @@
     "mtime": 1796954893.3013988,
     "seen": 1796954908.9241745,
     "ast_hash": "90b731855b0ff62ccd059f27898af6b7",
+    "semantic_hash": ""
+  },
+  "CONCEPTS.md": {
+    "mtime": 1796956036.937682,
+    "seen": 1796963639.4188974,
+    "ast_hash": "d95a19eecee29c11d64b8c2c563b9d98",
+    "semantic_hash": ""
+  },
+  "docs/solutions/database-issues/sqlite-fts5-vietnamese-diacritics-and-d-stroke.md": {
+    "mtime": 1796964248.9871433,
+    "seen": 1796964375.8039055,
+    "ast_hash": "07d4e8438e5226c0d6dfa9f0660c12cc",
     "semantic_hash": ""
   }
 }

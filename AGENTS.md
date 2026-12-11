@@ -107,16 +107,20 @@ cd ui && bun run typecheck && bun run build
 graphify update .   # keep the knowledge base current
 ```
 
-Run Playwright E2E (`npx playwright test`) when changing auth, navigation, or core UI flows.
-
-Then, once checks pass, rebuild the local Docker dev container so the running app matches the code:
+Then, once unit/build checks pass, rebuild the local Docker dev container so the running app matches the code:
 
 ```bash
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 docker compose ps
 ```
 
-Verify the `keo` container is up and `GET /ping` responds OK. If the rebuild or startup fails, inspect `docker compose logs keo`, fix the cause, and rebuild. The task isn't done until the container is running the new code.
+Verify the `keo` container is up and `GET /ping` responds OK. If the rebuild or startup fails, inspect `docker compose logs keo`, fix the cause, and rebuild.
+
+After the container is running the new code, verify UI/navigation/API changes end-to-end against `http://localhost:8000`:
+- Run Playwright E2E (`npx playwright test`) when changing auth, navigation, or core UI flows.
+- Inspect the affected pages in a real browser with Chrome DevTools (via the `browser` subagent / Chrome DevTools MCP) to verify rendered UI state, network responses, and zero console/page errors.
+
+The task isn't done until the container is running the new code and the browser checks pass.
 
 ## 8. Git commits
 
