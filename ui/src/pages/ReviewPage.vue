@@ -669,7 +669,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
               variant="outline"
               color="neutral"
               size="sm"
-              icon="i-lucide-arrow-left"
+              icon="i-material-symbols:arrow-back-rounded"
             >
               Back to Review
             </UButton>
@@ -692,7 +692,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
               variant="outline"
               color="neutral"
               size="sm"
-              icon="i-lucide-eye-off"
+              icon="i-material-symbols:visibility-off-outline-rounded"
               @click="openIgnored"
             >
               Ignored
@@ -700,7 +700,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             <UButton
               color="primary"
               size="sm"
-              icon="i-lucide-refresh-cw"
+              icon="i-material-symbols:refresh-rounded"
               :loading="progress.active || busy === 'pull'"
               @click="checkHistoryNow"
             >
@@ -760,7 +760,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     size="xs"
                     color="neutral"
                     variant="ghost"
-                    icon="i-lucide-external-link"
+                    icon="i-material-symbols:open-in-new-rounded"
                     aria-label="Listen on YouTube Music"
                   >
                     Listen
@@ -817,7 +817,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       v-else
                       class="size-10 rounded shrink-0 bg-elevated flex items-center justify-center text-muted"
                     >
-                      <UIcon name="i-lucide-music" class="size-4" />
+                      <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
                     </div>
                     <div class="min-w-0">
                       <p class="font-medium text-sm truncate flex items-center gap-2">
@@ -850,7 +850,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       size="xs"
                       color="neutral"
                       variant="ghost"
-                      icon="i-lucide-external-link"
+                      icon="i-material-symbols:open-in-new-rounded"
                       aria-label="Listen on YouTube Music"
                     />
                     <UButton
@@ -904,7 +904,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   <UInput
                     v-model="searchQuery"
                     size="xs"
-                    icon="i-lucide-search"
+                    icon="i-material-symbols:search-rounded"
                     placeholder="Filter tracks..."
                     class="w-full sm:w-56"
                   />
@@ -982,7 +982,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     v-else
                     class="size-10 rounded shrink-0 bg-elevated flex items-center justify-center text-muted"
                   >
-                    <UIcon name="i-lucide-music" class="size-4" />
+                    <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
                   </div>
                   <div class="min-w-0">
                     <p class="font-medium text-sm truncate flex items-center gap-2">
@@ -1016,7 +1016,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     size="xs"
                     color="neutral"
                     variant="ghost"
-                    icon="i-lucide-external-link"
+                    icon="i-material-symbols:open-in-new-rounded"
                     aria-label="Listen on YouTube Music"
                   />
                   <UButton

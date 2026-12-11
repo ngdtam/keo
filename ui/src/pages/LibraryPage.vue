@@ -181,8 +181,8 @@ const sortItems = [
 ]
 
 const libraryViewTabs = computed<TabsItem[]>(() => [
-  { label: `Albums (${data.value?.albums_count ?? 0})`, value: 'albums', icon: 'i-lucide-disc-3' },
-  { label: `Non-albums (${data.value?.non_album_count ?? 0})`, value: 'non-albums', icon: 'i-lucide-music' },
+  { label: `Albums (${data.value?.albums_count ?? 0})`, value: 'albums', icon: 'i-material-symbols:album-outline' },
+  { label: `Non-albums (${data.value?.non_album_count ?? 0})`, value: 'non-albums', icon: 'i-material-symbols:music-note-rounded' },
 ])
 
 const filterButtons = computed(() => [
@@ -196,12 +196,12 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Preview rename',
-      icon: 'i-lucide-folder-pen',
+      icon: 'i-material-symbols:edit-note-rounded',
       to: '/library/organize/preview',
     },
     {
       label: busy.value === 'organize' ? 'Organizing…' : 'Organize library',
-      icon: 'i-lucide-folder-sync',
+      icon: 'i-material-symbols:drive-file-move-outline-rounded',
       disabled: busy.value !== '',
       onSelect: () => {
         void runAction('organize', '/api/library/organize', 'Library organized')
@@ -211,7 +211,7 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
   [
     {
       label: 'Trash',
-      icon: 'i-lucide-trash-2',
+      icon: 'i-material-symbols:delete-outline-rounded',
       to: '/library/trash',
     },
   ],
@@ -447,12 +447,12 @@ function rowMenuItems(row: LibraryRow): DropdownMenuItem[][] {
   const items: DropdownMenuItem[] = [
     {
       label: 'Open details',
-      icon: 'i-lucide-arrow-up-right',
+      icon: 'i-material-symbols:open-in-new-rounded',
       to: row.href,
     },
     {
       label: 'Artist releases',
-      icon: 'i-lucide-disc-3',
+      icon: 'i-material-symbols:album-outline',
       onSelect: () => {
         void openArtistCheck(row.artist)
       },
@@ -461,7 +461,7 @@ function rowMenuItems(row: LibraryRow): DropdownMenuItem[][] {
   if (!row.album) {
     items.splice(1, 0, {
       label: checkingAlbumKey.value === itemKey(row) ? 'Checking album…' : 'Check album',
-      icon: 'i-lucide-search',
+      icon: 'i-material-symbols:search-rounded',
       disabled: checkingAlbumKey.value === itemKey(row),
       onSelect: () => {
         void checkRowAlbum(row)
@@ -549,6 +549,22 @@ function clearArtistFilter() {
   artistFilter.value = ''
   void syncQueryAndReload()
 }
+
+function clearSearchFilter() {
+  search.value = ''
+  void syncQueryAndReload()
+}
+
+watch(
+  () => route.query.q,
+  (nextQ) => {
+    const val = typeof nextQ === 'string' ? nextQ : ''
+    if (val !== search.value) {
+      search.value = val
+      void loadLibrary()
+    }
+  },
+)
 
 async function openArtistCheck(artist: string) {
   const target = primaryArtistName(artist)
@@ -775,14 +791,6 @@ function setFilter(next: string) {
   void syncQueryAndReload()
 }
 
-let searchTimer: ReturnType<typeof setTimeout> | undefined
-function onSearchInput() {
-  clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => {
-    void syncQueryAndReload()
-  }, 250)
-}
-
 function onSortChange() {
   void syncQueryAndReload()
 }
@@ -865,7 +873,7 @@ onMounted(loadLibrary)
               v-if="data && data.missing_count > 0"
               size="sm"
               color="primary"
-              icon="i-lucide-download"
+              icon="i-material-symbols:download-rounded"
               :loading="busy === 'redownload-missing'"
               @click="runAction('redownload-missing', '/api/library/redownload-missing', 'Queued missing downloads')"
             >
@@ -876,7 +884,7 @@ onMounted(loadLibrary)
               size="sm"
               color="primary"
               variant="soft"
-              icon="i-lucide-arrow-up-circle"
+              icon="i-material-symbols:arrow-circle-up-outline-rounded"
               :loading="busy === 'upgrade-all'"
               @click="runAction('upgrade-all', '/api/library/upgrade-all', 'Queued upgrades')"
             >
@@ -886,7 +894,7 @@ onMounted(loadLibrary)
               size="sm"
               variant="outline"
               color="neutral"
-              icon="i-lucide-refresh-cw"
+              icon="i-material-symbols:refresh-rounded"
               :loading="busy === 'rescan'"
               @click="runAction('rescan', '/api/library/rescan', 'Library rescanned')"
             >
@@ -897,7 +905,7 @@ onMounted(loadLibrary)
                 size="sm"
                 variant="outline"
                 color="neutral"
-                icon="i-lucide-ellipsis"
+                icon="i-material-symbols:more-horiz"
                 aria-label="Library actions"
               />
             </UDropdownMenu>
@@ -932,13 +940,6 @@ onMounted(loadLibrary)
 
         <template #right>
           <div class="flex flex-wrap items-center gap-2.5">
-            <UInput
-              v-model="search"
-              placeholder="Search artist, title, or album..."
-              icon="i-lucide-search"
-              size="sm"
-              @update:model-value="onSearchInput"
-            />
             <USelect
               v-model="sort"
               :items="sortItems"
@@ -947,12 +948,12 @@ onMounted(loadLibrary)
               @update:model-value="onSortChange"
             />
             <div v-if="viewMode === 'grid'" class="hidden sm:flex items-center gap-2 w-28" title="Cover size">
-              <UIcon name="i-lucide-grid-2x2" class="size-4 text-muted shrink-0" />
+              <UIcon name="i-material-symbols:grid-view-outline-rounded" class="size-4 text-muted shrink-0" />
               <USlider v-model="coverSize" :min="96" :max="320" :step="8" size="sm" />
             </div>
             <UFieldGroup size="sm">
               <UButton
-                icon="i-lucide-layout-grid"
+                icon="i-material-symbols:grid-view-outline-rounded"
                 aria-label="Grid view"
                 :color="viewMode === 'grid' ? 'primary' : 'neutral'"
                 :variant="viewMode === 'grid' ? 'solid' : 'outline'"
@@ -961,7 +962,7 @@ onMounted(loadLibrary)
                 Grid
               </UButton>
               <UButton
-                icon="i-lucide-list"
+                icon="i-material-symbols:view-list-outline-rounded"
                 aria-label="List view"
                 :color="viewMode === 'list' ? 'primary' : 'neutral'"
                 :variant="viewMode === 'list' ? 'solid' : 'outline'"
@@ -980,11 +981,30 @@ onMounted(loadLibrary)
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
 
         <div
+          v-if="search"
+          class="flex flex-wrap items-center justify-between gap-2 rounded border border-default bg-elevated/50 px-3 py-2 text-sm"
+        >
+          <div class="flex items-center gap-2">
+            <UIcon name="i-material-symbols:search-rounded" class="size-4 text-primary" />
+            <span>Search: <strong>{{ search }}</strong></span>
+          </div>
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-material-symbols:close-rounded"
+            @click="clearSearchFilter"
+          >
+            Clear
+          </UButton>
+        </div>
+
+        <div
           v-if="artistFilter"
           class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-default bg-elevated/50 px-3 py-2 text-sm"
         >
           <div class="flex items-center gap-2">
-            <UIcon name="i-lucide-user" class="size-4 text-primary" />
+            <UIcon name="i-material-symbols:person-outline-rounded" class="size-4 text-primary" />
             <span>Artist: <strong>{{ artistFilter }}</strong></span>
           </div>
           <div class="flex items-center gap-2">
@@ -992,7 +1012,7 @@ onMounted(loadLibrary)
               size="xs"
               color="primary"
               variant="soft"
-              icon="i-lucide-disc-3"
+              icon="i-material-symbols:album-outline"
               @click="openArtistCheck(artistFilter)"
             >
               Check artist releases
@@ -1001,7 +1021,7 @@ onMounted(loadLibrary)
               size="xs"
               color="neutral"
               variant="ghost"
-              icon="i-lucide-x"
+              icon="i-material-symbols:close-rounded"
               @click="clearArtistFilter"
             >
               Clear
@@ -1029,7 +1049,7 @@ onMounted(loadLibrary)
         <template v-else-if="libraryView === 'albums'">
           <UEmpty
             v-if="data && allVisibleAlbums.length === 0 && !loading"
-            icon="i-lucide-disc-3"
+            icon="i-material-symbols:album-outline"
             title="No albums match the current filter"
             :description="data.non_album_count > 0 ? `You have ${data.non_album_count} non-album tracks.` : 'Try adjusting your search or filter.'"
             :actions="data.non_album_count > 0 ? [{ label: `View Non-albums (${data.non_album_count})`, variant: 'outline', color: 'neutral', onClick: () => setLibraryView('non-albums') }] : undefined"
@@ -1063,7 +1083,7 @@ onMounted(loadLibrary)
                   @error="markCoverBroken(albumCoverSrc(album))"
                 />
                 <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                  <UIcon name="i-lucide-disc-3" class="size-10" />
+                  <UIcon name="i-material-symbols:album-outline" class="size-10" />
                 </div>
               </div>
 
@@ -1118,7 +1138,7 @@ onMounted(loadLibrary)
                     @error="markCoverBroken(albumCoverSrc(row.original))"
                   />
                   <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                    <UIcon name="i-lucide-disc-3" class="size-4" />
+                    <UIcon name="i-material-symbols:album-outline" class="size-4" />
                   </div>
                 </div>
                 <div class="min-w-0 flex-1">
@@ -1162,7 +1182,7 @@ onMounted(loadLibrary)
                   size="xs"
                   color="primary"
                   variant="soft"
-                  icon="i-lucide-download"
+                  icon="i-material-symbols:download-rounded"
                   :loading="downloadingAlbumKey === row.original.key"
                   @click.stop="downloadAlbumMissing(row.original)"
                 >
@@ -1178,7 +1198,7 @@ onMounted(loadLibrary)
         <template v-else>
           <UEmpty
             v-if="data && allVisibleRows.length === 0 && !loading"
-            icon="i-lucide-music"
+            icon="i-material-symbols:music-note-rounded"
             title="No songs match the current filter"
             description="Try clearing your search or switching filters."
           />
@@ -1225,7 +1245,7 @@ onMounted(loadLibrary)
                   @error="markCoverBroken(row.cover)"
                 />
                 <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                  <UIcon name="i-lucide-music" class="size-8" />
+                  <UIcon name="i-material-symbols:music-note-rounded" class="size-8" />
                 </div>
               </RouterLink>
 
@@ -1260,7 +1280,7 @@ onMounted(loadLibrary)
                       size="xs"
                       color="primary"
                       variant="soft"
-                      icon="i-lucide-download"
+                      icon="i-material-symbols:download-rounded"
                       aria-label="Download"
                       :loading="downloadingKey === itemKey(row)"
                       @click="downloadRow(row)"
@@ -1270,7 +1290,7 @@ onMounted(loadLibrary)
                         size="xs"
                         color="neutral"
                         variant="ghost"
-                        icon="i-lucide-ellipsis"
+                        icon="i-material-symbols:more-horiz"
                         aria-label="Song actions"
                       />
                     </UDropdownMenu>
@@ -1320,7 +1340,7 @@ onMounted(loadLibrary)
                     @error="markCoverBroken(row.original.cover)"
                   />
                   <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                    <UIcon name="i-lucide-music" class="size-4" />
+                    <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
                   </div>
                 </RouterLink>
                 <div class="min-w-0 flex-1">
@@ -1389,7 +1409,7 @@ onMounted(loadLibrary)
                     size="xs"
                     color="neutral"
                     variant="ghost"
-                    icon="i-lucide-ellipsis"
+                    icon="i-material-symbols:more-horiz"
                     aria-label="Song actions"
                   />
                 </UDropdownMenu>
@@ -1492,7 +1512,7 @@ onMounted(loadLibrary)
               v-if="selectedAlbum && selectedAlbum.missing_count > 0"
               size="sm"
               color="primary"
-              icon="i-lucide-download"
+              icon="i-material-symbols:download-rounded"
               :loading="downloadingAlbumMissing"
               @click="downloadAlbumMissing(selectedAlbum)"
             >
@@ -1503,7 +1523,7 @@ onMounted(loadLibrary)
               size="sm"
               color="neutral"
               variant="outline"
-              icon="i-lucide-refresh-cw"
+              icon="i-material-symbols:refresh-rounded"
               :loading="syncingAlbum"
               @click="syncAlbumFromDeezer(selectedAlbum)"
             >
@@ -1547,7 +1567,7 @@ onMounted(loadLibrary)
               </div>
               <UEmpty
                 v-else-if="artistCheckData && !artistCheckData.found"
-                icon="i-lucide-user-x"
+                icon="i-material-symbols:person-off-outline-rounded"
                 :title="`Artist &quot;${artistCheckData.artist}&quot; was not found`"
                 variant="subtle"
               />
@@ -1557,7 +1577,7 @@ onMounted(loadLibrary)
                 </p>
                 <UEmpty
                   v-if="artistCheckData.release_groups.length === 0"
-                  icon="i-lucide-disc-3"
+                  icon="i-material-symbols:album-outline"
                   title="No release groups found"
                   variant="subtle"
                 />
@@ -1579,7 +1599,7 @@ onMounted(loadLibrary)
                             @error="markCoverBroken(rg.cover_url)"
                           />
                           <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                            <UIcon name="i-lucide-disc-3" class="size-4" />
+                            <UIcon name="i-material-symbols:album-outline" class="size-4" />
                           </div>
                         </div>
                         <div class="min-w-0 flex-1">
@@ -1605,7 +1625,7 @@ onMounted(loadLibrary)
                           size="xs"
                           color="neutral"
                           variant="ghost"
-                          :icon="expandedRgIds[rg.rg_id] ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+                          :icon="expandedRgIds[rg.rg_id] ? 'i-material-symbols:keyboard-arrow-up-rounded' : 'i-material-symbols:keyboard-arrow-down-rounded'"
                           @click="toggleReleaseGroup(rg)"
                         >
                           Tracks

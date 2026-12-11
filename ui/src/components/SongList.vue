@@ -129,7 +129,7 @@ async function addToLibrary(song: SongItem) {
 <template>
   <UEmpty
     v-if="songs.length === 0"
-    icon="i-lucide-music"
+    icon="i-material-symbols:music-note-rounded"
     :title="emptyText"
     variant="subtle"
   />
@@ -152,7 +152,7 @@ async function addToLibrary(song: SongItem) {
               @error="brokenCovers[song.cover_url] = true"
             />
             <div v-else class="flex h-full w-full items-center justify-center text-muted">
-              <UIcon name="i-lucide-music" class="size-4" />
+              <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
             </div>
           </div>
 
@@ -171,7 +171,7 @@ async function addToLibrary(song: SongItem) {
               variant="ghost"
               color="neutral"
               size="sm"
-              :icon="playingKey === songKey(song) ? 'i-lucide-pause' : 'i-lucide-play'"
+              :icon="playingKey === songKey(song) ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
               :aria-label="playingKey === songKey(song) ? 'Stop preview' : 'Preview'"
               @click="togglePreview(song)"
             />
@@ -181,7 +181,7 @@ async function addToLibrary(song: SongItem) {
               variant="ghost"
               color="neutral"
               size="sm"
-              icon="i-lucide-radio"
+              icon="i-material-symbols:radio-rounded"
               aria-label="Radio"
               :to="`/songs/${encodeURIComponent(song.video_id)}/radio`"
             />

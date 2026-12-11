@@ -148,7 +148,7 @@ onMounted(loadActivity)
             color="neutral"
             variant="outline"
             size="sm"
-            icon="i-lucide-refresh-cw"
+            icon="i-material-symbols:refresh-rounded"
             :loading="loading"
             @click="loadActivity(false)"
           >

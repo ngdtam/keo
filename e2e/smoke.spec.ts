@@ -33,6 +33,10 @@ test('logs in and renders every deployed route without errors', async ({ page })
     '/review',
     '/activity',
     '/settings',
+    '/settings/general',
+    '/settings/connections',
+    '/settings/system',
+    '/settings/security',
   ];
 
   for (const route of routes) {
@@ -46,6 +50,7 @@ test('logs in and renders every deployed route without errors', async ({ page })
   await expect(home.getByText('Review', { exact: true })).toBeVisible();
   await expect(home.getByText('Library', { exact: true })).toBeVisible();
   await expect(home.getByText('Jobs', { exact: true })).toBeVisible();
+  await expect(home.getByText('Missing', { exact: true })).toBeVisible();
 
   await page.goto('/library');
   await expect(page.getByRole('button', { name: 'Rescan' })).toBeVisible();
@@ -55,8 +60,13 @@ test('logs in and renders every deployed route without errors', async ({ page })
   await expect(page.getByText('YouTube Music request failed')).toHaveCount(0);
 
   await page.goto('/settings');
-  await expect(page.getByText('Audio & Downloads')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Audio & Downloads' })).toBeVisible();
+  await page.goto('/settings/connections');
   await expect(page.getByText('YouTube Music & Cookies')).toBeVisible();
+  await page.goto('/settings/system');
+  await expect(page.getByText('Scheduled tasks')).toBeVisible();
+  await page.goto('/settings/security');
+  await expect(page.getByRole('heading', { name: 'Security & API' })).toBeVisible();
 
   expect(errors).toEqual([]);
 });

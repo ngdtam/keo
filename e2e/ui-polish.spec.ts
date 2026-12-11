@@ -38,9 +38,16 @@ test('desktop UI polish across core views', async ({ page }) => {
 
   await signIn(page);
 
-  // Home: Jobs card links to /activity
+  // Home: Jobs card links to /activity + floating search modal + bottom user menu
   const home = page.locator('#dashboard-panel-home');
   await expect(home.getByRole('link', { name: 'Open activity' })).toHaveAttribute('href', '/activity');
+  await expect(page.getByRole('button', { name: /User menu/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Search library and new songs' }).click();
+  const searchDialog = page.getByRole('dialog');
+  await expect(searchDialog).toBeVisible();
+  await expect(searchDialog.getByPlaceholder('Search your library or new songs, artists, albums...')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(searchDialog).toBeHidden();
   await assertNoHorizontalOverflow(page, '/');
 
   // Library: toolbar, dropdown, tabs, grid/list toggle, slideover
@@ -101,12 +108,23 @@ test('desktop UI polish across core views', async ({ page }) => {
   await page.goto('/search');
   await assertNoHorizontalOverflow(page, '/search');
 
-  // Settings: headings + UFileUpload
-  await page.goto('/settings');
-  await expect(page.getByText('Audio & Downloads')).toBeVisible();
+  // Settings: multi-section tabs + UFileUpload on Connections
+  await page.goto('/settings/general');
+  await expect(page.getByRole('heading', { name: 'Audio & Downloads' })).toBeVisible();
+  await assertNoHorizontalOverflow(page, '/settings/general');
+
+  await page.goto('/settings/connections');
   await expect(page.getByText('YouTube Music & Cookies')).toBeVisible();
   await expect(page.getByText('Select cookies.txt')).toBeVisible();
-  await assertNoHorizontalOverflow(page, '/settings');
+  await assertNoHorizontalOverflow(page, '/settings/connections');
+
+  await page.goto('/settings/system');
+  await expect(page.getByText('Scheduled tasks')).toBeVisible();
+  await assertNoHorizontalOverflow(page, '/settings/system');
+
+  await page.goto('/settings/security');
+  await expect(page.getByRole('heading', { name: 'Security & API' })).toBeVisible();
+  await assertNoHorizontalOverflow(page, '/settings/security');
 
   // Trash, Activity, Review
   for (const route of ['/library/trash', '/activity', '/review']) {
@@ -128,7 +146,7 @@ test('mobile viewport has no horizontal overflow across core views', async ({ pa
 
   await signIn(page);
 
-  for (const route of ['/', '/library', '/search', '/settings', '/library/trash', '/activity', '/review']) {
+  for (const route of ['/', '/library', '/search', '/settings/general', '/settings/connections', '/settings/system', '/settings/security', '/library/trash', '/activity', '/review']) {
     await page.goto(route);
     await expect(page.locator('body')).not.toBeEmpty();
     await assertNoHorizontalOverflow(page, route);

@@ -114,7 +114,7 @@ onMounted(loadTrash)
       <UDashboardNavbar title="Trash">
         <template #right>
           <div class="flex items-center gap-2">
-            <UButton to="/library" variant="outline" color="neutral" size="sm" icon="i-lucide-arrow-left">
+            <UButton to="/library" variant="outline" color="neutral" size="sm" icon="i-material-symbols:arrow-back-rounded">
               Back to Library
             </UButton>
             <UButton
@@ -122,7 +122,7 @@ onMounted(loadTrash)
               color="error"
               variant="outline"
               size="sm"
-              icon="i-lucide-trash-2"
+              icon="i-material-symbols:delete-outline-rounded"
               :disabled="busy === 'empty'"
               @click="pendingAction = { type: 'empty' }"
             >
@@ -149,7 +149,7 @@ onMounted(loadTrash)
         <UCard>
           <UEmpty
             v-if="!loading && items.length === 0"
-            icon="i-lucide-trash-2"
+            icon="i-material-symbols:delete-outline-rounded"
             title="Trash is empty"
             description="Deleted audio files will appear here when recycle retention is active."
             variant="naked"

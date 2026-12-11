@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import type { NavigationMenuItem } from '@nuxt/ui'
 import { apiGet, apiPostForm, apiPostJson } from '../api'
 
 interface SettingChoice {
@@ -41,7 +43,50 @@ interface SettingsResponse {
   api_key: string
 }
 
+type SettingsSection = 'general' | 'connections' | 'system' | 'security'
+
+const route = useRoute()
 const toast = useToast()
+
+const activeSection = computed<SettingsSection>(() => {
+  const sec = route.meta.section
+  if (sec === 'connections' || sec === 'system' || sec === 'security') return sec
+  return 'general'
+})
+
+const settingsNav = computed<NavigationMenuItem[][]>(() => [
+  [
+    {
+      label: 'General',
+      icon: 'i-material-symbols:tune-rounded',
+      to: '/settings/general',
+      active: route.path === '/settings' || route.path === '/settings/general',
+    },
+    {
+      label: 'Connections',
+      icon: 'i-material-symbols:cable-rounded',
+      to: '/settings/connections',
+    },
+    {
+      label: 'System',
+      icon: 'i-material-symbols:memory-outline-rounded',
+      to: '/settings/system',
+    },
+    {
+      label: 'Security',
+      icon: 'i-material-symbols:shield-lock-outline-rounded',
+      to: '/settings/security',
+    },
+  ],
+  [
+    {
+      label: 'API Docs',
+      icon: 'i-material-symbols:description-outline-rounded',
+      to: '/docs',
+      target: '_blank',
+    },
+  ],
+])
 
 const data = ref<SettingsResponse | null>(null)
 const loading = ref(false)
@@ -276,15 +321,27 @@ onMounted(loadSettings)
 <template>
   <UDashboardPanel id="settings">
     <template #header>
-      <UDashboardNavbar title="Settings" />
+      <UDashboardNavbar title="Settings" :ui="{ right: 'gap-3' }">
+        <template #leading>
+          <UDashboardSidebarCollapse class="hidden lg:inline-flex" />
+        </template>
+      </UDashboardNavbar>
+
+      <UDashboardToolbar>
+        <UNavigationMenu
+          :items="settingsNav"
+          highlight
+          class="-mx-1 flex-1"
+        />
+      </UDashboardToolbar>
     </template>
 
     <template #body>
-      <div class="flex flex-col gap-4">
+      <div class="flex flex-col gap-6 max-w-3xl w-full mx-auto py-2">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
 
-        <div v-if="loading && !data" class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <UCard v-for="n in 4" :key="n">
+        <div v-if="loading && !data" class="flex flex-col gap-4">
+          <UCard v-for="n in 2" :key="n">
             <template #header>
               <USkeleton class="h-4 w-36" />
             </template>
@@ -295,166 +352,94 @@ onMounted(loadSettings)
           </UCard>
         </div>
 
-        <div v-else-if="data" class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-          <!-- Left column -->
-          <div class="flex flex-col gap-4">
+        <template v-else-if="data">
+          <!-- General -->
+          <template v-if="activeSection === 'general'">
+            <div>
+              <h2 class="text-base font-semibold text-highlighted">Audio &amp; Downloads</h2>
+              <p class="text-sm text-muted">
+                Configure audio format, bitrate, filename sanitization, chart region, and trash retention.
+              </p>
+            </div>
+
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Security &amp; API</span>
+                <span class="font-medium text-sm">Audio &amp; Downloads</span>
               </template>
 
-              <div class="flex flex-col gap-4">
-                <form class="flex flex-col gap-3" @submit.prevent="saveCredentials">
-                  <UFormField label="Username">
-                    <UInput
-                      v-model="accountUsername"
-                      name="username"
-                      autocomplete="username"
-                      required
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField label="Current password">
-                    <UInput
-                      v-model="currentPassword"
-                      name="current_password"
-                      type="password"
-                      autocomplete="current-password"
-                      required
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField label="New password">
-                    <UInput
-                      v-model="newPassword"
-                      name="new_password"
-                      type="password"
-                      autocomplete="new-password"
-                      required
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <UFormField label="Confirm password">
-                    <UInput
-                      v-model="confirmPassword"
-                      name="password_confirmation"
-                      type="password"
-                      autocomplete="new-password"
-                      required
-                      class="w-full"
-                    />
-                  </UFormField>
-                  <div>
+              <div class="divide-y divide-default">
+                <div
+                  v-for="group in spotdlGroups"
+                  :key="group.title"
+                  class="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <span class="text-sm font-medium text-highlighted">{{ group.title }}</span>
+                  <UFieldGroup class="flex-wrap">
                     <UButton
-                      type="submit"
-                      size="sm"
-                      color="primary"
-                      :disabled="busy !== '' && busy !== 'credentials'"
-                      :loading="busy === 'credentials'"
-                    >
-                      Save credentials
-                    </UButton>
-                  </div>
-                </form>
-
-                <div class="border-t border-default pt-4 flex flex-col gap-3">
-                  <UFormField label="API Key">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <UInput
-                        :model-value="data.api_key"
-                        :type="showApiKey ? 'text' : 'password'"
-                        readonly
-                        class="flex-1 font-mono"
-                        @focus="($event.target as HTMLInputElement)?.select()"
-                      />
-                      <UButton
-                        type="button"
-                        size="sm"
-                        color="neutral"
-                        variant="outline"
-                        :icon="showApiKey ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-                        :aria-label="showApiKey ? 'Hide API key' : 'Show API key'"
-                        @click="showApiKey = !showApiKey"
-                      />
-                      <UButton
-                        type="button"
-                        size="sm"
-                        color="neutral"
-                        variant="outline"
-                        icon="i-lucide-copy"
-                        @click="copyApiKey"
-                      >
-                        Copy
-                      </UButton>
-                      <UButton
-                        v-if="!confirmResetKey"
-                        type="button"
-                        size="sm"
-                        color="error"
-                        variant="outline"
-                        icon="i-lucide-refresh-cw"
-                        :disabled="busy !== ''"
-                        @click="confirmResetKey = true"
-                      >
-                        Regenerate
-                      </UButton>
-                    </div>
-                  </UFormField>
-
-                  <div v-if="confirmResetKey" class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs text-muted">
-                      Regenerate API key? Existing external clients will stop working.
-                    </span>
-                    <UButton
-                      type="button"
+                      v-for="choice in group.choices"
+                      :key="`${choice.name}:${choice.value}`"
                       size="xs"
-                      color="error"
-                      :loading="busy === 'api-key-reset'"
-                      @click="resetApiKey"
+                      :color="choice.selected ? 'primary' : 'neutral'"
+                      :variant="choice.selected ? 'solid' : 'outline'"
+                      :disabled="choice.disabled || !data.config_writable || busy !== ''"
+                      @click="
+                        runAction(
+                          `choice:${choice.name}:${choice.value}`,
+                          '/api/settings',
+                          { name: choice.name, value: choice.value },
+                          'Setting saved',
+                        )
+                      "
                     >
-                      Confirm regenerate
+                      {{ choice.label }}
                     </UButton>
-                    <UButton
-                      type="button"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      :disabled="busy === 'api-key-reset'"
-                      @click="confirmResetKey = false"
-                    >
-                      Cancel
-                    </UButton>
-                  </div>
-
-                  <p class="text-xs text-muted">
-                    Use header X-Api-Key, Authorization: Bearer, or query ?apikey= to connect external apps.
-                  </p>
-
-                  <div class="flex flex-wrap items-center gap-2">
-                    <UButton
-                      href="/docs"
-                      target="_blank"
-                      external
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                    >
-                      API Docs
-                    </UButton>
-                    <UButton
-                      href="/openapi.json"
-                      target="_blank"
-                      external
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                    >
-                      OpenAPI JSON
-                    </UButton>
-                  </div>
+                  </UFieldGroup>
                 </div>
               </div>
             </UCard>
+
+            <UCard v-if="recycleGroup">
+              <template #header>
+                <span class="font-medium text-sm">Recycle bin retention</span>
+              </template>
+
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p class="text-sm font-medium text-highlighted">{{ recycleGroup.title }}</p>
+                  <p class="text-xs text-muted">Soft-deleted tracks remain recoverable until purged.</p>
+                </div>
+                <UFieldGroup class="flex-wrap">
+                  <UButton
+                    v-for="choice in recycleGroup.choices"
+                    :key="choice.value"
+                    size="xs"
+                    :color="choice.selected ? 'primary' : 'neutral'"
+                    :variant="choice.selected ? 'solid' : 'outline'"
+                    :disabled="choice.disabled || !data.config_writable || busy !== ''"
+                    @click="
+                      runAction(
+                        `recycle:${choice.value}`,
+                        '/api/settings',
+                        { name: 'recycle_days', value: choice.value },
+                        'Retention saved',
+                      )
+                    "
+                  >
+                    {{ choice.label }}
+                  </UButton>
+                </UFieldGroup>
+              </div>
+            </UCard>
+          </template>
+
+          <!-- Connections -->
+          <template v-else-if="activeSection === 'connections'">
+            <div>
+              <h2 class="text-base font-semibold text-highlighted">Connections &amp; Webhooks</h2>
+              <p class="text-sm text-muted">
+                Manage YouTube Music credentials, Premium cookies, failure webhooks, and media server refreshes.
+              </p>
+            </div>
 
             <UCard>
               <template #header>
@@ -509,6 +494,7 @@ onMounted(loadSettings)
                       type="submit"
                       size="xs"
                       color="primary"
+                      variant="solid"
                       :disabled="!cookieFile || !data.config_writable"
                       :loading="busy === 'cookie-upload'"
                     >
@@ -598,6 +584,7 @@ onMounted(loadSettings)
                         type="submit"
                         size="xs"
                         color="primary"
+                        variant="solid"
                         :loading="busy === 'ytm-auth'"
                         :disabled="
                           (ytmMode === 'headers' ? !ytmHeadersRaw.trim() : !ytmAuthFile) ||
@@ -624,7 +611,54 @@ onMounted(loadSettings)
 
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">System</span>
+                <span class="font-medium text-sm">Webhooks &amp; Media Server</span>
+              </template>
+
+              <form
+                class="flex flex-col gap-3"
+                @submit.prevent="
+                  runAction(
+                    'integrations',
+                    '/api/settings/integrations',
+                    { notify_url: notifyUrl, media_refresh_url: mediaRefreshUrl },
+                    'Integrations saved',
+                  )
+                "
+              >
+                <UFormField label="Notify webhook URL" description="Receives download failure alerts (Discord, ntfy, Gotify, generic JSON).">
+                  <UInput v-model="notifyUrl" placeholder="https://..." class="w-full" />
+                </UFormField>
+                <UFormField label="Media server refresh URL" description="Triggered via GET after each successful download.">
+                  <UInput v-model="mediaRefreshUrl" placeholder="https://..." class="w-full" />
+                </UFormField>
+                <div>
+                  <UButton
+                    type="submit"
+                    size="sm"
+                    color="primary"
+                    variant="solid"
+                    :disabled="!data.config_writable"
+                    :loading="busy === 'integrations'"
+                  >
+                    Save integrations
+                  </UButton>
+                </div>
+              </form>
+            </UCard>
+          </template>
+
+          <!-- System -->
+          <template v-else-if="activeSection === 'system'">
+            <div>
+              <h2 class="text-base font-semibold text-highlighted">System &amp; Maintenance</h2>
+              <p class="text-sm text-muted">
+                Inspect health checks, trigger backups or package update checks, and run scheduled jobs.
+              </p>
+            </div>
+
+            <UCard>
+              <template #header>
+                <span class="font-medium text-sm">Health &amp; Diagnostics</span>
               </template>
 
               <div class="flex flex-col gap-3">
@@ -637,7 +671,16 @@ onMounted(loadSettings)
                     :description="msg"
                   />
                 </div>
+                <p v-else class="text-xs text-muted">No health warnings reported.</p>
+              </div>
+            </UCard>
 
+            <UCard>
+              <template #header>
+                <span class="font-medium text-sm">Backups &amp; Updates</span>
+              </template>
+
+              <div class="flex flex-col gap-3">
                 <p class="text-xs text-muted tabular-nums">
                   Last backup: {{ data.last_backup ?? 'Never' }}
                 </p>
@@ -677,7 +720,7 @@ onMounted(loadSettings)
                 <div
                   v-for="task in data.tasks"
                   :key="task.name"
-                  class="py-2 flex items-center justify-between gap-2"
+                  class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
                 >
                   <div>
                     <p class="text-sm font-medium">{{ task.name }}</p>
@@ -697,105 +740,182 @@ onMounted(loadSettings)
                 </div>
               </div>
             </UCard>
-          </div>
+          </template>
 
-          <!-- Right column -->
-          <div class="flex flex-col gap-4">
+          <!-- Security -->
+          <template v-else>
+            <div>
+              <h2 class="text-base font-semibold text-highlighted">Security &amp; API</h2>
+              <p class="text-sm text-muted">
+                Update your admin password or manage the API key used by external clients.
+              </p>
+            </div>
+
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Audio &amp; Downloads</span>
+                <span class="font-medium text-sm">Credentials</span>
               </template>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div v-for="group in spotdlGroups" :key="group.title" class="flex flex-col gap-1.5">
-                  <span class="text-xs font-medium text-muted">{{ group.title }}</span>
-                  <UFieldGroup class="flex-wrap">
-                    <UButton
-                      v-for="choice in group.choices"
-                      :key="`${choice.name}:${choice.value}`"
-                      size="xs"
-                      :color="choice.selected ? 'primary' : 'neutral'"
-                      :variant="choice.selected ? 'solid' : 'outline'"
-                      :disabled="choice.disabled || !data.config_writable || busy !== ''"
-                      @click="
-                        runAction(
-                          `choice:${choice.name}:${choice.value}`,
-                          '/api/settings',
-                          { name: choice.name, value: choice.value },
-                          'Setting saved',
-                        )
-                      "
-                    >
-                      {{ choice.label }}
-                    </UButton>
-                  </UFieldGroup>
+              <form class="flex flex-col gap-3" @submit.prevent="saveCredentials">
+                <UFormField label="Username">
+                  <UInput
+                    v-model="accountUsername"
+                    name="username"
+                    autocomplete="username"
+                    required
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField label="Current password">
+                  <UInput
+                    v-model="currentPassword"
+                    name="current_password"
+                    type="password"
+                    autocomplete="current-password"
+                    required
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField label="New password">
+                  <UInput
+                    v-model="newPassword"
+                    name="new_password"
+                    type="password"
+                    autocomplete="new-password"
+                    required
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField label="Confirm password">
+                  <UInput
+                    v-model="confirmPassword"
+                    name="password_confirmation"
+                    type="password"
+                    autocomplete="new-password"
+                    required
+                    class="w-full"
+                  />
+                </UFormField>
+                <div>
+                  <UButton
+                    type="submit"
+                    size="sm"
+                    color="primary"
+                    variant="solid"
+                    :disabled="busy !== '' && busy !== 'credentials'"
+                    :loading="busy === 'credentials'"
+                  >
+                    Save credentials
+                  </UButton>
                 </div>
-              </div>
+              </form>
             </UCard>
 
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Integrations &amp; Recycle bin</span>
+                <span class="font-medium text-sm">API Access</span>
               </template>
 
-              <div class="flex flex-col gap-4">
-                <div v-if="recycleGroup" class="flex flex-col gap-1.5">
-                  <span class="text-xs font-medium text-muted">{{ recycleGroup.title }}</span>
-                  <UFieldGroup class="flex-wrap">
+              <div class="flex flex-col gap-3">
+                <UFormField label="API Key">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <UInput
+                      :model-value="data.api_key"
+                      :type="showApiKey ? 'text' : 'password'"
+                      readonly
+                      class="flex-1 font-mono"
+                      @focus="($event.target as HTMLInputElement)?.select()"
+                    />
                     <UButton
-                      v-for="choice in recycleGroup.choices"
-                      :key="choice.value"
-                      size="xs"
-                      :color="choice.selected ? 'primary' : 'neutral'"
-                      :variant="choice.selected ? 'solid' : 'outline'"
-                      :disabled="choice.disabled || !data.config_writable || busy !== ''"
-                      @click="
-                        runAction(
-                          `recycle:${choice.value}`,
-                          '/api/settings',
-                          { name: 'recycle_days', value: choice.value },
-                          'Retention saved',
-                        )
-                      "
-                    >
-                      {{ choice.label }}
-                    </UButton>
-                  </UFieldGroup>
-                </div>
-
-                <form
-                  class="flex flex-col gap-3"
-                  @submit.prevent="
-                    runAction(
-                      'integrations',
-                      '/api/settings/integrations',
-                      { notify_url: notifyUrl, media_refresh_url: mediaRefreshUrl },
-                      'Integrations saved',
-                    )
-                  "
-                >
-                  <UFormField label="Notify webhook URL">
-                    <UInput v-model="notifyUrl" placeholder="https://..." class="w-full" />
-                  </UFormField>
-                  <UFormField label="Media server refresh URL">
-                    <UInput v-model="mediaRefreshUrl" placeholder="https://..." class="w-full" />
-                  </UFormField>
-                  <div>
-                    <UButton
-                      type="submit"
+                      type="button"
                       size="sm"
-                      color="primary"
-                      :disabled="!data.config_writable"
-                      :loading="busy === 'integrations'"
+                      color="neutral"
+                      variant="outline"
+                      :icon="showApiKey ? 'i-material-symbols:visibility-off-outline-rounded' : 'i-material-symbols:visibility-outline-rounded'"
+                      :aria-label="showApiKey ? 'Hide API key' : 'Show API key'"
+                      @click="showApiKey = !showApiKey"
+                    />
+                    <UButton
+                      type="button"
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-material-symbols:content-copy-rounded"
+                      @click="copyApiKey"
                     >
-                      Save integrations
+                      Copy
+                    </UButton>
+                    <UButton
+                      v-if="!confirmResetKey"
+                      type="button"
+                      size="sm"
+                      color="error"
+                      variant="outline"
+                      icon="i-material-symbols:refresh-rounded"
+                      :disabled="busy !== ''"
+                      @click="confirmResetKey = true"
+                    >
+                      Regenerate
                     </UButton>
                   </div>
-                </form>
+                </UFormField>
+
+                <div v-if="confirmResetKey" class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs text-muted">
+                    Regenerate API key? Existing external clients will stop working.
+                  </span>
+                  <UButton
+                    type="button"
+                    size="xs"
+                    color="error"
+                    variant="solid"
+                    :loading="busy === 'api-key-reset'"
+                    @click="resetApiKey"
+                  >
+                    Confirm regenerate
+                  </UButton>
+                  <UButton
+                    type="button"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :disabled="busy === 'api-key-reset'"
+                    @click="confirmResetKey = false"
+                  >
+                    Cancel
+                  </UButton>
+                </div>
+
+                <p class="text-xs text-muted">
+                  Use header X-Api-Key, Authorization: Bearer, or query ?apikey= to connect external apps.
+                </p>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    href="/docs"
+                    target="_blank"
+                    external
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                  >
+                    API Docs
+                  </UButton>
+                  <UButton
+                    href="/openapi.json"
+                    target="_blank"
+                    external
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                  >
+                    OpenAPI JSON
+                  </UButton>
+                </div>
               </div>
             </UCard>
-          </div>
-        </div>
+          </template>
+        </template>
       </div>
     </template>
   </UDashboardPanel>

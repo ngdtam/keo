@@ -289,7 +289,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
             ref="searchInput"
             v-model="query"
             placeholder="Search albums or songs..."
-            icon="i-lucide-search"
+            icon="i-material-symbols:search-rounded"
             list="search-suggestions"
             class="flex-1 min-w-48"
           />
@@ -341,7 +341,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
         <template v-else-if="hasSearched">
           <UEmpty
             v-if="albums.length === 0 && songs.length === 0"
-            icon="i-lucide-search-x"
+            icon="i-material-symbols:search-off-rounded"
             title="No results found"
             description="Try a different search term or switch between Deezer and YouTube Music."
             variant="subtle"
@@ -368,7 +368,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                     @error="brokenCovers[album.rg_id] = true"
                   />
                   <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                    <UIcon name="i-lucide-disc-3" class="size-10" />
+                    <UIcon name="i-material-symbols:album-outline" class="size-10" />
                   </div>
                 </div>
                 <div class="flex flex-1 flex-col gap-1 p-2.5">

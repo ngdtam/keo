@@ -23,7 +23,11 @@ const router = createRouter({
     { path: '/review', component: () => import('./pages/ReviewPage.vue') },
     { path: '/review/:videoId/pick', component: () => import('./pages/ReviewPage.vue') },
     { path: '/activity', component: () => import('./pages/ActivityPage.vue') },
-    { path: '/settings', component: () => import('./pages/SettingsPage.vue') },
+    { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'general' } },
+    { path: '/settings/general', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'general' } },
+    { path: '/settings/connections', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'connections' } },
+    { path: '/settings/system', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'system' } },
+    { path: '/settings/security', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'security' } },
   ],
 })
 

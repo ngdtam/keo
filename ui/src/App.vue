@@ -1,48 +1,76 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { NavigationMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { apiPostJson } from './api'
 import { useSidebarState } from './composables/useSidebarState'
+import GlobalSearchModal from './components/GlobalSearchModal.vue'
+
+type AppearanceMode = 'system' | 'light' | 'dark'
+const COLOR_SCHEME_KEY = 'vueuse-color-scheme'
 
 const route = useRoute()
 const router = useRouter()
-const { reviewCount, activeJobsCount, settingsWarn, refreshSidebar, disconnectEvents } = useSidebarState()
+const {
+  reviewCount,
+  activeJobsCount,
+  settingsWarn,
+  username,
+  searchOpen,
+  openSearch,
+  refreshSidebar,
+  disconnectEvents,
+} = useSidebarState()
+
+const appearance = ref<AppearanceMode>('system')
+
+function applyAppearance(mode: AppearanceMode) {
+  appearance.value = mode
+  if (typeof window === 'undefined') return
+  localStorage.setItem(COLOR_SCHEME_KEY, mode === 'system' ? 'auto' : mode)
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  const isDark = mode === 'dark' || (mode === 'system' && prefersDark)
+  document.documentElement.classList.toggle('dark', isDark)
+}
+
+onMounted(() => {
+  const saved = localStorage.getItem(COLOR_SCHEME_KEY)
+  if (saved === 'light' || saved === 'dark') {
+    applyAppearance(saved)
+  } else {
+    applyAppearance('system')
+  }
+})
+
+const isAuthScreen = computed(() => route.path === '/login' || route.path === '/setup')
 
 async function syncSidebar() {
   await router.isReady()
   await refreshSidebar(route.path)
 }
 
-function goSearch() {
-  if (route.path !== '/search') {
-    router.push('/search')
-  } else {
-    document.querySelector<HTMLInputElement>('#search input')?.focus()
-  }
-}
-
 defineShortcuts({
-  meta_k: goSearch,
+  meta_k: () => {
+    if (!isAuthScreen.value) openSearch()
+  },
 })
 
 watch(() => route.path, syncSidebar, { immediate: true })
 
 const navItems = computed<NavigationMenuItem[]>(() => [
-  { label: 'Home', icon: 'i-lucide-house', to: '/' },
-  { label: 'Library', icon: 'i-lucide-library', to: '/library' },
-  { label: 'Search', icon: 'i-lucide-search', to: '/search' },
-  { label: 'Charts', icon: 'i-lucide-trending-up', to: '/charts' },
-  { label: 'Moods', icon: 'i-lucide-sparkles', to: '/moods' },
+  { label: 'Home', icon: 'i-material-symbols:home-outline-rounded', to: '/' },
+  { label: 'Library', icon: 'i-material-symbols:library-music-outline-rounded', to: '/library' },
+  { label: 'Charts', icon: 'i-material-symbols:trending-up-rounded', to: '/charts' },
+  { label: 'Moods', icon: 'i-material-symbols:auto-awesome-outline-rounded', to: '/moods' },
   {
     label: 'Review',
-    icon: 'i-lucide-inbox',
+    icon: 'i-material-symbols:inbox-outline-rounded',
     to: '/review',
     badge: reviewCount.value > 0 ? String(reviewCount.value) : undefined,
   },
   {
     label: 'Activity',
-    icon: 'i-lucide-activity',
+    icon: 'i-material-symbols:monitoring-rounded',
     to: '/activity',
     badge:
       activeJobsCount.value > 0
@@ -51,10 +79,88 @@ const navItems = computed<NavigationMenuItem[]>(() => [
   },
   {
     label: 'Settings',
-    icon: 'i-lucide-settings',
-    to: '/settings',
+    icon: 'i-material-symbols:settings-outline-rounded',
+    to: '/settings/general',
+    defaultOpen: true,
     badge: settingsWarn.value ? { label: '!', color: 'warning' } : undefined,
+    children: [
+      { label: 'General', to: '/settings/general', active: route.path === '/settings' || route.path === '/settings/general' },
+      { label: 'Connections', to: '/settings/connections' },
+      { label: 'System', to: '/settings/system' },
+      { label: 'Security', to: '/settings/security' },
+    ],
   },
+])
+
+const footerNavItems: NavigationMenuItem[] = [
+  { label: 'Trash', icon: 'i-material-symbols:delete-outline-rounded', to: '/library/trash' },
+  { label: 'API Docs', icon: 'i-material-symbols:description-outline-rounded', to: '/docs', target: '_blank' },
+]
+
+const displayUsername = computed(() => username.value || 'Admin')
+const userInitial = computed(() => displayUsername.value.slice(0, 1).toUpperCase() || 'A')
+
+const userMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      type: 'label',
+      label: displayUsername.value,
+      avatar: { text: userInitial.value },
+    },
+  ],
+  [
+    {
+      label: 'Appearance',
+      icon:
+        appearance.value === 'dark'
+          ? 'i-material-symbols:dark-mode-outline-rounded'
+          : appearance.value === 'light'
+            ? 'i-material-symbols:light-mode-outline-rounded'
+            : 'i-material-symbols:computer-outline-rounded',
+      children: [
+        {
+          label: 'System',
+          icon: 'i-material-symbols:computer-outline-rounded',
+          type: 'checkbox',
+          checked: appearance.value === 'system',
+          onSelect: () => applyAppearance('system'),
+        },
+        {
+          label: 'Light',
+          icon: 'i-material-symbols:light-mode-outline-rounded',
+          type: 'checkbox',
+          checked: appearance.value === 'light',
+          onSelect: () => applyAppearance('light'),
+        },
+        {
+          label: 'Dark',
+          icon: 'i-material-symbols:dark-mode-outline-rounded',
+          type: 'checkbox',
+          checked: appearance.value === 'dark',
+          onSelect: () => applyAppearance('dark'),
+        },
+      ],
+    },
+    {
+      label: 'Security & API',
+      icon: 'i-material-symbols:shield-lock-outline-rounded',
+      to: '/settings/security',
+    },
+    {
+      label: 'API Docs',
+      icon: 'i-material-symbols:description-outline-rounded',
+      to: '/docs',
+      target: '_blank',
+    },
+  ],
+  [
+    {
+      label: 'Sign out',
+      icon: 'i-material-symbols:logout-rounded',
+      color: 'error',
+      onSelect: signOut,
+    },
+  ],
 ])
 
 async function signOut() {
@@ -66,18 +172,18 @@ async function signOut() {
 
 <template>
   <UApp>
-    <RouterView v-if="route.path === '/login' || route.path === '/setup'" />
+    <RouterView v-if="isAuthScreen" />
 
     <UDashboardGroup v-else>
-      <UDashboardSidebar collapsible resizable>
+      <UDashboardSidebar collapsible resizable :ui="{ footer: 'border-t border-default' }">
         <template #header="{ collapsed }">
           <RouterLink
             to="/"
             class="flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
             aria-label="Kéo"
           >
-            <span class="size-6 shrink-0 rounded-md bg-primary/15 text-primary flex items-center justify-center">
-              <UIcon name="i-lucide-disc-3" class="size-4" />
+            <span class="size-6 shrink-0 rounded bg-primary/15 text-primary flex items-center justify-center">
+              <UIcon name="i-material-symbols:album-outline" class="size-4" />
             </span>
             <span v-if="!collapsed" class="truncate">Kéo</span>
           </RouterLink>
@@ -85,44 +191,64 @@ async function signOut() {
         </template>
 
         <template #default="{ collapsed }">
-          <UDashboardSearchButton :collapsed="collapsed" class="mb-2" @click="goSearch" />
+          <UDashboardSearchButton :collapsed="collapsed" class="mb-2" @click="openSearch" />
 
           <UNavigationMenu
             :collapsed="collapsed"
             :items="navItems"
             orientation="vertical"
+            tooltip
+            popover
+          />
+
+          <UNavigationMenu
+            :collapsed="collapsed"
+            :items="footerNavItems"
+            orientation="vertical"
+            tooltip
+            class="mt-auto"
           />
         </template>
 
         <template #footer="{ collapsed }">
-          <div class="flex flex-col gap-2 w-full">
-            <div class="flex items-center justify-between gap-2">
-              <UColorModeSelect size="xs" />
-              <UButton
+          <UDropdownMenu
+            :items="userMenuItems"
+            :content="{ align: 'center', collisionPadding: 12 }"
+            :ui="{ content: collapsed ? 'w-48' : 'w-(--reka-dropdown-menu-trigger-width)' }"
+          >
+            <UButton
+              color="neutral"
+              variant="ghost"
+              block
+              :square="collapsed"
+              class="justify-start data-[state=open]:bg-elevated"
+              :aria-label="`User menu (${displayUsername})`"
+            >
+              <UAvatar :text="userInitial" size="2xs" class="shrink-0" />
+              <span v-if="!collapsed" class="truncate text-sm font-medium">{{ displayUsername }}</span>
+              <UIcon
                 v-if="!collapsed"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-                icon="i-lucide-log-out"
-                @click="signOut"
-              >
-                Sign out
-              </UButton>
-            </div>
-            <p v-if="!collapsed" class="text-[11px] text-muted leading-tight">
-              <a href="https://ytmusicapi.readthedocs.io/" target="_blank" rel="noreferrer" class="hover:underline">ytmusicapi</a>
-              ·
-              <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noreferrer" class="hover:underline">yt-dlp</a>
-              ·
-              <a href="https://mediaarea.net/en/MediaInfo" target="_blank" rel="noreferrer" class="hover:underline">MediaInfo</a>
-              ·
-              <a href="https://ui.nuxt.com/" target="_blank" rel="noreferrer" class="hover:underline">Nuxt UI</a>
-            </p>
-          </div>
+                name="i-material-symbols:unfold-more-rounded"
+                class="ms-auto size-4 text-dimmed shrink-0"
+              />
+            </UButton>
+          </UDropdownMenu>
         </template>
       </UDashboardSidebar>
 
       <RouterView />
+
+      <UButton
+        color="primary"
+        variant="solid"
+        size="lg"
+        icon="i-material-symbols:search-rounded"
+        aria-label="Search library and new songs"
+        class="fixed bottom-6 right-6 z-40 rounded-full shadow-lg"
+        @click="openSearch"
+      />
+
+      <GlobalSearchModal v-model:open="searchOpen" />
     </UDashboardGroup>
   </UApp>
 </template>

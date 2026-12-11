@@ -72,7 +72,7 @@ watch(
                 @error="coverBroken = true"
               />
               <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                <UIcon name="i-lucide-disc-3" class="size-8" />
+                <UIcon name="i-material-symbols:album-outline" class="size-8" />
               </div>
             </div>
 
@@ -99,7 +99,7 @@ watch(
           </div>
 
           <UButton
-            icon="i-lucide-x"
+            icon="i-material-symbols:close-rounded"
             color="neutral"
             variant="ghost"
             size="sm"
@@ -121,7 +121,7 @@ watch(
 
         <UEmpty
           v-else-if="tracks.length === 0"
-          icon="i-lucide-music"
+          icon="i-material-symbols:music-note-rounded"
           :title="emptyText"
           variant="subtle"
         />

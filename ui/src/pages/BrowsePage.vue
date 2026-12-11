@@ -98,7 +98,7 @@ watch(() => route.fullPath, load, { immediate: true })
           <template v-if="mode === 'playlists'">
             <UEmpty
               v-if="playlists.length === 0"
-              icon="i-lucide-list-music"
+              icon="i-material-symbols:queue-music-rounded"
               title="No playlists found"
               variant="subtle"
             />
@@ -119,7 +119,7 @@ watch(() => route.fullPath, load, { immediate: true })
           <div v-else-if="mode === 'moods'" class="flex flex-col gap-6">
             <UEmpty
               v-if="Object.keys(moodSections).length === 0"
-              icon="i-lucide-sparkles"
+              icon="i-material-symbols:auto-awesome-outline-rounded"
               title="No moods available"
               variant="subtle"
             />

@@ -1,0 +1,523 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { apiGet, apiPostJson } from '../api'
+import type { SongItem } from './SongList.vue'
+
+interface LibraryMatch {
+  href: string
+  kind: 'spotify' | 'video' | 'song'
+  ident: string
+  artist: string
+  title: string
+  album: string
+  cover: string
+  label: string
+  quality: string
+  color: 'green' | 'red' | 'yellow' | 'blue'
+}
+
+interface SearchAlbum {
+  rg_id: string
+  title: string
+  artist: string
+  primary_type: string
+  first_release_date: string
+  cover_url: string
+  in_library?: boolean
+}
+
+interface LibrarySearchResponse {
+  rows: LibraryMatch[]
+  total_count: number
+}
+
+interface CatalogSearchResponse {
+  source: 'deezer' | 'musicbrainz' | 'ytm'
+  songs: SongItem[]
+  albums: SearchAlbum[]
+}
+
+const open = defineModel<boolean>('open', { default: false })
+
+const router = useRouter()
+const toast = useToast()
+
+const query = ref('')
+const source = ref<'deezer' | 'ytm'>('deezer')
+const loading = ref(false)
+const error = ref('')
+const libraryRows = ref<LibraryMatch[]>([])
+const catalogSongs = ref<SongItem[]>([])
+const catalogAlbums = ref<SearchAlbum[]>([])
+const searchInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
+
+const brokenCovers = reactive<Record<string, boolean>>({})
+const adding = reactive<Record<string, boolean>>({})
+const added = reactive<Record<string, boolean>>({})
+const downloading = reactive<Record<string, boolean>>({})
+const queued = reactive<Record<string, boolean>>({})
+
+let timer: ReturnType<typeof setTimeout> | undefined
+let abortCtrl: AbortController | undefined
+
+const quickLinks = [
+  { label: 'Home', to: '/', icon: 'i-material-symbols:home-outline-rounded' },
+  { label: 'Library', to: '/library', icon: 'i-material-symbols:library-music-outline-rounded' },
+  { label: 'Charts', to: '/charts', icon: 'i-material-symbols:trending-up-rounded' },
+  { label: 'Moods', to: '/moods', icon: 'i-material-symbols:auto-awesome-outline-rounded' },
+  { label: 'Review', to: '/review', icon: 'i-material-symbols:inbox-outline-rounded' },
+  { label: 'Activity', to: '/activity', icon: 'i-material-symbols:monitoring-rounded' },
+  { label: 'Settings', to: '/settings/general', icon: 'i-material-symbols:settings-outline-rounded' },
+]
+
+function cancelPending() {
+  if (timer) clearTimeout(timer)
+  abortCtrl?.abort()
+}
+
+onBeforeUnmount(cancelPending)
+
+watch(open, async (isOpen) => {
+  if (isOpen) {
+    await nextTick()
+    searchInputRef.value?.inputRef?.focus()
+  } else {
+    cancelPending()
+  }
+})
+
+function songKey(song: SongItem): string {
+  return song.video_id || song.recording_id || `${song.title}::${song.artists.join(',')}`
+}
+
+async function runUnifiedSearch(q: string, src: 'deezer' | 'ytm') {
+  abortCtrl?.abort()
+  const controller = new AbortController()
+  abortCtrl = controller
+  loading.value = true
+  error.value = ''
+
+  try {
+    const libParams = new URLSearchParams({ q, limit: '6', view: 'non-albums' })
+    const catParams = new URLSearchParams({ q, source: src })
+    const [libRes, catRes] = await Promise.allSettled([
+      apiGet<LibrarySearchResponse>(`/api/library?${libParams}`, controller.signal),
+      apiGet<CatalogSearchResponse>(`/api/search?${catParams}`, controller.signal),
+    ])
+
+    if (controller.signal.aborted) return
+
+    libraryRows.value = libRes.status === 'fulfilled' ? (libRes.value.rows ?? []).slice(0, 6) : []
+    if (catRes.status === 'fulfilled') {
+      catalogAlbums.value = (catRes.value.albums ?? []).slice(0, 4)
+      catalogSongs.value = (catRes.value.songs ?? []).slice(0, 6)
+    } else {
+      catalogAlbums.value = []
+      catalogSongs.value = []
+      error.value =
+        catRes.reason instanceof Error ? catRes.reason.message : 'Catalog search failed'
+    }
+  } finally {
+    if (abortCtrl === controller) {
+      loading.value = false
+    }
+  }
+}
+
+watch([query, source], ([qVal, srcVal]) => {
+  if (timer) clearTimeout(timer)
+  abortCtrl?.abort()
+  const trimmed = qVal.trim()
+  if (!trimmed) {
+    libraryRows.value = []
+    catalogSongs.value = []
+    catalogAlbums.value = []
+    error.value = ''
+    loading.value = false
+    return
+  }
+  timer = setTimeout(() => {
+    void runUnifiedSearch(trimmed, srcVal)
+  }, 250)
+})
+
+function navigateTo(path: string, queryParams?: Record<string, string>) {
+  open.value = false
+  void router.push(queryParams ? { path, query: queryParams } : path)
+}
+
+function openFullCatalogSearch() {
+  const q = query.value.trim()
+  navigateTo('/search', q ? (source.value === 'ytm' ? { q, source: 'ytm' } : { q }) : undefined)
+}
+
+function filterInLibrary() {
+  const q = query.value.trim()
+  navigateTo('/library', q ? { view: 'non-albums', q } : undefined)
+}
+
+async function addAlbum(album: SearchAlbum) {
+  const key = `alb:${album.rg_id}`
+  adding[key] = true
+  try {
+    await apiPostJson('/api/library/albums', {
+      rg_id: album.rg_id,
+      album: album.title,
+      artist: album.artist,
+      album_type: album.primary_type,
+      cover_url: album.cover_url,
+    })
+    added[key] = true
+    toast.add({ title: `Added ${album.title} to library`, color: 'success' })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to add album',
+      color: 'error',
+    })
+  } finally {
+    adding[key] = false
+  }
+}
+
+async function addSong(song: SongItem) {
+  const key = songKey(song)
+  adding[key] = true
+  try {
+    await apiPostJson('/api/library/tracks', {
+      title: song.title,
+      artists: song.artists,
+      artist: song.artist ?? '',
+      album: song.album,
+      album_type: song.album_type ?? null,
+      mb_release_group_id: song.rg_id ?? null,
+      video_id: song.video_id ?? null,
+      recording_id: song.recording_id ?? null,
+      cover_url: song.cover_url ?? null,
+      track_number: song.track_number ?? null,
+    })
+    added[key] = true
+    toast.add({ title: `Added ${song.title} to library`, color: 'success' })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to add track',
+      color: 'error',
+    })
+  } finally {
+    adding[key] = false
+  }
+}
+
+async function downloadSong(song: SongItem) {
+  const key = songKey(song)
+  downloading[key] = true
+  try {
+    await apiPostJson('/api/downloads', {
+      video_id: song.video_id || undefined,
+      recording_id: song.recording_id || undefined,
+      title: song.title,
+      artists: song.artists.length ? song.artists : song.artist ? [song.artist] : [],
+      allow_missing: true,
+    })
+    queued[key] = true
+    toast.add({ title: `Queued ${song.title}`, color: 'success' })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to queue download',
+      color: 'error',
+    })
+  } finally {
+    downloading[key] = false
+  }
+}
+</script>
+
+<template>
+  <UModal
+    v-model:open="open"
+    title="Search"
+    description="Search your library and discover new songs or albums"
+    :ui="{ content: 'sm:max-w-2xl' }"
+  >
+    <template #header>
+      <div class="flex flex-col gap-2.5 w-full">
+        <div class="flex items-center gap-2">
+          <UInput
+            ref="searchInputRef"
+            v-model="query"
+            placeholder="Search your library or new songs, artists, albums..."
+            icon="i-material-symbols:search-rounded"
+            size="md"
+            class="flex-1"
+          >
+            <template v-if="query" #trailing>
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="xs"
+                icon="i-material-symbols:close-rounded"
+                aria-label="Clear search"
+                @click="query = ''"
+              />
+            </template>
+          </UInput>
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-material-symbols:close-rounded"
+            aria-label="Close search"
+            @click="open = false"
+          />
+        </div>
+
+        <div class="flex items-center justify-between gap-2 text-xs text-muted">
+          <span>Catalog source</span>
+          <UFieldGroup size="xs">
+            <UButton
+              :color="source === 'deezer' ? 'primary' : 'neutral'"
+              :variant="source === 'deezer' ? 'solid' : 'outline'"
+              @click="source = 'deezer'"
+            >
+              Deezer
+            </UButton>
+            <UButton
+              :color="source === 'ytm' ? 'primary' : 'neutral'"
+              :variant="source === 'ytm' ? 'solid' : 'outline'"
+              @click="source = 'ytm'"
+            >
+              YouTube Music
+            </UButton>
+          </UFieldGroup>
+        </div>
+      </div>
+    </template>
+
+    <template #body>
+      <div class="flex flex-col gap-5 max-h-[65vh] overflow-y-auto pr-1">
+        <!-- Empty query: quick navigation -->
+        <div v-if="!query.trim()" class="flex flex-col gap-2">
+          <p class="text-xs font-medium uppercase tracking-wider text-muted px-1">
+            Quick navigation
+          </p>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <UButton
+              v-for="item in quickLinks"
+              :key="item.to"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :icon="item.icon"
+              class="justify-start"
+              @click="navigateTo(item.to)"
+            >
+              {{ item.label }}
+            </UButton>
+          </div>
+        </div>
+
+        <template v-else>
+          <UAlert v-if="error" color="warning" variant="subtle" :description="error" />
+
+          <div v-if="loading && libraryRows.length === 0 && catalogSongs.length === 0 && catalogAlbums.length === 0" class="space-y-2">
+            <USkeleton v-for="n in 4" :key="n" class="h-12 w-full" />
+          </div>
+
+          <!-- Section 1: In Your Library -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-medium uppercase tracking-wider text-muted">
+                In your library
+              </span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="link"
+                trailing-icon="i-material-symbols:arrow-forward-rounded"
+                @click="filterInLibrary"
+              >
+                Filter in Library
+              </UButton>
+            </div>
+
+            <p v-if="!loading && libraryRows.length === 0" class="text-xs text-muted px-1">
+              No matching songs in your library.
+            </p>
+
+            <div v-else class="divide-y divide-default rounded border border-default bg-default">
+              <button
+                v-for="row in libraryRows"
+                :key="row.href"
+                type="button"
+                class="w-full px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                @click="navigateTo(`/library/${row.kind}/${row.ident}`)"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <img
+                    v-if="row.cover && !brokenCovers[row.href]"
+                    :src="row.cover"
+                    :alt="row.title"
+                    class="size-9 rounded object-cover shrink-0 bg-elevated"
+                    @error="brokenCovers[row.href] = true"
+                  />
+                  <div
+                    v-else
+                    class="size-9 rounded bg-elevated flex items-center justify-center shrink-0 text-muted"
+                  >
+                    <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium truncate">{{ row.title }}</p>
+                    <p class="text-xs text-muted truncate">
+                      {{ row.artist }}{{ row.album ? ` · ${row.album}` : '' }}
+                    </p>
+                  </div>
+                </div>
+                <UBadge
+                  size="xs"
+                  :color="row.color === 'green' ? 'success' : row.color === 'red' ? 'error' : row.color === 'yellow' ? 'warning' : 'info'"
+                  variant="subtle"
+                  class="shrink-0"
+                >
+                  {{ row.label }}
+                </UBadge>
+              </button>
+            </div>
+          </div>
+
+          <!-- Section 2: Discover New -->
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-medium uppercase tracking-wider text-muted">
+                Discover new ({{ source === 'ytm' ? 'YouTube Music' : 'Deezer' }})
+              </span>
+              <UButton
+                size="xs"
+                color="primary"
+                variant="link"
+                trailing-icon="i-material-symbols:open-in-new-rounded"
+                @click="openFullCatalogSearch"
+              >
+                Open full search
+              </UButton>
+            </div>
+
+            <div v-if="catalogAlbums.length > 0" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div
+                v-for="alb in catalogAlbums"
+                :key="alb.rg_id"
+                class="flex items-center justify-between gap-2.5 p-2 rounded border border-default bg-default"
+              >
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <img
+                    v-if="alb.cover_url && !brokenCovers[`alb:${alb.rg_id}`]"
+                    :src="alb.cover_url"
+                    :alt="alb.title"
+                    class="size-10 rounded object-cover shrink-0 bg-elevated"
+                    @error="brokenCovers[`alb:${alb.rg_id}`] = true"
+                  />
+                  <div
+                    v-else
+                    class="size-10 rounded bg-elevated flex items-center justify-center shrink-0 text-muted"
+                  >
+                    <UIcon name="i-material-symbols:album-outline" class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-medium truncate">{{ alb.title }}</p>
+                    <p class="text-[11px] text-muted truncate">{{ alb.artist }}</p>
+                  </div>
+                </div>
+                <UBadge v-if="alb.in_library || added[`alb:${alb.rg_id}`]" size="xs" color="success" variant="subtle">
+                  In library
+                </UBadge>
+                <UButton
+                  v-else
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :loading="adding[`alb:${alb.rg_id}`]"
+                  @click="addAlbum(alb)"
+                >
+                  Add
+                </UButton>
+              </div>
+            </div>
+
+            <p
+              v-if="!loading && catalogSongs.length === 0 && catalogAlbums.length === 0"
+              class="text-xs text-muted px-1"
+            >
+              No matching catalog results.
+            </p>
+
+            <div
+              v-else-if="catalogSongs.length > 0"
+              class="divide-y divide-default rounded border border-default bg-default"
+            >
+              <div
+                v-for="song in catalogSongs"
+                :key="songKey(song)"
+                class="px-3 py-2 flex items-center justify-between gap-3"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <img
+                    v-if="song.cover_url && !brokenCovers[songKey(song)]"
+                    :src="song.cover_url"
+                    :alt="song.title"
+                    class="size-9 rounded object-cover shrink-0 bg-elevated"
+                    @error="brokenCovers[songKey(song)] = true"
+                  />
+                  <div
+                    v-else
+                    class="size-9 rounded bg-elevated flex items-center justify-center shrink-0 text-muted"
+                  >
+                    <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium truncate">{{ song.title }}</p>
+                    <p class="text-xs text-muted truncate">
+                      {{ song.artists.join(', ') || song.artist }}{{ song.album ? ` · ${song.album}` : '' }}
+                    </p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <UBadge v-if="song.owned" size="xs" color="success" variant="subtle">
+                    Owned
+                  </UBadge>
+                  <UBadge v-else-if="song.active || queued[songKey(song)]" size="xs" color="warning" variant="subtle">
+                    Queued
+                  </UBadge>
+                  <template v-else>
+                    <UButton
+                      v-if="!song.in_library && !added[songKey(song)]"
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      :loading="adding[songKey(song)]"
+                      @click="addSong(song)"
+                    >
+                      Add
+                    </UButton>
+                    <UBadge v-else size="xs" color="neutral" variant="subtle">
+                      In library
+                    </UBadge>
+                    <UButton
+                      size="xs"
+                      color="primary"
+                      variant="outline"
+                      icon="i-material-symbols:download-rounded"
+                      :loading="downloading[songKey(song)]"
+                      @click="downloadSong(song)"
+                    >
+                      Download
+                    </UButton>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </template>
+  </UModal>
+</template>

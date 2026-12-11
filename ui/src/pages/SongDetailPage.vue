@@ -99,7 +99,7 @@ const moreMenuItems = computed<DropdownMenuItem[][]>(() => {
     [
       {
         label: 'Remove file',
-        icon: 'i-lucide-file-minus',
+        icon: 'i-material-symbols:folder-delete-outline-rounded',
         color: 'error',
         onSelect: () => {
           pendingDeleteScope.value = 'file'
@@ -107,7 +107,7 @@ const moreMenuItems = computed<DropdownMenuItem[][]>(() => {
       },
       {
         label: 'Remove from library',
-        icon: 'i-lucide-trash-2',
+        icon: 'i-material-symbols:delete-outline-rounded',
         color: 'error',
         onSelect: () => {
           pendingDeleteScope.value = 'library'
@@ -346,7 +346,7 @@ onMounted(() => {
                 @error="coverBroken = true"
               />
               <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                <UIcon name="i-lucide-music" class="size-12" />
+                <UIcon name="i-material-symbols:music-note-rounded" class="size-12" />
               </div>
             </div>
 
@@ -388,7 +388,7 @@ onMounted(() => {
                   v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
                   size="sm"
                   color="primary"
-                  icon="i-lucide-download"
+                  icon="i-material-symbols:download-rounded"
                   :loading="busy === 'download'"
                   @click="downloadSong"
                 >
@@ -400,7 +400,7 @@ onMounted(() => {
                   variant="outline"
                   color="neutral"
                   size="sm"
-                  icon="i-lucide-radio"
+                  icon="i-material-symbols:radio-rounded"
                 >
                   Radio
                 </UButton>
@@ -409,7 +409,7 @@ onMounted(() => {
                     variant="outline"
                     color="neutral"
                     size="sm"
-                    icon="i-lucide-ellipsis"
+                    icon="i-material-symbols:more-horiz"
                     aria-label="More actions"
                   >
                     More
@@ -456,7 +456,7 @@ onMounted(() => {
                     size="xs"
                     variant="ghost"
                     color="neutral"
-                    icon="i-lucide-copy"
+                    icon="i-material-symbols:content-copy-rounded"
                     aria-label="Copy path"
                     @click="copyText(data.song.path, 'Path')"
                   />
@@ -473,7 +473,7 @@ onMounted(() => {
                     size="xs"
                     variant="ghost"
                     color="neutral"
-                    icon="i-lucide-copy"
+                    icon="i-material-symbols:content-copy-rounded"
                     aria-label="Copy Video ID"
                     @click="copyText(data.song.video_id || data.song.ident, 'Video ID')"
                   />
@@ -492,7 +492,7 @@ onMounted(() => {
                 <UInput
                   v-model="candidateQuery"
                   placeholder="Search YouTube Music..."
-                  icon="i-lucide-search"
+                  icon="i-material-symbols:search-rounded"
                   size="sm"
                   class="flex-1"
                 />
@@ -547,7 +547,7 @@ onMounted(() => {
 
           <UEmpty
             v-if="data.jobs.length === 0"
-            icon="i-lucide-download"
+            icon="i-material-symbols:download-rounded"
             title="No download jobs recorded"
             variant="naked"
           />
@@ -567,7 +567,7 @@ onMounted(() => {
                     size="xs"
                     variant="link"
                     color="neutral"
-                    icon="i-lucide-terminal"
+                    icon="i-material-symbols:terminal-rounded"
                     class="px-0"
                   >
                     Download output
@@ -578,7 +578,7 @@ onMounted(() => {
                         size="xs"
                         variant="ghost"
                         color="neutral"
-                        icon="i-lucide-copy"
+                        icon="i-material-symbols:content-copy-rounded"
                         aria-label="Copy download output"
                         class="absolute top-1 right-1"
                         @click="copyText(row.original.error || '', 'Error output')"

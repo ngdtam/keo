@@ -15,8 +15,8 @@ const checking = ref(true)
 const step = ref<1 | 2>(1)
 
 const stepperItems: StepperItem[] = [
-  { title: 'Create account', icon: 'i-lucide-user-plus', value: 1 },
-  { title: 'YouTube Music', icon: 'i-lucide-music', value: 2 },
+  { title: 'Create account', icon: 'i-material-symbols:person-add-outline-rounded', value: 1 },
+  { title: 'YouTube Music', icon: 'i-material-symbols:music-note-rounded', value: 2 },
 ]
 
 const username = ref('admin')

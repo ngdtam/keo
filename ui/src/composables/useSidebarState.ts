@@ -5,14 +5,17 @@ interface SidebarDashboard {
   nav_review_count?: number
   nav_active_jobs_count?: number
   nav_settings_warn?: boolean
+  username?: string
   latest_job_sig?: string
 }
 
 const reviewCount = ref(0)
 const activeJobsCount = ref(0)
 const settingsWarn = ref(false)
+const username = ref('')
 const jobsVersion = ref(0)
 const sseConnected = ref(false)
+const searchOpen = ref(false)
 
 let eventSource: EventSource | null = null
 let lastJobSig: string | null = null
@@ -50,6 +53,7 @@ function connectEvents() {
       reviewCount.value = nextReview
       activeJobsCount.value = nextActive
       settingsWarn.value = Boolean(data.nav_settings_warn)
+      if (data.username) username.value = data.username
       if (lastJobSig !== null && nextSig !== lastJobSig) {
         jobsVersion.value += 1
       }
@@ -78,6 +82,7 @@ export function useSidebarState() {
       reviewCount.value = data.nav_review_count ?? 0
       activeJobsCount.value = data.nav_active_jobs_count ?? 0
       settingsWarn.value = Boolean(data.nav_settings_warn)
+      if (data.username) username.value = data.username
     } catch {
       // 401 redirects to /login; other errors leave prior badge state
     }
@@ -87,12 +92,19 @@ export function useSidebarState() {
     reviewCount.value = count
   }
 
+  function openSearch() {
+    searchOpen.value = true
+  }
+
   return {
     reviewCount,
     activeJobsCount,
     settingsWarn,
+    username,
     jobsVersion,
     sseConnected,
+    searchOpen,
+    openSearch,
     refreshSidebar,
     setReviewCount,
     disconnectEvents,
