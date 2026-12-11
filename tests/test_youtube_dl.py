@@ -154,6 +154,17 @@ def test_write_tags_sets_artist_and_title_and_ignores_bad_files(tmp_path, monkey
     assert fake_tags["_saved"] is True
 
 
+def test_write_tags_is_noop_when_all_fields_empty(tmp_path, monkeypatch):
+    audio = tmp_path / "empty.mp3"
+    audio.write_bytes(b"audio")
+    called = []
+    import mutagen
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: called.append(a))
+
+    write_tags(audio, artist="", title="", album="", album_artist="", track_number=0, disc_number=None)
+    assert called == []
+
+
 def test_build_yt_dlp_args_supports_artist_subfolder_template(tmp_path):
     music_dir = tmp_path / "music"
     args = build_yt_dlp_args(
@@ -207,4 +218,213 @@ def test_fetch_lrclib_lrc_queries_synced_lyrics_and_handles_misses():
 
     assert fetch_lrclib_lrc("Đen", "Lối Nhỏ", opener=failing_opener) is None
     assert fetch_lrclib_lrc("", "Lối Nhỏ", opener=fake_opener) is None
+
+
+def test_build_yt_dlp_args_uses_music_youtube_with_cookies_and_honors_skip_album_art(tmp_path):
+    music_dir = tmp_path / "music"
+    cookie_file = tmp_path / "cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File", encoding="utf-8")
+
+    args = build_yt_dlp_args(
+        "vid123",
+        "Artist",
+        "Title",
+        music_dir,
+        cookie_file=str(cookie_file),
+        skip_album_art=True,
+    )
+    assert args[-1] == "https://music.youtube.com/watch?v=vid123"
+    assert "--embed-thumbnail" not in args
+
+
+def test_fetch_lrclib_lyrics_returns_synced_and_plain():
+    import io
+    import json
+    from keo.youtube_dl import fetch_lrclib_lyrics
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def both_opener(req, timeout=0):
+        return FakeResp(
+            json.dumps({"syncedLyrics": "[00:01.00] Line", "plainLyrics": "Line"}).encode("utf-8")
+        )
+
+    assert fetch_lrclib_lyrics("Đen", "Lối Nhỏ", opener=both_opener) == ("[00:01.00] Line\n", "Line\n")
+
+    def plain_only_opener(req, timeout=0):
+        return FakeResp(json.dumps({"syncedLyrics": "", "plainLyrics": "Plain only"}).encode("utf-8"))
+
+    assert fetch_lrclib_lyrics("Đen", "Lối Nhỏ", opener=plain_only_opener) == (None, "Plain only\n")
+    assert fetch_lrclib_lyrics("", "Lối Nhỏ", opener=both_opener) == (None, None)
+
+
+def test_embed_cover_art_supports_containers_and_guards_invalid_inputs(tmp_path, monkeypatch):
+    import io
+    import mutagen
+    from mutagen.flac import FLAC
+    from mutagen.mp3 import MP3
+    from mutagen.mp4 import MP4, MP4Cover
+    from mutagen.oggopus import OggOpus
+    from keo.youtube_dl import MAX_COVER_BYTES, embed_cover_art
+
+    audio = tmp_path / "song.m4a"
+    audio.write_bytes(b"audio")
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    assert embed_cover_art(audio, "ftp://example.com/a.jpg") is False
+    assert embed_cover_art(audio, "https://example.com/a.jpg", opener=lambda r, timeout=0: (_ for _ in ()).throw(OSError("net"))) is False
+    assert embed_cover_art(audio, "https://example.com/big.jpg", opener=lambda r, timeout=0: FakeResp(b"x" * (MAX_COVER_BYTES + 1))) is False
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"png-data"
+    jpg_bytes = b"\xff\xd8\xff" + b"jpg-data"
+
+    class FakeMP4(MP4):
+        def __init__(self):
+            self.tags = {}
+            self.saved = False
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    class FakeMP3(MP3):
+        def __init__(self):
+            from mutagen.id3 import ID3
+            self.tags = ID3()
+            self.saved = False
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    class FakeFLAC(FLAC):
+        def __init__(self):
+            self.tags = {}
+            self._pics = []
+            self.saved = False
+
+        def clear_pictures(self):
+            self._pics.clear()
+
+        def add_picture(self, pic):
+            self._pics.append(pic)
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    class FakeOpus(OggOpus):
+        def __init__(self):
+            self.tags = {}
+            self.saved = False
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    mp4 = FakeMP4()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: mp4)
+    assert embed_cover_art(audio, "https://cdn.example/c.png", opener=lambda r, timeout=0: FakeResp(png_bytes)) is True
+    assert mp4.saved is True
+    assert mp4.tags["covr"][0].imageformat == MP4Cover.FORMAT_PNG
+    assert bytes(mp4.tags["covr"][0]) == png_bytes
+
+    mp3 = FakeMP3()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: mp3)
+    assert embed_cover_art(audio, "https://cdn.example/c.jpg", opener=lambda r, timeout=0: FakeResp(jpg_bytes)) is True
+    assert mp3.saved is True
+    apics = mp3.tags.getall("APIC")
+    assert len(apics) == 1 and apics[0].mime == "image/jpeg" and apics[0].data == jpg_bytes
+
+    flac = FakeFLAC()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: flac)
+    assert embed_cover_art(audio, "https://cdn.example/c.jpg", opener=lambda r, timeout=0: FakeResp(jpg_bytes)) is True
+    assert flac.saved is True and len(flac._pics) == 1 and flac._pics[0].data == jpg_bytes
+
+    opus = FakeOpus()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: opus)
+    assert embed_cover_art(audio, "https://cdn.example/c.png", opener=lambda r, timeout=0: FakeResp(png_bytes)) is True
+    assert opus.saved is True and "metadata_block_picture" in opus.tags
+
+
+def test_embed_lyrics_supports_containers_and_ignores_blank_or_bad(tmp_path, monkeypatch):
+    import mutagen
+    from mutagen.id3 import ID3
+    from mutagen.mp3 import MP3
+    from mutagen.mp4 import MP4
+    from mutagen.oggopus import OggOpus
+    from keo.youtube_dl import embed_lyrics
+
+    audio = tmp_path / "song.m4a"
+    audio.write_bytes(b"not-audio")
+    assert embed_lyrics(audio, "   ") is False
+    assert embed_lyrics(audio, "Line 1\n") is False
+
+    class FakeMP4(MP4):
+        def __init__(self):
+            self.tags = {}
+            self.saved = False
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    class FakeMP3(MP3):
+        def __init__(self):
+            self.tags = ID3()
+            self.saved = False
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    class FakeOpus(OggOpus):
+        def __init__(self):
+            self.tags = {}
+            self.saved = False
+
+        def save(self, *a, **kw):
+            self.saved = True
+
+    mp4 = FakeMP4()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: mp4)
+    assert embed_lyrics(audio, "Line 1\n") is True
+    assert mp4.tags["\xa9lyr"] == ["Line 1\n"] and mp4.saved is True
+
+    mp3 = FakeMP3()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: mp3)
+    assert embed_lyrics(audio, "Line 2\n") is True
+    assert mp3.tags.getall("USLT")[0].text == "Line 2\n" and mp3.saved is True
+
+    opus = FakeOpus()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: opus)
+    assert embed_lyrics(audio, "Line 3\n") is True
+    assert opus.tags["lyrics"] == ["Line 3\n"] and opus.saved is True
+
+
+def test_build_yt_dlp_args_wires_sponsorblock_restrict_proxy_ffmpeg_and_extra_args(tmp_path):
+    music_dir = tmp_path / "music"
+    args = build_yt_dlp_args(
+        "vid123",
+        "Artist",
+        "Title",
+        music_dir,
+        sponsor_block=True,
+        restrict="strict",
+        proxy="http://127.0.0.1:8888",
+        ffmpeg_args="-b:a 192k",
+        yt_dlp_args="--force-ipv4 --sleep-interval 1",
+    )
+    assert "--sponsorblock-remove" in args
+    assert args[args.index("--sponsorblock-remove") + 1] == "music_offtopic"
+    assert "--restrict-filenames" in args
+    assert args[args.index("--proxy") + 1] == "http://127.0.0.1:8888"
+    assert args[args.index("--postprocessor-args") + 1] == "ffmpeg:-b:a 192k"
+    assert "--force-ipv4" in args
+    assert "--sleep-interval" in args and "1" in args
 

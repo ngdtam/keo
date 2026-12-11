@@ -156,7 +156,7 @@ def _has_cover(path: Path) -> bool:
 
 
 def _sync_spotify_tags(library: Library, song: object, path: Path, easy: EasyTags | None = None) -> None:
-    if not getattr(song, "spotify_id", None):
+    if not getattr(song, "spotify_id", None) or getattr(song, "mb_release_group_id", None):
         return
     if easy is None:
         easy = _read_easy_tags(path)
@@ -243,11 +243,8 @@ def scan_file(
     artist, title = _fallback_artist_title(path, easy)
     song = library.upsert_scanned_song(artist, title, path_str, album=easy.album or "")
     raw_cover: bool | None = None
-    if song.spotify_id is None or cover_checker is _has_cover:
-        recovered_id, raw_cover = _read_raw_meta(path, need_cover=(cover_checker is _has_cover))
-        if song.spotify_id is None and recovered_id:
-            library.set_song_spotify_id(song.id, recovered_id)
-            song = library.get_song(song.id) or song
+    if cover_checker is _has_cover:
+        _, raw_cover = _read_raw_meta(path, need_cover=True)
     is_new = song.id not in existing_ids
     existing_ids.add(song.id)
     _cache_song(

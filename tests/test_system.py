@@ -15,19 +15,17 @@ from keo.system import (
 from tests.fakes import FakeCatalog, FakeSpotdl
 
 
-def test_backup_data_copies_db_archive_config_and_rotates(tmp_path):
+def test_backup_data_copies_db_config_and_rotates(tmp_path):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    lib = Library(data_dir / "keo.db", data_dir / "archive.txt")
+    lib = Library(data_dir / "keo.db")
     lib.mark_owned("v1", "Artist", "Song", "sp1")
-    (data_dir / "archive.txt").write_text("https://open.spotify.com/track/sp1\n", encoding="utf-8")
     cfg = tmp_path / "keo.toml"
     cfg.write_text('format = "opus"\n', encoding="utf-8")
 
     for day in (1, 2, 3, 4, 5):
         out = backup_data(data_dir, cfg, keep=4, today=date(2026, 11, day))
         assert (out / "keo.db").is_file()
-        assert (out / "archive.txt").is_file()
         assert (out / "keo.toml").is_file()
 
     backups = sorted((data_dir / "backups").iterdir())
@@ -62,7 +60,7 @@ def test_run_health_checks_reports_music_tools_and_pull(tmp_path):
     checks = run_health_checks(services)
     text = "\n".join(msg for _, msg in checks)
     assert "Music folder" in text
-    assert "spotdl" in text.lower()
+    assert "spotdl" not in text.lower()
     assert "yt-dlp" in text.lower()
     assert "ytmusicapi" in text.lower()
     assert "mediainfo" in text.lower()
@@ -73,13 +71,11 @@ def test_check_package_updates_compares_pypi_versions():
     versions = {
         "yt-dlp": "2026.10.21",
         "ytmusicapi": "1.12.4",
-        "spotdl": "4.6.0",
         "pymediainfo": "7.0.1",
     }
     latest = {
         "yt-dlp": "2026.11.01",
         "ytmusicapi": "1.12.4",
-        "spotdl": "4.6.0",
         "pymediainfo": "7.0.2",
     }
     result = check_package_updates(
@@ -88,6 +84,5 @@ def test_check_package_updates_compares_pypi_versions():
     )
     assert result["yt-dlp"] == ("2026.10.21", "2026.11.01", True)
     assert result["ytmusicapi"] == ("1.12.4", "1.12.4", False)
-    assert result["spotdl"] == ("4.6.0", "4.6.0", False)
     assert result["pymediainfo"] == ("7.0.1", "7.0.2", True)
 

@@ -85,30 +85,10 @@ def test_a_normal_format_works_without_a_cookie_file():
     assert apply_choice(SpotdlSettings(), "format", "ogg").format == "ogg"
 
 
-def test_the_last_audio_source_and_lyrics_source_stay():
-    with pytest.raises(ConfigError, match="audio"):
-        apply_choice(SpotdlSettings(), "audio", "youtube-music")
-    with pytest.raises(ConfigError, match="lyrics"):
-        apply_choice(SpotdlSettings(lyrics=("genius",)), "lyrics", "genius")
-
-
-def test_an_audio_source_can_be_added_and_removed():
-    added = apply_choice(SpotdlSettings(), "audio", "youtube")
-    assert added.audio == ("youtube-music", "youtube")
-    assert apply_choice(added, "audio", "youtube").audio == ("youtube-music",)
-
-
-def test_synced_lrc_needs_synced_lyrics():
-    with pytest.raises(ConfigError, match="synced"):
-        apply_choice(SpotdlSettings(), "generate_lrc", "true")
-    ready = apply_choice(SpotdlSettings(), "lyrics", "synced")
-    assert apply_choice(ready, "generate_lrc", "true").generate_lrc is True
-
-
-def test_removing_synced_while_lrc_is_on_is_refused():
-    settings = replace(SpotdlSettings(), lyrics=("synced", "genius"), generate_lrc=True)
-    with pytest.raises(ConfigError, match="synced"):
-        apply_choice(settings, "lyrics", "synced")
+def test_generate_lrc_can_be_toggled_directly():
+    enabled = apply_choice(SpotdlSettings(), "generate_lrc", "true")
+    assert enabled.generate_lrc is True
+    assert apply_choice(enabled, "generate_lrc", "false").generate_lrc is False
 
 
 def test_secret_settings_are_not_buttons():

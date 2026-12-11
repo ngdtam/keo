@@ -216,7 +216,51 @@ def test_refresh_and_scan_sync_spotify_song_metadata_from_embedded_tags(library,
     assert updated.album == "Single"
 
 
-def test_scan_recovers_spotify_id_from_woas_tag(library, tmp_path, monkeypatch):
+def test_refresh_song_cache_preserves_artist_and_title_for_release_group_song(library, tmp_path, monkeypatch):
+    import types
+    import mutagen
+    from keo.scan import refresh_song_cache
+
+    music = tmp_path / "music"
+    music.mkdir()
+    audio = music / "SOOBIN - Heyyy.m4a"
+    audio.write_bytes(b"audio")
+    rg_song = library.add_to_library(
+        "SOOBIN",
+        "Heyyy",
+        album="BẬT NÓ LÊN",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="mb:3630989632",
+        track_number=8,
+        disc_number=1,
+    )
+    library.set_song_spotify_id(rg_song.id, "sp_heyyy")
+    library.set_audio_path("sp_heyyy", str(audio))
+
+    monkeypatch.setattr(
+        mutagen,
+        "File",
+        lambda *a, **kw: types.SimpleNamespace(
+            tags={
+                "artist": ["SOOBIN Hoàng Sơn"],
+                "title": ["Heyyy (Single Version)"],
+                "album": ["Heyyy"],
+                "albumartist": ["Other"],
+                "tracknumber": ["1/1"],
+            }
+        ),
+    )
+    refresh_song_cache(library, "spotify", "sp_heyyy", audio, audio_loader=lambda p: None, cover_checker=lambda p: False)
+    updated = library.get_song(rg_song.id)
+    assert updated is not None
+    assert updated.artist == "SOOBIN"
+    assert updated.title == "Heyyy"
+    assert updated.album == "BẬT NÓ LÊN"
+    assert updated.track_number == 8
+
+
+def test_scan_ignores_woas_spotify_id_tag_while_reading_cover(library, tmp_path, monkeypatch):
     import types
     import mutagen
 
@@ -235,7 +279,7 @@ def test_scan_recovers_spotify_id_from_woas_tag(library, tmp_path, monkeypatch):
     monkeypatch.setattr(mutagen, "File", fake_file)
     scan(music, library, audio_loader=lambda p: None, cover_checker=lambda p: False)
     song = library.list_songs()[0]
-    assert song.spotify_id == "4uLU6hMCjMI75M1A2tKUQC"
+    assert song.spotify_id is None
 
 
 def test_scan_extracts_album_artist_track_and_disc_numbers(library, tmp_path, monkeypatch):

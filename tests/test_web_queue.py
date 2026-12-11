@@ -2,7 +2,6 @@ import pytest
 
 from keo.records import HistoryItem
 from keo.web.routes_queue import format_job_time
-from tests.fakes import QUERY, candidate
 
 URL = "https://open.spotify.com/track/sp1"
 
@@ -42,7 +41,6 @@ def test_review_tap_downloads_the_stored_candidate_without_a_new_lookup(client, 
     assert response.status_code == 200
     job = response.json()["job"]
     assert (job["source"], job["spotify_url"]) == ("review", URL)
-    assert spotdl.lookups == []
 
 
 def test_review_tap_without_spotify_url_enqueues_review_job(client, auth, library):
@@ -199,13 +197,11 @@ def test_library_and_job_retry_refuse_and_leave_the_failed_job(client, auth, lib
     )
     library.finish(job.id, ok=False, error="boom")
     library.mark_owned("vid1", "A", "Song", "sp1")
-    library._archive_path.write_text(URL + "\n")
     spotify = client.post("/api/library/spotify/sp1/download", headers=auth)
     assert spotify.status_code == 409
     assert spotify.json()["detail"] == MISSING_LINE
     assert library.has_spotify("sp1")
     assert library.is_owned_spotify("sp1")
-    assert URL in library._archive_path.read_text()
     assert library.get_job(job.id).status == "failed"
     video = library.enqueue("vid2", "Đen", "No Match", source="manual")
     library.finish(video.id, ok=False, error="boom")
@@ -249,7 +245,6 @@ def test_history_pull_triggers_background_pull(client, auth, catalog, library, w
     import logging
     caplog.set_level(logging.INFO)
     catalog.history_items = [HistoryItem("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "Today")]
-    spotdl.candidates[QUERY] = candidate()
     response = client.post("/api/history/pull", headers=auth)
     assert response.status_code == 202
     assert response.json() == {"status": "checking"}

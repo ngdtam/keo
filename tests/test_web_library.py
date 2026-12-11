@@ -1,7 +1,7 @@
+import subprocess
 from pathlib import Path
 
 from keo.audio_info import AudioView
-from keo.spotdl_cmd import DownloadResult
 from keo.jobs import Worker
 
 URL = "https://open.spotify.com/track/sp1"
@@ -76,12 +76,10 @@ def test_delete_clears_the_file_and_the_lock(logged_in, library, worker, tmp_pat
     audio.write_bytes(b"song")
     audio.with_suffix(".lrc").write_text("words", encoding="utf-8")
     library.set_audio_path("sp1", str(audio))
-    library._archive_path.write_text(URL + "\n", encoding="utf-8")
     response = logged_in.delete("/api/library/spotify/sp1")
     assert response.status_code == 200
     assert not audio.exists()
     assert not audio.with_suffix(".lrc").exists()
-    assert URL not in library._archive_path.read_text(encoding="utf-8")
     assert library.get_job(1) is not None
     assert logged_in.get("/api/library").json()["rows"][0]["label"] == "Missing"
     assert worker.submit("vid1", "A", "Song", spotify_url=URL, spotify_id="sp1") is not None
@@ -113,13 +111,11 @@ def test_remove_from_library_drops_the_card(logged_in, library, tmp_path):
     audio.write_bytes(b"song")
     audio.with_suffix(".lrc").write_text("words", encoding="utf-8")
     library.set_audio_path("sp1", str(audio))
-    library._archive_path.write_text(URL + "\n", encoding="utf-8")
     other = library.enqueue("vid2", "B", "Other Song", source="manual", spotify_id="sp2", spotify_url=URL)
     response = logged_in.delete("/api/library/spotify/sp1?scope=library")
     assert response.status_code == 200
     assert not audio.exists()
     assert not audio.with_suffix(".lrc").exists()
-    assert URL not in library._archive_path.read_text(encoding="utf-8")
     assert library.get_job(job.id) is None
     assert library.get_job(other.id) is not None
     titles = [r["title"] for r in logged_in.get("/api/library").json()["rows"]]
@@ -174,22 +170,22 @@ def test_dashboard_links_a_failed_song(logged_in, library):
     job = library.enqueue("vid1", "Đen", "Broken", source="manual", spotify_id="sp9", spotify_url=URL)
     library.finish(job.id, ok=False, error="boom")
     attention = logged_in.get("/api/dashboard").json()["attention"]
-    assert attention == [{"href": "/library/spotify/sp9", "artist": "Đen", "title": "Broken"}]
+    assert attention == [{"href": "/library/video/vid1", "artist": "Đen", "title": "Broken"}]
 
 
 def test_download_stores_one_new_file(library, spotdl, tmp_path, cookies):
     music = tmp_path / "music"
     music.mkdir()
 
-    def download(url, spotify_id, **kwargs):
-        (music / "A - Song.opus").write_bytes(b"song")
-        return DownloadResult(True, "")
+    def ok_yt(args, **kwargs):
+        out = music / "A - Song.mp3"
+        out.write_bytes(b"song")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
 
-    spotdl.download = download
-    worker = Worker(library, spotdl, music, cookies=cookies)
-    worker.submit("vid1", "A", "Song", spotify_url=URL, spotify_id="sp1")
+    worker = Worker(library, spotdl, music, cookies=cookies, youtube_runner=ok_yt)
+    worker.submit("vid1", "A", "Song")
     assert worker.run_once()
-    assert library.audio_path("sp1") == str(music / "A - Song.opus")
+    assert library.audio_path("vid1") == str(music / "A - Song.mp3")
 
 
 def _file(library, tmp_path):
@@ -248,11 +244,16 @@ def test_missing_probe_leaves_the_labels_out(logged_in, library, tmp_path, monke
 def test_download_stores_nothing_when_no_file_appears(library, spotdl, tmp_path, cookies):
     music = tmp_path / "music"
     music.mkdir()
-    spotdl.download = lambda url, spotify_id, **kwargs: DownloadResult(True, "")
-    worker = Worker(library, spotdl, music, cookies=cookies)
-    worker.submit("vid1", "A", "Song", spotify_url=URL, spotify_id="sp1")
+    worker = Worker(
+        library,
+        spotdl,
+        music,
+        cookies=cookies,
+        youtube_runner=lambda args, **kwargs: subprocess.CompletedProcess(args, 0, stdout="", stderr=""),
+    )
+    worker.submit("vid1", "A", "Song")
     assert worker.run_once()
-    assert library.audio_path("sp1") is None
+    assert library.audio_path("vid1") is None
 
 
 def test_red_spotify_card_has_a_download_button(logged_in, library):
@@ -302,7 +303,6 @@ def test_download_retries_a_failed_job_and_clears_the_lock(client, auth, library
         "vid1", "A", "Song", source="manual", spotify_id="sp1", spotify_url=URL,
     )
     library.finish(job.id, ok=False, error="boom")
-    library._archive_path.write_text(URL + "\n", encoding="utf-8")
     response = client.post("/api/library/spotify/sp1/download", headers=auth)
     assert response.status_code == 200
     body = response.json()
@@ -311,7 +311,6 @@ def test_download_retries_a_failed_job_and_clears_the_lock(client, auth, library
     assert len(library.list_jobs()) == 1
     assert library.has_spotify("sp1") is True
     assert library.get_song_by_identifier("spotify", "sp1").audio_path is None
-    assert "sp1" not in library._archive_path.read_text(encoding="utf-8")
 
 
 def test_download_of_a_queued_song_returns_that_job(client, auth, library):
@@ -350,7 +349,6 @@ def test_download_queues_a_succeeded_song_whose_file_is_gone(client, auth, libra
         "vid1", "A", "Song", source="manual", spotify_id="sp1", spotify_url=URL,
     )
     library.finish(job.id, ok=True)
-    library._archive_path.write_text(URL + "\n", encoding="utf-8")
     response = client.post("/api/library/spotify/sp1/download", headers=auth)
     assert response.status_code == 200
     body = response.json()["job"]
@@ -361,7 +359,6 @@ def test_download_queues_a_succeeded_song_whose_file_is_gone(client, auth, libra
     assert body["source"] == "library"
     assert library.has_spotify("sp1") is True
     assert library.get_song_by_identifier("spotify", "sp1").audio_path is None
-    assert "sp1" not in library._archive_path.read_text(encoding="utf-8")
 
 
 def test_download_refuses_when_another_song_owns_the_title(client, auth, library, tmp_path):
@@ -1772,4 +1769,72 @@ def test_library_stream_supports_byte_ranges_and_sse_events(logged_in, library, 
     assert "event: state" in ev.text
     assert '"nav_review_count":1' in ev.text
     assert '"nav_active_jobs_count":1' in ev.text
+
+
+def test_sync_album_from_deezer_stamps_tags_on_existing_files_and_skips_bookmarked(
+    logged_in, library, musicbrainz, tmp_path, monkeypatch
+):
+    from keo.deezer import MBTrack
+
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    f1 = music / "SOOBIN - Heyyy.m4a"
+    f1.write_bytes(b"audio-bytes")
+
+    s1 = library.add_to_library(
+        "SOOBIN",
+        "Heyyy",
+        album="Heyyy",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="mb:t1",
+        track_number=1,
+        disc_number=1,
+    )
+    library.set_audio_cache(s1.id, audio_path=str(f1), mtime=1.0, size=11, card="AAC", details=(), has_cover=True)
+    # Restore canonical album in DB (as v17 migration did) while file on disk still holds stale tags
+    with library._lock, library._db:
+        library._db.execute(
+            "UPDATE songs SET album = ?, track_number = ?, album_artist = ? WHERE id = ?",
+            ("BẬT NÓ LÊN", 8, "SOOBIN", s1.id),
+        )
+
+    musicbrainz.release_tracks["847776962"] = [
+        MBTrack("t1", "Heyyy", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 8, 9, ""),
+        MBTrack("t2", "Luật Anh", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 9, 9, ""),
+    ]
+
+    stamped = []
+    refreshed = []
+
+    def fake_write_tags(path, **kw):
+        stamped.append((path, kw))
+        path.write_bytes(b"audio-bytes-tagged")
+
+    monkeypatch.setattr("keo.web.routes_library.write_tags", fake_write_tags)
+    monkeypatch.setattr(
+        "keo.web.routes_library.refresh_song_cache",
+        lambda lib, kind, ident, path: refreshed.append((kind, ident, path)),
+    )
+
+    res = logged_in.post(
+        "/api/library/albums/sync",
+        json={"rg_id": "847776962", "album": "BẬT NÓ LÊN", "artist": "SOOBIN"},
+    )
+    assert res.status_code == 200
+    assert res.json() == {"found": True, "rg_id": "847776962", "album": "BẬT NÓ LÊN", "added": 2}
+    assert stamped == [
+        (
+            f1,
+            {
+                "artist": "SOOBIN",
+                "title": "Heyyy",
+                "album": "BẬT NÓ LÊN",
+                "album_artist": "SOOBIN",
+                "track_number": 8,
+                "disc_number": 1,
+            },
+        )
+    ]
+    assert refreshed == [("song", str(s1.id), f1)]
 

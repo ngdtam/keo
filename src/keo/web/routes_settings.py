@@ -1,4 +1,4 @@
-"""Settings page: auth-file check and one spotDL button at a time."""
+"""Settings page: auth-file check and one download setting button at a time."""
 
 from __future__ import annotations
 
@@ -10,13 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from keo.config import (
-    ALBUM_TYPES,
-    AUDIO_PROVIDERS,
     BITRATES,
     BUTTONS,
     CHARTS_COUNTRIES,
     FORMATS,
-    LYRICS_PROVIDERS,
     RECYCLE_DAYS,
     RESTRICT,
     ConfigError,
@@ -53,21 +50,14 @@ def _settings_error(detail: str) -> JSONResponse:
 _CHOICES = (
     ("Format", "format", FORMATS),
     ("Bitrate", "bitrate", BITRATES),
-    ("Audio", "audio", AUDIO_PROVIDERS),
-    ("Lyrics", "lyrics", LYRICS_PROVIDERS),
-    ("Album type", "album_type", ALBUM_TYPES),
     ("Filename restrict", "restrict", RESTRICT),
 )
 _FLAG_TITLES = (
     ("Sponsor block", "sponsor_block"),
     ("Synced LRC file", "generate_lrc"),
     ("Skip album art", "skip_album_art"),
-    ("Only verified results", "only_verified_results"),
-    ("Don't filter results", "dont_filter_results"),
-    ("Skip explicit", "skip_explicit"),
-    ("Preload", "preload"),
 )
-_EMPTY_LABELS = {"album_type": "any", "restrict": "default"}
+_EMPTY_LABELS = {"restrict": "default"}
 
 
 def _label(name: str, value: str) -> str:
@@ -89,11 +79,7 @@ def _group(settings: SpotdlSettings, ready: bool, title: str, name: str, choices
             if isinstance(current, bool)
             else current == value
         )
-        disabled = (is_premium(name, value) and not ready) or (
-            isinstance(current, tuple) and selected and len(current) == 1
-        )
-        if name == "generate_lrc" and value == "true" and "synced" not in settings.lyrics:
-            disabled = True
+        disabled = is_premium(name, value) and not ready
         buttons.append(
             {
                 "name": name,

@@ -342,8 +342,8 @@ def _dashboard_stats(services) -> dict:
         if job.status not in {"queued", "running", "failed"}:
             continue
         href = (
-            f"/library/spotify/{job.spotify_id}" if job.spotify_id
-            else f"/library/video/{job.video_id}"
+            f"/library/video/{job.video_id}" if job.video_id
+            else f"/library/spotify/{job.spotify_id}"
         )
         if href in seen:
             continue

@@ -3,7 +3,6 @@ from zoneinfo import ZoneInfo
 
 from keo.history import Scheduler, is_due, run_pull
 from keo.records import HistoryItem
-from tests.fakes import QUERY, candidate
 
 ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 NIGHT = datetime(2026, 11, 7, 23, 0, tzinfo=ZONE)
@@ -31,7 +30,6 @@ def test_unowned_played_song_goes_directly_to_review(catalog, library, worker, s
     assert row.reason == "pending"
     assert row.source_type == "history"
     assert row.source_label == "Today"
-    assert spotdl.lookups == []
 
 
 def test_single_play_today_qualifies_for_review(catalog, library, worker, spotdl):
@@ -44,7 +42,6 @@ def test_plays_from_older_shelves_do_not_count(catalog, library, worker, spotdl)
     catalog.history_items = plays(count=5, label="Last week")
     pull(catalog, library, worker, spotdl)
     assert library.get_review("vid1") is None
-    assert spotdl.lookups == []
 
 
 def test_plays_from_yesterday_and_this_week_qualify(catalog, library, worker, spotdl):
@@ -55,7 +52,6 @@ def test_plays_from_yesterday_and_this_week_qualify(catalog, library, worker, sp
     pull(catalog, library, worker, spotdl)
     assert library.get_review("vid1") is not None
     assert library.get_review("vid2") is not None
-    assert spotdl.lookups == []
 
 
 def test_run_pull_logs_activity(catalog, library, worker, spotdl, caplog):
@@ -123,7 +119,6 @@ def test_owned_song_is_skipped(catalog, library, worker, spotdl):
     library.add_review("vid1", "Sơn Tùng M-TP", "Lạc Trôi", reason="pending")
     catalog.history_items = plays()
     pull(catalog, library, worker, spotdl)
-    assert spotdl.lookups == []
     assert library.get_review("vid1") is None
 
 
@@ -131,7 +126,6 @@ def test_song_with_an_active_job_is_skipped(catalog, library, worker, spotdl):
     worker.submit("vid1", "Sơn Tùng M-TP", "Lạc Trôi")
     catalog.history_items = plays()
     pull(catalog, library, worker, spotdl)
-    assert spotdl.lookups == []
 
 
 def test_multiple_unowned_songs_are_all_added_to_review(catalog, library, worker, spotdl):
@@ -153,7 +147,6 @@ def test_failed_history_call_changes_nothing(catalog, library, worker, spotdl):
 def test_existing_review_row_is_kept_on_another_weak_match(catalog, library, worker, spotdl):
     library.add_review("vid1", "Sơn Tùng M-TP", "Lạc Trôi", reason="no_metadata")
     catalog.history_items = plays()
-    spotdl.candidates[QUERY] = candidate(name="Một Bài Khác", artist="Ai Đó")
     pull(catalog, library, worker, spotdl)
     assert library.get_review("vid1").reason == "no_metadata"
 

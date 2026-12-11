@@ -26,9 +26,10 @@ from keo.recycle import (
     move_to_recycle,
     restore_from_recycle,
 )
-from keo.scan import organize_library, plan_organize, scan
+from keo.scan import organize_library, plan_organize, refresh_song_cache, scan
 from keo.web.deps import get_services, require_api, require_download, require_page
 from keo.web.routes_queue import _detail, format_job_time, queued
+from keo.youtube_dl import write_tags
 
 router = APIRouter(tags=["Library"])
 PAGE = {"dependencies": [Depends(require_page)]}
@@ -69,10 +70,10 @@ def _groups(jobs: list[Job]) -> list[tuple[tuple[str, str], list[Job]]]:
 
 
 def _song_key(song: Song) -> tuple[str, str]:
-    if song.spotify_id:
-        return ("spotify", song.spotify_id)
     if song.video_id:
         return ("video", song.video_id)
+    if song.spotify_id:
+        return ("spotify", song.spotify_id)
     return ("song", str(song.id))
 
 
@@ -346,6 +347,11 @@ def _collect_rows(services) -> list[SimpleNamespace]:
             alt_key = key_by_video[song.video_id]
             seen.add(alt_key)
             matched_jobs.extend(jobs_by_key.get(alt_key, []))
+        if song.spotify_id:
+            sp_key = ("spotify", song.spotify_id)
+            if sp_key not in seen and sp_key in jobs_by_key:
+                seen.add(sp_key)
+                matched_jobs.extend(jobs_by_key[sp_key])
         for alt_key in keys_by_name.get((song.artist_key, song.title_key), ()):
             if alt_key not in seen:
                 seen.add(alt_key)
@@ -939,19 +945,32 @@ def _bookmark_deezer_tracks(
     for tr in fetched:
         tr_artist = tr.artist or fallback_artist
         tr_vid = synthetic_mb_id(tr_artist, tr.title, tr.recording_id)
-        added.append(
-            services.library.add_to_library(
-                tr_artist,
-                tr.title,
-                album=tr.album or album_name or None,
-                album_type=tr.album_type or album_type,
-                mb_release_group_id=tr.rg_id or rg_id or None,
-                video_id=tr_vid,
-                cover_url=tr.cover_url or cover_url,
-                track_number=tr.track_number,
-                disc_number=tr.disc_number,
-            )
+        song = services.library.add_to_library(
+            tr_artist,
+            tr.title,
+            album=tr.album or album_name or None,
+            album_type=tr.album_type or album_type,
+            mb_release_group_id=tr.rg_id or rg_id or None,
+            video_id=tr_vid,
+            cover_url=tr.cover_url or cover_url,
+            track_number=tr.track_number,
+            disc_number=tr.disc_number,
         )
+        if song.audio_path:
+            audio_path = Path(song.audio_path)
+            if audio_path.is_file() and (services.music_dir is None or inside_music(services.music_dir, audio_path)):
+                write_tags(
+                    audio_path,
+                    artist=song.artist,
+                    title=song.title,
+                    album=song.album or "",
+                    album_artist=song.album_artist or "",
+                    track_number=song.track_number,
+                    disc_number=song.disc_number,
+                )
+                refresh_song_cache(services.library, "song", str(song.id), audio_path)
+                song = services.library.get_song(song.id) or song
+        added.append(song)
     return added
 
 

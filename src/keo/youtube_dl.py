@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
+import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import threading
 import urllib.parse
@@ -16,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 from keo.match import is_synthetic_id
-from keo.spotdl_cmd import run_tracked_subprocess, terminate_proc
 
 log = logging.getLogger(__name__)
 _ACTIVE_PROC_LOCK = threading.Lock()
@@ -45,6 +48,73 @@ LRCLIB_TIMEOUT_SECONDS = 8
 class DownloadResult:
     ok: bool
     output: str
+
+
+def terminate_proc(proc: subprocess.Popen[str] | None) -> None:
+    """Terminate an active subprocess (and its POSIX process group) safely."""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        if os.name != "nt":
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        else:
+            proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name != "nt":
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            else:
+                proc.kill()
+        except OSError:
+            pass
+
+
+def run_tracked_subprocess(
+    args: list[str],
+    *,
+    timeout: int,
+    env: dict[str, str] | None = None,
+    runner: Runner = subprocess.run,
+    on_proc: Callable[[subprocess.Popen[str] | None], None] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Execute *args* using *runner*, or via Popen with process-group cleanup when using default runner."""
+    if runner is not subprocess.run:
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "timeout": timeout,
+            "check": False,
+        }
+        if env is not None:
+            kwargs["env"] = env
+        return runner(args, **kwargs)
+    proc = subprocess.Popen(
+        args,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        start_new_session=(os.name != "nt"),
+    )
+    if on_proc is not None:
+        on_proc(proc)
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        terminate_proc(proc)
+        try:
+            proc.communicate(timeout=1)
+        except Exception:
+            pass
+        raise
+    finally:
+        if on_proc is not None:
+            on_proc(None)
+    return subprocess.CompletedProcess(args, proc.returncode, stdout or "", stderr or "")
 
 
 def sanitize_filename(name: str) -> str:
@@ -92,6 +162,15 @@ def write_tags(
     track_number: int | None = None,
     disc_number: int | None = None,
 ) -> None:
+    if not any((
+        artist,
+        title,
+        album,
+        album_artist,
+        track_number is not None and track_number > 0,
+        disc_number is not None and disc_number > 0,
+    )):
+        return
     try:
         import mutagen
         audio = mutagen.File(path, easy=True)
@@ -158,6 +237,12 @@ def build_yt_dlp_args(
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
     max_duration: int = 0,
+    skip_album_art: bool = False,
+    sponsor_block: bool = False,
+    ffmpeg_args: str = "",
+    restrict: str = "",
+    proxy: str = "",
+    yt_dlp_args: str = "",
 ) -> list[str]:
     filename = format_output_template(
         output_template, artist, title, max_length=max_filename_length
@@ -170,6 +255,7 @@ def build_yt_dlp_args(
     else:
         audio_quality = b
 
+    has_cookies = bool(cookie_file and Path(cookie_file).is_file())
     binary = shutil.which("yt-dlp") or "yt-dlp"
     args = [
         binary,
@@ -186,18 +272,33 @@ def build_yt_dlp_args(
         "--audio-format", audio_format,
         "--audio-quality", audio_quality,
         "--embed-metadata",
-        "--embed-thumbnail",
-        "-o", template_path,
     ])
-    if cookie_file and Path(cookie_file).is_file():
+    if not skip_album_art:
+        args.append("--embed-thumbnail")
+    if sponsor_block:
+        args.extend(["--sponsorblock-remove", "music_offtopic"])
+    if restrict in ("strict", "ascii"):
+        args.append("--restrict-filenames")
+    if proxy and proxy.strip():
+        args.extend(["--proxy", proxy.strip()])
+    if ffmpeg_args and ffmpeg_args.strip():
+        args.extend(["--postprocessor-args", f"ffmpeg:{ffmpeg_args.strip()}"])
+    if yt_dlp_args and yt_dlp_args.strip():
+        try:
+            args.extend(shlex.split(yt_dlp_args.strip()))
+        except ValueError:
+            log.debug("Ignoring malformed yt_dlp_args: %s", yt_dlp_args)
+    args.extend(["-o", template_path])
+    if has_cookies:
         args.extend(["--cookies", str(cookie_file)])
     if max_duration > 0:
         args.extend(["--match-filter", f"duration <= {max_duration}"])
-    target = (
-        f"ytsearch1:{artist} - {title}"
-        if not video_id or is_synthetic_id(video_id)
-        else f"https://www.youtube.com/watch?v={video_id}"
-    )
+    if not video_id or is_synthetic_id(video_id):
+        target = f"ytsearch1:{artist} - {title}"
+    elif has_cookies:
+        target = f"https://music.youtube.com/watch?v={video_id}"
+    else:
+        target = f"https://www.youtube.com/watch?v={video_id}"
     args.append(target)
     return args
 
@@ -214,6 +315,12 @@ def download_youtube_audio(
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
     max_duration: int = 0,
+    skip_album_art: bool = False,
+    sponsor_block: bool = False,
+    ffmpeg_args: str = "",
+    restrict: str = "",
+    proxy: str = "",
+    yt_dlp_args: str = "",
     runner: Runner = subprocess.run,
 ) -> DownloadResult:
     args = build_yt_dlp_args(
@@ -227,6 +334,12 @@ def download_youtube_audio(
         output_template=output_template,
         max_filename_length=max_filename_length,
         max_duration=max_duration,
+        skip_album_art=skip_album_art,
+        sponsor_block=sponsor_block,
+        ffmpeg_args=ffmpeg_args,
+        restrict=restrict,
+        proxy=proxy,
+        yt_dlp_args=yt_dlp_args,
     )
     music_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -259,19 +372,128 @@ def read_audio_duration(path: Path) -> float | None:
     return None
 
 
-def fetch_lrclib_lrc(
+MAX_COVER_BYTES = 5 * 1024 * 1024
+
+
+def embed_cover_art(
+    path: Path,
+    cover_url: str,
+    *,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> bool:
+    """Download ``cover_url`` and embed it as album artwork on ``path``."""
+    url = (cover_url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return False
+    req = urllib.request.Request(url, headers={"User-Agent": LRCLIB_USER_AGENT})
+    try:
+        with opener(req, timeout=15) as resp:
+            data = resp.read(MAX_COVER_BYTES + 1)
+    except Exception:
+        log.debug("Could not fetch cover art from %s", url, exc_info=True)
+        return False
+    if not data or len(data) > MAX_COVER_BYTES:
+        return False
+
+    is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
+    mime = "image/png" if is_png else "image/jpeg"
+    try:
+        import mutagen
+        from mutagen.flac import FLAC, Picture
+        from mutagen.id3 import APIC
+        from mutagen.mp3 import MP3
+        from mutagen.mp4 import MP4, MP4Cover
+        from mutagen.oggopus import OggOpus
+        from mutagen.oggvorbis import OggVorbis
+
+        audio = mutagen.File(str(path))
+        if audio is None:
+            return False
+        if isinstance(audio, MP4):
+            if audio.tags is None:
+                audio.add_tags()
+            fmt = MP4Cover.FORMAT_PNG if is_png else MP4Cover.FORMAT_JPEG
+            audio.tags["covr"] = [MP4Cover(data, imageformat=fmt)]
+        elif isinstance(audio, MP3):
+            if audio.tags is None:
+                audio.add_tags()
+            audio.tags.delall("APIC")
+            audio.tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
+        elif isinstance(audio, FLAC) or hasattr(audio, "add_picture"):
+            pic = Picture()
+            pic.type = 3
+            pic.mime = mime
+            pic.data = data
+            audio.clear_pictures()
+            audio.add_picture(pic)
+        elif isinstance(audio, (OggOpus, OggVorbis)):
+            if audio.tags is None:
+                audio.add_tags()
+            pic = Picture()
+            pic.type = 3
+            pic.mime = mime
+            pic.data = data
+            audio.tags["metadata_block_picture"] = [base64.b64encode(pic.write()).decode("ascii")]
+        else:
+            return False
+        audio.save()
+        return True
+    except Exception:
+        log.debug("Could not embed cover art on %s", path, exc_info=True)
+        return False
+
+
+def embed_lyrics(path: Path, text: str) -> bool:
+    """Embed lyrics text into ``path`` audio tags."""
+    if not text or not text.strip():
+        return False
+    try:
+        import mutagen
+        from mutagen.flac import FLAC
+        from mutagen.id3 import USLT
+        from mutagen.mp3 import MP3
+        from mutagen.mp4 import MP4
+        from mutagen.oggopus import OggOpus
+        from mutagen.oggvorbis import OggVorbis
+
+        audio = mutagen.File(str(path))
+        if audio is None:
+            return False
+        if isinstance(audio, MP4):
+            if audio.tags is None:
+                audio.add_tags()
+            audio.tags["\xa9lyr"] = [text]
+        elif isinstance(audio, MP3):
+            if audio.tags is None:
+                audio.add_tags()
+            audio.tags.delall("USLT")
+            audio.tags.add(USLT(encoding=3, lang="eng", desc="", text=text))
+        elif isinstance(audio, (FLAC, OggOpus, OggVorbis)):
+            if audio.tags is None:
+                audio.add_tags()
+            audio.tags["lyrics"] = [text]
+        else:
+            return False
+        audio.save()
+        return True
+    except Exception:
+        log.debug("Could not embed lyrics on %s", path, exc_info=True)
+        return False
+
+
+def fetch_lrclib_lyrics(
     artist: str,
     title: str,
     *,
     album: str = "",
     duration: float | None = None,
     opener: Callable[..., Any] = urllib.request.urlopen,
-) -> str | None:
-    """Fetch synced ``.lrc`` lyrics from LRCLIB (zero-key); return ``None`` on miss or error."""
+) -> tuple[str | None, str | None]:
+    """Fetch ``(synced, plain)`` lyrics from LRCLIB (zero-key); return ``None`` per missing field."""
     artist_clean = artist.strip()
     title_clean = title.strip()
     if not artist_clean or not title_clean:
-        return None
+        return (None, None)
     params: dict[str, str] = {
         "artist_name": artist_clean,
         "track_name": title_clean,
@@ -290,11 +512,27 @@ def fetch_lrclib_lrc(
             payload = json.loads(resp.read().decode("utf-8"))
     except Exception as exc:
         log.debug("LRCLIB lookup missed for '%s - %s': %s", artist_clean, title_clean, exc)
-        return None
+        return (None, None)
     if not isinstance(payload, dict):
-        return None
+        return (None, None)
     synced = payload.get("syncedLyrics")
-    if isinstance(synced, str) and synced.strip():
-        return synced.rstrip() + "\n"
-    return None
+    plain = payload.get("plainLyrics")
+    return (
+        synced.rstrip() + "\n" if isinstance(synced, str) and synced.strip() else None,
+        plain.rstrip() + "\n" if isinstance(plain, str) and plain.strip() else None,
+    )
+
+
+def fetch_lrclib_lrc(
+    artist: str,
+    title: str,
+    *,
+    album: str = "",
+    duration: float | None = None,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> str | None:
+    """Fetch synced ``.lrc`` lyrics from LRCLIB (zero-key); return ``None`` on miss or error."""
+    return fetch_lrclib_lyrics(
+        artist, title, album=album, duration=duration, opener=opener
+    )[0]
 

@@ -19,9 +19,9 @@ from keo.cookies import CookieGate
 from keo.jobs import Worker
 from keo.library import Library
 from keo.recycle import cleanup_recycle
+from keo.config import DownloadConfig
 from keo.scan import scan
 from keo.system import backup_data, last_backup_date
-from keo.spotdl_cmd import Spotdl
 
 log = logging.getLogger(__name__)
 
@@ -95,7 +95,7 @@ def run_pull(
     library: Library,
     now: datetime,
     worker: Worker | None = None,
-    spotdl: Spotdl | None = None,
+    spotdl: DownloadConfig | None = None,
     cookies: CookieGate | None = None,
     progress: HistoryProgress | None = None,
 ) -> int | None:
@@ -284,7 +284,7 @@ class Scheduler:
         catalog: Catalog,
         library: Library,
         worker: Worker,
-        spotdl: Spotdl,
+        spotdl: DownloadConfig,
         cookies: CookieGate,
         timezone: str,
         hour: int,

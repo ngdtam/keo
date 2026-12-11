@@ -41,14 +41,10 @@ def test_same_title_different_artist_not_owned(library):
     assert not library.is_owned("vid_lionel", "Lionel Richie", "Hello")
 
 
-def test_owned_by_spotify_id_in_songs_or_archive(library, tmp_path):
+def test_owned_by_spotify_id_in_songs(library):
     library.mark_owned("vid1", "A", "B", "sp1")
     assert library.is_owned_spotify("sp1")
     assert not library.is_owned_spotify("sp2")
-    (tmp_path / "archive.txt").write_text(
-        "https://open.spotify.com/track/sp2\n", encoding="utf-8"
-    )
-    assert library.is_owned_spotify("sp2")
 
 
 def test_mark_owned_clears_the_review_row(library):
@@ -567,8 +563,29 @@ def test_set_audio_cache_preserves_release_group_album_and_track(library):
     loaded = library.get_song(rg_song.id)
     assert loaded is not None
     assert loaded.album == "BẬT NÓ LÊN"
+    assert loaded.album_artist == "SOOBIN"
     assert loaded.track_number == 8
     assert loaded.disc_number == 1
+
+    # Existing release-group album_artist is preserved even when disk tags disagree,
+    # while non-RG songs still accept updated album_artist.
+    library.set_audio_cache(
+        rg_song.id,
+        audio_path="/music/SOOBIN - Heyyy.m4a",
+        mtime=2.0,
+        size=100,
+        card="AAC",
+        details=(),
+        has_cover=True,
+        album="Heyyy",
+        album_artist="Wrong Artist",
+        track_number=1,
+        disc_number=2,
+    )
+    loaded_again = library.get_song(rg_song.id)
+    assert loaded_again is not None
+    assert loaded_again.album_artist == "SOOBIN"
+    assert loaded_again.album == "BẬT NÓ LÊN"
 
     local_song = library.upsert_scanned_song("Local", "Track", "/music/Local - Track.mp3")
     library.set_audio_cache(

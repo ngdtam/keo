@@ -1,8 +1,9 @@
+import subprocess
 import time
 
-from tests.fakes import QUERY, candidate
-
-URL = "https://open.spotify.com/track/sp1"
+from keo.config import SpotdlSettings
+from keo.cookies import MISSING_LINE
+from keo.jobs import Worker
 
 
 def submit(worker, **kwargs):
@@ -23,103 +24,51 @@ def test_tap_creates_one_job_and_a_second_tap_reuses_it(worker, library):
 
 
 def test_owned_song_is_not_queued(worker, library):
-    library.mark_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "sp1")
+    library.mark_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi", None)
     assert submit(worker) is None
     assert library.list_jobs() == []
 
 
-def test_finished_download_marks_the_song_owned(worker, library, spotdl):
-    spotdl.candidates[QUERY] = candidate()
+def test_finished_download_marks_the_song_owned(worker, library, fake_youtube_runner):
     job = submit(worker)
     assert worker.run_once()
     done = library.get_job(job.id)
-    assert (done.status, done.spotify_url) == ("succeeded", URL)
-    assert spotdl.lookups == [QUERY]
-    assert spotdl.downloads == [URL]
-    assert library.is_owned("vid1", "x", "y")
-
-
-def test_weak_match_falls_back_to_youtube_download(worker, library, spotdl, fake_youtube_runner):
-    spotdl.candidates[QUERY] = candidate(name="Different Song", artist="Other Artist")
-    job = submit(worker)
-    worker.run_once()
-    assert library.get_job(job.id).status == "succeeded"
+    assert done.status == "succeeded"
     assert len(fake_youtube_runner.calls) == 1
     assert library.is_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi")
 
 
-def test_no_metadata_falls_back_to_youtube_download(worker, library, spotdl, fake_youtube_runner):
-    job = submit(worker)
-    worker.run_once()
-    stored = library.get_job(job.id)
-    assert stored.status == "succeeded"
-    assert len(fake_youtube_runner.calls) == 1
-    assert library.is_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi")
+def test_ytdlp_failure_retries_once_then_marks_job_failed(library, spotdl, cookies, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir()
+    calls = []
 
+    def fail_yt(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="yt-dlp error")
 
-def test_youtube_fallback_failure_marks_job_failed(worker, library, spotdl):
-    worker._youtube_runner = lambda args, **kwargs: subprocess.CompletedProcess(args, 1, stdout="", stderr="yt-dlp error")
-    job = submit(worker)
-    worker.run_once()
-    stored = library.get_job(job.id)
-    assert stored.status == "failed"
-    assert "yt-dlp error" in stored.error
+    w = Worker(
+        library, spotdl, music_dir=music, cookies=cookies,
+        youtube_runner=fail_yt, retry_delay_seconds=0.0,
+    )
+    job = submit(w)
+    # First failure schedules persistent SQLite retry
+    assert w.run_once() is True
+    first = library.get_job(job.id)
+    assert first.status == "failed" and first.retry_count == 1
+
+    # Second failure permanently fails the job
+    assert w.run_once() is True
+    final = library.get_job(job.id)
+    assert final.status == "failed"
+    assert "yt-dlp error" in final.error
+    assert len(calls) == 2
     assert not library.is_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi")
 
 
-def test_song_already_in_the_archive_is_not_downloaded_again(worker, library, spotdl, tmp_path):
-    spotdl.candidates[QUERY] = candidate()
-    (tmp_path / "archive.txt").write_text(URL + "\n", encoding="utf-8")
-    library.mark_owned("vid_existing", "Different Artist", "Different Title", "sp1")
-    library.set_audio_path("sp1", "/music/Different Artist - Different Title.mp3")
-    job = submit(worker)
-    worker.run_once()
-    assert library.get_job(job.id).status == "succeeded"
-    assert spotdl.downloads == []
-    assert library.is_owned("vid1", "", "")
-
-
-def test_stale_archive_entry_without_audio_file_is_dropped_and_downloaded(
-    library, spotdl, cookies, tmp_path
-):
-    from types import SimpleNamespace
-    from keo.jobs import Worker
-
+def test_ytdlp_ok_without_audio_file_fails(library, spotdl, cookies, tmp_path):
     music = tmp_path / "music"
     music.mkdir()
-    (tmp_path / "archive.txt").write_text(URL + "\n", encoding="utf-8")
-    song = library.add_to_library("Sơn Tùng M-TP", "Lạc Trôi", album="Single", video_id="vid1")
-    library.mark_owned("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "sp1")
-    assert library.get_song(song.id).audio_path is None
-
-    downloaded = []
-
-    def fake_download(url, song_id, video_id=None):
-        downloaded.append(url)
-        assert "sp1" not in (tmp_path / "archive.txt").read_text(encoding="utf-8")
-        (music / "Sơn Tùng M-TP - Lạc Trôi.mp3").write_bytes(b"mp3")
-        return SimpleNamespace(ok=True, output="ok")
-
-    spotdl.download = fake_download
-    w = Worker(library, spotdl, music_dir=music, cookies=cookies)
-    job = w.submit("vid1", "Sơn Tùng M-TP", "Lạc Trôi", spotify_id="sp1", allow_missing=True)
-    assert job is not None
-    assert w.run_once() is True
-    assert downloaded == [URL]
-    assert library.get_job(job.id).status == "succeeded"
-    assert library.get_song(song.id).audio_path == str(music / "Sơn Tùng M-TP - Lạc Trôi.mp3")
-
-
-def test_spotdl_ok_without_audio_file_falls_back_and_fails_if_still_missing(
-    library, spotdl, cookies, tmp_path
-):
-    from types import SimpleNamespace
-    from keo.jobs import Worker
-
-    music = tmp_path / "music"
-    music.mkdir()
-    spotdl.candidates[QUERY] = candidate()
-    spotdl.download = lambda url, song_id, video_id=None: SimpleNamespace(ok=True, output="skipped")
 
     def empty_yt_runner(args, **kwargs):
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
@@ -133,39 +82,38 @@ def test_spotdl_ok_without_audio_file_falls_back_and_fails_if_still_missing(
     assert library.get_song_by_identifier("video", "vid1") is None
 
 
-def test_retry_requeues_the_same_url(worker, library, spotdl):
-    spotdl.candidates[QUERY] = candidate()
-    spotdl.download_ok = False
-    job = submit(worker)
-    worker.run_once()
-    spotdl.download_ok = True
-    retried = worker.retry(job.id)
-    assert (retried.id, retried.status, retried.spotify_url) == (job.id, "queued", URL)
-    worker.run_once()
-    assert spotdl.lookups == [QUERY]
-    assert spotdl.downloads == [URL, URL]
+def test_retry_requeues_job_and_succeeds(library, spotdl, cookies):
+    fail = [True]
+
+    def runner(args, **kwargs):
+        if fail[0]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="temp error")
+        return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
+
+    w = Worker(library, spotdl, cookies=cookies, youtube_runner=runner, retry_delay_seconds=3600.0)
+    job = submit(w)
+    w.run_once()
+    fail[0] = False
+    retried = w.retry(job.id)
+    assert (retried.id, retried.status) == (job.id, "queued")
+    w.run_once()
     assert library.get_job(job.id).status == "succeeded"
 
 
-def test_job_with_a_spotify_url_skips_the_lookup(worker, library, spotdl):
-    job = submit(worker, source="history", spotify_url=URL, spotify_id="sp1")
-    worker.run_once()
-    assert spotdl.lookups == []
-    assert library.get_job(job.id).status == "succeeded"
+def test_crash_fails_the_job_instead_of_the_worker(library, spotdl, cookies):
+    def crashing_runner(args, **kwargs):
+        raise OSError("disk full")
 
-
-def test_crash_fails_the_job_instead_of_the_worker(worker, library, spotdl):
-    spotdl.candidates[QUERY] = candidate()
-    spotdl.download_error = OSError("disk full")
-    job = submit(worker)
-    assert worker.run_once()
+    w = Worker(library, spotdl, cookies=cookies, youtube_runner=crashing_runner, retry_delay_seconds=0.0)
+    job = submit(w)
+    assert w.run_once()
+    assert w.run_once()
     stored = library.get_job(job.id)
     assert stored.status == "failed"
     assert "disk full" in stored.error
 
 
-def test_started_worker_runs_the_queue(worker, library, spotdl):
-    spotdl.candidates[QUERY] = candidate()
+def test_started_worker_runs_the_queue(worker, library):
     worker.start()
     try:
         job = submit(worker)
@@ -200,10 +148,6 @@ def test_queue_error_does_not_kill_the_worker(worker, library, monkeypatch):
     assert not worker._thread.is_alive()
 
 
-from keo.config import SpotdlSettings
-from keo.cookies import MISSING_LINE
-
-
 def test_bitrate_disable_with_a_cookie_file_is_stored_as_premium(worker, spotdl, tmp_path):
     path = tmp_path / "cookies.txt"
     path.write_text("a", encoding="utf-8")
@@ -212,19 +156,14 @@ def test_bitrate_disable_with_a_cookie_file_is_stored_as_premium(worker, spotdl,
     assert (job.format, job.premium) == ("mp3", 1)
 
 
-def test_a_premium_job_fails_before_lookup_when_the_cookie_is_missing(worker, library, spotdl):
+def test_a_premium_job_fails_before_download_when_the_cookie_is_missing(worker, library, spotdl, fake_youtube_runner):
     spotdl.settings = SpotdlSettings(format="opus")
     job = submit(worker)
     assert job.premium == 0
     assert worker.run_once()
     stored = library.get_job(job.id)
     assert (stored.status, stored.error) == ("failed", MISSING_LINE)
-    assert spotdl.lookups == []
-    assert spotdl.downloads == []
-
-
-import subprocess
-from keo.jobs import Worker
+    assert fake_youtube_runner.calls == []
 
 
 def test_youtube_source_job_downloads_via_youtube_and_marks_owned(library, spotdl, cookies, tmp_path):
@@ -234,7 +173,6 @@ def test_youtube_source_job_downloads_via_youtube_and_marks_owned(library, spotd
 
     def fake_youtube_runner(args, **kwargs):
         calls.append(args)
-        # Simulate creating an audio file in music
         (music / "Low G - An Thần.mp3").write_bytes(b"dummy audio")
         return subprocess.CompletedProcess(args, 0, stdout="Downloaded", stderr="")
 
@@ -255,8 +193,12 @@ def test_youtube_source_job_records_failure(library, spotdl, cookies, tmp_path):
     def failing_runner(args, **kwargs):
         return subprocess.CompletedProcess(args, 1, stdout="", stderr="yt-dlp error")
 
-    yt_worker = Worker(library, spotdl, music_dir=tmp_path, cookies=cookies, youtube_runner=failing_runner)
+    yt_worker = Worker(
+        library, spotdl, music_dir=tmp_path, cookies=cookies,
+        youtube_runner=failing_runner, retry_delay_seconds=0.0,
+    )
     job = yt_worker.submit("vid_yt_fail", "Artist", "Fail", source="youtube")
+    assert yt_worker.run_once()
     assert yt_worker.run_once()
     stored = library.get_job(job.id)
     assert stored.status == "failed"
@@ -264,105 +206,46 @@ def test_youtube_source_job_records_failure(library, spotdl, cookies, tmp_path):
     assert not library.is_owned("vid_yt_fail", "Artist", "Fail")
 
 
-def test_worker_passes_video_id_to_spotdl_download(library, spotdl, cookies):
-    spotdl.candidates["Sơn Tùng M-TP - Lạc Trôi"] = candidate()
-    w = Worker(library, spotdl, cookies=cookies)
-    w.submit("vid123", "Sơn Tùng M-TP", "Lạc Trôi")
-    assert w.run_once()
-    assert spotdl.download_video_ids == ["vid123"]
-
-
-def test_worker_fails_when_free_space_below_threshold(library, spotdl, cookies, tmp_path, monkeypatch):
+def test_worker_fails_when_free_space_below_threshold(library, spotdl, cookies, fake_youtube_runner, tmp_path, monkeypatch):
     import shutil
     from collections import namedtuple
 
     Usage = namedtuple("Usage", "total used free")
     monkeypatch.setattr(shutil, "disk_usage", lambda p: Usage(1000, 990, 10 * 1024 * 1024))
-    w = Worker(library, spotdl, music_dir=tmp_path, cookies=cookies)
+    w = Worker(library, spotdl, music_dir=tmp_path, cookies=cookies, youtube_runner=fake_youtube_runner)
     job = w.submit("vid_space", "Artist", "Track")
     assert w.run_once()
     stored = library.get_job(job.id)
     assert stored.status == "failed"
     assert "free disk space" in stored.error.lower()
-    assert spotdl.download_video_ids == []
+    assert fake_youtube_runner.calls == []
 
 
-def test_worker_auto_retries_once_then_falls_back_to_youtube(library, spotdl, cookies, tmp_path):
-    spotdl.candidates["Artist - Song"] = candidate(name="Song", artist="Artist", song_id="sp_retry")
-    spotdl.download_ok = False
-    spotdl.download_output = "Temporary network error"
+def test_worker_auto_retries_once_then_succeeds_on_second_attempt(library, spotdl, cookies, tmp_path):
     music = tmp_path / "music"
     music.mkdir()
-    yt_calls = []
+    attempts = [0]
 
-    def fake_yt(args, **kwargs):
-        yt_calls.append(args)
+    def flaky_yt(args, **kwargs):
+        attempts[0] += 1
+        if attempts[0] == 1:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="Temporary network error")
         (music / "Artist - Song.mp3").write_bytes(b"yt")
         return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
 
     w = Worker(
         library, spotdl, music_dir=music, cookies=cookies,
-        youtube_runner=fake_yt, retry_delay_seconds=0.0,
+        youtube_runner=flaky_yt, retry_delay_seconds=0.0,
     )
     job = w.submit("vid_r", "Artist", "Song")
 
-    # First run: spotDL fails, schedules auto-retry
     assert w.run_once()
     assert library.get_job(job.id).status == "failed"
+    assert library.get_job(job.id).retry_count == 1
 
-    # Second run: auto-retry triggers, spotDL fails again -> falls back to yt-dlp and succeeds
     assert w.run_once()
     assert library.get_job(job.id).status == "succeeded"
-    assert len(yt_calls) == 1
-
-
-def test_worker_backoff_pauses_on_rate_limit_and_resets_on_success(library, spotdl, cookies):
-    now = [1000.0]
-    spotdl.candidates["A - One"] = candidate(name="One", artist="A", song_id="sp1")
-    spotdl.candidates["A - Two"] = candidate(name="Two", artist="A", song_id="sp2")
-    spotdl.download_ok = False
-    spotdl.download_output = "HTTP Error 429: Too Many Requests"
-
-    w = Worker(library, spotdl, cookies=cookies, mono_clock=lambda: now[0])
-    j1 = w.submit("v1", "A", "One")
-    j2 = w.submit("v2", "A", "Two")
-
-    assert w.run_once()
-    assert library.get_job(j1.id).status == "failed"
-    status = w.backoff_status()
-    assert status["active"] is True
-    assert status["seconds_remaining"] == 60
-    assert status["failures"] == 1
-
-    # Paused: second job is NOT claimed yet
-    assert w.run_once() is False
-    assert library.get_job(j2.id).status == "queued"
-
-    # Advance past 60s backoff and succeed -> backoff resets
-    now[0] += 61.0
-    spotdl.download_ok = True
-    spotdl.download_output = "ok"
-    assert w.run_once() is True
-    assert library.get_job(j2.id).status == "succeeded"
-    assert w.backoff_status()["active"] is False
-    assert w.backoff_status()["failures"] == 0
-
-
-def test_worker_derives_spotify_url_from_spotify_id_without_youtube_fallback(library, spotdl, cookies):
-    yt_calls = []
-    w = Worker(
-        library,
-        spotdl,
-        cookies=cookies,
-        youtube_runner=lambda *a, **kw: yt_calls.append(a),
-    )
-    job = w.submit("v_sp", "Artist A, Artist B", "Collab", spotify_id="sp123456")
-    assert job is not None
-    assert w.run_once() is True
-    assert spotdl.lookups == []
-    assert spotdl.downloads == ["https://open.spotify.com/track/sp123456"]
-    assert yt_calls == []
-    assert library.get_song_by_identifier("spotify", "sp123456") is not None
+    assert attempts[0] == 2
 
 
 def test_submit_allow_missing_queues_bookmarked_song_but_skips_owned_with_audio(library, spotdl, cookies):
@@ -379,10 +262,7 @@ def test_submit_allow_missing_queues_bookmarked_song_but_skips_owned_with_audio(
     assert w.submit("mb:rec2", "Artist2", "Title2", allow_missing=True) is None
 
 
-def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(library, spotdl, cookies, tmp_path):
-    from types import SimpleNamespace
-    from keo.jobs import Worker
-
+def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(library, spotdl, cookies, tmp_path, monkeypatch):
     music = tmp_path / "music"
     music.mkdir()
     library.add_to_library(
@@ -394,18 +274,15 @@ def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(l
         video_id="mb:rec-bookmarked",
         cover_url="https://cover.example/rg-1.jpg",
     )
-    spotdl.candidates["Artist A - Bookmarked Song"] = candidate(
-        song_id="sp-bm",
-        name="Bookmarked Song",
-        artist="Artist A",
-    )
 
-    def fake_download(url, song_id, video_id=None):
-        (music / "Artist A - Bookmarked Song.opus").write_bytes(b"audio-bytes")
-        return SimpleNamespace(ok=True, output="ok")
+    def fake_yt(args, **kwargs):
+        out = music / "Artist A - Bookmarked Song.mp3"
+        out.write_bytes(b"audio-bytes")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
 
-    spotdl.download = fake_download
-    w = Worker(library, spotdl, music_dir=music, cookies=cookies)
+    monkeypatch.setattr("keo.jobs.write_tags", lambda *a, **kw: None)
+    monkeypatch.setattr("keo.jobs.embed_cover_art", lambda *a, **kw: True)
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_yt)
     job = w.submit("mb:rec-bookmarked", "Artist A", "Bookmarked Song", allow_missing=True)
     assert job is not None
     assert w.run_once() is True
@@ -414,16 +291,12 @@ def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(l
     assert len(songs) == 1
     song = songs[0]
     assert song.video_id == "mb:rec-bookmarked"
-    assert song.spotify_id == "sp-bm"
-    assert song.audio_path == str(music / "Artist A - Bookmarked Song.opus")
+    assert song.audio_path == str(music / "Artist A - Bookmarked Song.mp3")
     assert song.mb_release_group_id == "rg-1"
     assert song.cover_url == "https://cover.example/rg-1.jpg"
 
 
-def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(library, spotdl, cookies, tmp_path):
-    from types import SimpleNamespace
-    from keo.jobs import Worker
-
+def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(library, spotdl, cookies, tmp_path, monkeypatch):
     music = tmp_path / "music"
     music.mkdir()
     song = library.add_to_library(
@@ -436,12 +309,13 @@ def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(lib
     library.mark_owned("mb:rec-x", "Artist A", "Redownload Song", "sp-x")
     assert library.get_song(song.id).audio_path is None
 
-    def fake_download(url, song_id, video_id=None):
-        (music / "Artist A - Redownload Song.opus").write_bytes(b"audio-bytes")
-        return SimpleNamespace(ok=True, output="ok")
+    def fake_yt(args, **kwargs):
+        out = music / "Artist A - Redownload Song.mp3"
+        out.write_bytes(b"audio-bytes")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
 
-    spotdl.download = fake_download
-    w = Worker(library, spotdl, music_dir=music, cookies=cookies)
+    monkeypatch.setattr("keo.jobs.write_tags", lambda *a, **kw: None)
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_yt)
     job = w.submit(
         "mb:rec-x",
         "Artist A",
@@ -453,7 +327,7 @@ def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(lib
     assert job is not None
     assert w.run_once() is True
     updated = library.get_song(song.id)
-    assert updated.audio_path == str(music / "Artist A - Redownload Song.opus")
+    assert updated.audio_path == str(music / "Artist A - Redownload Song.mp3")
     assert updated.mb_release_group_id == "rg-x"
 
 
@@ -513,7 +387,7 @@ def test_youtube_fallback_writes_lrclib_lrc_when_enabled(
 
     music = tmp_path / "music"
     music.mkdir()
-    spotdl.settings = replace(spotdl.settings, generate_lrc=True, lyrics=("synced",))
+    spotdl.settings = replace(spotdl.settings, generate_lrc=True)
     song = library.add_to_library(
         "Đen",
         "Lối Nhỏ",
@@ -530,9 +404,9 @@ def test_youtube_fallback_writes_lrclib_lrc_when_enabled(
     monkeypatch.setattr("keo.jobs.read_audio_duration", lambda path: 240.0)
     calls = []
     monkeypatch.setattr(
-        "keo.jobs.fetch_lrclib_lrc",
+        "keo.jobs.fetch_lrclib_lyrics",
         lambda artist, title, *, album="", duration=None: (
-            calls.append((artist, title, album, duration)) or "[00:05.00] Lối nhỏ\n"
+            calls.append((artist, title, album, duration)) or ("[00:05.00] Lối nhỏ\n", "Lối nhỏ\n")
         ),
     )
 
@@ -584,7 +458,7 @@ def test_worker_fallback_enforces_max_duration_but_direct_youtube_does_not(
     assert w.run_once() is True
     assert "--match-filter" in captured[0]
     assert "duration <= 600" in captured[0]
-    assert library.list_events()[0].detail == "youtube-fallback"
+    assert library.list_events()[0].detail == "yt-dlp"
 
     # Direct YouTube download does not enforce fallback max_duration
     w.submit("yt1", "Artist", "Song 2", source="youtube")
@@ -593,44 +467,37 @@ def test_worker_fallback_enforces_max_duration_but_direct_youtube_does_not(
     assert library.list_events()[0].detail == "youtube-direct"
 
 
-def test_worker_persistent_retry_survives_restart_staging_and_format(
+def test_worker_persistent_retry_survives_restart_and_honors_job_format(
     library, spotdl, cookies, tmp_path
 ):
-    from keo.config import SpotdlSettings
-    from keo.spotdl_cmd import DownloadResult
-
     music = tmp_path / "music"
     music.mkdir()
     spotdl.settings = SpotdlSettings(format="flac")
-    spotdl.candidates["Artist - Track"] = candidate(name="Track", artist="Artist", song_id="sp_stg")
-    spotdl.download_ok = False
-    spotdl.download_output = "temporary glitch"
 
-    w1 = Worker(library, spotdl, music_dir=music, cookies=cookies, retry_delay_seconds=0.0)
+    def fail_yt(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="temporary glitch")
+
+    w1 = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fail_yt, retry_delay_seconds=0.0)
     job = w1.submit("v_persist", "Artist", "Track")
     assert w1.run_once() is True
     after_first = library.get_job(job.id)
     assert after_first.status == "failed" and after_first.retry_count == 1
-    assert not (music / ".tmp" / f"job_{job.id}").exists()
 
-    # Fresh Worker simulates container restart: requeues from SQLite, honors job.format, moves from staging
+    # Fresh Worker simulates container restart: requeues from SQLite and honors job.format
     spotdl.use(SpotdlSettings(format="mp3"))
+    seen_formats = []
 
-    def staged_download(url, spotify_id, *, video_id=None, output_dir=None, audio_format=None):
-        spotdl.download_formats.append(audio_format)
-        assert output_dir is not None
-        (output_dir / "Artist - Track.flac").write_bytes(b"flac-bytes")
-        (output_dir / "Artist - Track.lrc").write_bytes(b"[00:01.00] line\n")
-        return DownloadResult(True, "ok")
+    def ok_yt(args, **kwargs):
+        seen_formats.append(args[args.index("--audio-format") + 1])
+        out = music / "Artist - Track.flac"
+        out.write_bytes(b"flac-bytes")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
 
-    spotdl.download = staged_download
-    w2 = Worker(library, spotdl, music_dir=music, cookies=cookies, retry_delay_seconds=0.0)
+    w2 = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=ok_yt, retry_delay_seconds=0.0)
     assert w2.run_once() is True
     assert library.get_job(job.id).status == "succeeded"
-    assert spotdl.download_formats[-1] == "flac"
+    assert seen_formats == ["flac"]
     assert (music / "Artist - Track.flac").is_file()
-    assert (music / "Artist - Track.lrc").is_file()
-    assert not (music / ".tmp" / f"job_{job.id}").exists()
 
 
 def test_worker_youtube_failure_triggers_provider_backoff_and_resets_on_success(
@@ -670,6 +537,210 @@ def test_worker_youtube_failure_triggers_provider_backoff_and_resets_on_success(
     assert library.get_job(j2.id).status == "succeeded"
     assert w.backoff_status()["active"] is False
     assert w.backoff_status()["failures"] == 0
+
+
+def test_ytdlp_stamps_canonical_db_tags_before_refresh(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    music = tmp_path / "music"
+    music.mkdir()
+    rg_song = library.add_to_library(
+        "SOOBIN",
+        "Heyyy",
+        album="BẬT NÓ LÊN",
+        album_type="album",
+        mb_release_group_id="847776962",
+        video_id="mb:3630989632",
+        track_number=8,
+        disc_number=1,
+    )
+    library.set_song_scan_tags(rg_song.id, album_artist="SOOBIN")
+
+    call_order = []
+    written = []
+
+    monkeypatch.setattr(
+        "keo.jobs.write_tags",
+        lambda path, **kw: (call_order.append(("write_tags", path.name)), written.append((path.name, kw))),
+    )
+    monkeypatch.setattr(
+        "keo.jobs.refresh_song_cache",
+        lambda lib, kind, ident, path, **kw: call_order.append(("refresh", path.name)),
+    )
+
+    def ok_yt(args, **kwargs):
+        out = music / "SOOBIN - Heyyy.m4a"
+        out.write_bytes(b"m4a")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=ok_yt)
+    job = w.submit("mb:3630989632", "SOOBIN", "Heyyy", allow_missing=True)
+    assert job is not None
+    assert w.run_once() is True
+
+    assert written == [
+        (
+            "SOOBIN - Heyyy.m4a",
+            {
+                "artist": "SOOBIN",
+                "title": "Heyyy",
+                "album": "BẬT NÓ LÊN",
+                "album_artist": "SOOBIN",
+                "track_number": 8,
+                "disc_number": 1,
+            },
+        )
+    ]
+    assert call_order == [
+        ("write_tags", "SOOBIN - Heyyy.m4a"),
+        ("refresh", "SOOBIN - Heyyy.m4a"),
+    ]
+
+
+def test_youtube_fallback_embeds_plain_lyrics_before_refresh_when_no_synced(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    music = tmp_path / "music"
+    music.mkdir()
+    spotdl.settings = replace(spotdl.settings, generate_lrc=True)
+    library.add_to_library("Đen", "Bài Này Chill Phết", video_id="ytplain")
+    target_file = music / "Đen - Bài Này Chill Phết.mp3"
+
+    def fake_runner(args, **kwargs):
+        target_file.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{target_file}\n", stderr="")
+
+    events = []
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: None)
+    monkeypatch.setattr("keo.jobs.read_audio_duration", lambda path: 200.0)
+    monkeypatch.setattr("keo.jobs.fetch_lrclib_lyrics", lambda *a, **kw: (None, "Plain line\n"))
+    monkeypatch.setattr("keo.jobs.embed_lyrics", lambda path, text: events.append(("embed_lyrics", path, text)) or True)
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda lib, kind, ident, path, **kw: events.append(("refresh", ident)))
+
+    yt_worker = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_runner)
+    job = yt_worker.submit("ytplain", "Đen", "Bài Này Chill Phết", source="youtube", allow_missing=True)
+    assert job is not None
+    assert yt_worker.run_once() is True
+    assert not target_file.with_suffix(".lrc").exists()
+    assert events == [("embed_lyrics", target_file, "Plain line\n"), ("refresh", "ytplain")]
+
+
+def test_youtube_resolves_synthetic_id_via_catalog_and_falls_back_on_weak_or_error(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from keo.records import SongRow
+
+    music = tmp_path / "music"
+    music.mkdir()
+    library.add_to_library(
+        "SOOBIN",
+        "Heyyy",
+        album="BẬT NÓ LÊN",
+        mb_release_group_id="847776962",
+        video_id="mb:3630989632",
+        track_number=8,
+    )
+    library.add_to_library("Artist B", "Track B", video_id="mb:weak1")
+    library.add_to_library("Artist C", "Track C", video_id="mb:err1")
+
+    class FakeCatalog:
+        def __init__(self):
+            self.queries = []
+
+        def is_configured(self):
+            return True
+
+        def search(self, query):
+            self.queries.append(query)
+            if "Heyyy" in query:
+                return [
+                    SongRow("wrong1", "Completely Different", ("Other",), None),
+                    SongRow("yt_heyyy", "Heyyy", ("SOOBIN",), None),
+                ]
+            if "Track B" in query:
+                return [SongRow("bad_vid", "Wrong Song", ("Someone Else",), None)]
+            raise RuntimeError("ytm offline")
+
+    captured_targets = []
+
+    def fake_runner(args, **kwargs):
+        captured_targets.append(args[-1])
+        out = music / "out.mp3"
+        out.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: None)
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda *a, **kw: None)
+
+    cat = FakeCatalog()
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, catalog=cat, youtube_runner=fake_runner)
+
+    w.submit("mb:3630989632", "SOOBIN", "Heyyy", source="youtube", allow_missing=True)
+    w.submit("mb:weak1", "Artist B", "Track B", source="youtube", allow_missing=True)
+    w.submit("mb:err1", "Artist C", "Track C", source="youtube", allow_missing=True)
+    assert w.run_once() is True
+    assert w.run_once() is True
+    assert w.run_once() is True
+
+    assert captured_targets == [
+        "https://www.youtube.com/watch?v=yt_heyyy",
+        "ytsearch1:Artist B - Track B",
+        "ytsearch1:Artist C - Track C",
+    ]
+    # Original mb: row updated in-place without creating a duplicate row under yt_heyyy
+    assert library.get_song_by_identifier("video", "mb:3630989632").audio_path is not None
+    assert library.get_song_by_identifier("video", "yt_heyyy") is None
+
+
+def test_youtube_embeds_cover_art_before_refresh_unless_skip_album_art(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    music = tmp_path / "music"
+    music.mkdir()
+    library.add_to_library(
+        "SOOBIN",
+        "giá như",
+        album="BẬT NÓ LÊN",
+        video_id="mb:cover1",
+        cover_url="https://cdn.example/bnl.jpg",
+    )
+    library.add_to_library(
+        "SOOBIN",
+        "Luật Anh",
+        album="BẬT NÓ LÊN",
+        video_id="mb:cover2",
+        cover_url="https://cdn.example/bnl2.jpg",
+    )
+
+    out_file = music / "track.mp3"
+    seen_args = []
+
+    def fake_runner(args, **kwargs):
+        seen_args.append(args)
+        out_file.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out_file}\n", stderr="")
+
+    order = []
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: order.append("write_tags"))
+    monkeypatch.setattr("keo.jobs.embed_cover_art", lambda path, url: order.append(("embed_cover", url)) or True)
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda lib, kind, ident, path, **kw: order.append(("refresh", ident)))
+
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_runner)
+    w.submit("mb:cover1", "SOOBIN", "giá như", source="youtube", allow_missing=True)
+    assert w.run_once() is True
+    assert order == ["write_tags", ("embed_cover", "https://cdn.example/bnl.jpg"), ("refresh", "mb:cover1")]
+    assert "--embed-thumbnail" in seen_args[0]
+
+    order.clear()
+    spotdl.settings = replace(spotdl.settings, skip_album_art=True)
+    w.submit("mb:cover2", "SOOBIN", "Luật Anh", source="youtube", allow_missing=True)
+    assert w.run_once() is True
+    assert order == ["write_tags", ("refresh", "mb:cover2")]
+    assert "--embed-thumbnail" not in seen_args[1]
 
 
 

@@ -5,14 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "keo"
 version = "0.1.0"
-description = "Kéo searches YouTube Music and downloads songs with spotDL."
+description = "Kéo searches YouTube Music and Deezer and downloads songs with yt-dlp."
 requires-python = ">=3.11,<3.16"
 dependencies = [
     "fastapi>=0.115,<1",
     "uvicorn[standard]>=0.23.2,<1",
     "python-multipart>=0.0.18",
     "ytmusicapi>=1.12.1,!=1.12.2,!=1.12.3,<2",
-    "spotdl>=4.6,<5",
+    "yt-dlp[default]>=2025.1",
+    "mutagen>=1.47",
     "pymediainfo>=7.0,<8",
     "tzdata>=2024.1",
 ]

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from keo.config import ConfigError, auth_gaps
 
-WATCHED_PACKAGES = ("yt-dlp", "ytmusicapi", "spotdl", "pymediainfo")
+WATCHED_PACKAGES = ("yt-dlp", "ytmusicapi", "pymediainfo")
 
 
 def last_backup_date(data_dir: Path) -> date | None:
@@ -39,7 +39,7 @@ def backup_data(
     keep: int = 4,
     today: date | None = None,
 ) -> Path:
-    """Back up keo.db (via sqlite3 backup API), archive.txt, and keo.toml into data/backups/YYYY-MM-DD."""
+    """Back up keo.db (via sqlite3 backup API) and keo.toml into data/backups/YYYY-MM-DD."""
     day = today or datetime.now(timezone.utc).date()
     backups_dir = data_dir / "backups"
     dest = backups_dir / day.isoformat()
@@ -54,10 +54,6 @@ def backup_data(
         finally:
             dst_con.close()
             src_con.close()
-
-    archive_path = data_dir / "archive.txt"
-    if archive_path.is_file():
-        shutil.copy2(archive_path, dest / "archive.txt")
 
     if config_path is not None and config_path.is_file():
         shutil.copy2(config_path, dest / config_path.name)
@@ -160,7 +156,6 @@ def run_health_checks(services) -> list[tuple[str, str]]:
     for pkg, label in (
         ("yt-dlp", "yt-dlp"),
         ("ytmusicapi", "ytmusicapi"),
-        ("spotdl", "spotdl"),
         ("pymediainfo", "mediainfo (pymediainfo)"),
     ):
         installed = _pkg_version(pkg)

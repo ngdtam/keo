@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials
 
 from keo.catalog import Catalog
+from keo.config import DownloadConfig
 from keo.cookies import CookieGate
 from keo.deezer import Deezer, synthetic_mb_id
 from keo.history import HistoryProgress
@@ -20,7 +21,6 @@ from keo.jobs import Worker
 from keo.library import Library
 from keo.match import clean_title, normalize
 from keo.records import SongRow
-from keo.spotdl_cmd import Spotdl
 from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
 
 def _sidebar_status(request: Request) -> dict[str, Any]:
@@ -48,7 +48,7 @@ class Services:
     catalog: Catalog
     library: Library
     worker: Worker
-    spotdl: Spotdl
+    spotdl: DownloadConfig | Any
     cookies: CookieGate
     run_later: Callable[[Callable[[], object]], None] = _start_thread
     config_path: Path | None = None

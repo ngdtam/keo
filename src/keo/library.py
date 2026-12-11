@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from keo.archive import archive_ids, drop_track
 from keo.match import clean_title, normalize
 from keo.records import HistoryItem
 
@@ -429,7 +428,7 @@ def _row_to_auth_user(row: sqlite3.Row) -> AuthUser:
 
 
 class Library:
-    def __init__(self, db_path: Path, archive_path: Path) -> None:
+    def __init__(self, db_path: Path, archive_path: Path | None = None) -> None:
         self._archive_path = archive_path
         self._lock = threading.Lock()
         self._db = sqlite3.connect(db_path, check_same_thread=False)
@@ -927,7 +926,7 @@ class Library:
             row = self._db.execute(
                 "SELECT 1 FROM songs WHERE spotify_id = ?", (spotify_id,)
             ).fetchone()
-        return row is not None or spotify_id in archive_ids(self._archive_path)
+        return row is not None
 
     def has_spotify(self, spotify_id: str) -> bool:
         with self._lock:
@@ -969,12 +968,11 @@ class Library:
             )
 
     def forget_spotify(self, spotify_id: str) -> None:
-        drop_track(self._archive_path, spotify_id)
         with self._lock, self._db:
             self._db.execute("DELETE FROM songs WHERE spotify_id = ?", (spotify_id,))
 
     def drop_archive_track(self, spotify_id: str) -> None:
-        drop_track(self._archive_path, spotify_id)
+        return None
 
     def forget_video(self, video_id: str) -> None:
         with self._lock, self._db:
@@ -1114,14 +1112,14 @@ class Library:
                     " tag_schema_version = COALESCE(?, tag_schema_version),"
                     " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
-                    " album_artist = COALESCE(?, album_artist),"
+                    " album_artist = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
                     " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
                     " disc_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
                         tag_schema_version,
-                        clean_album, clean_album, norm_album, norm_album, clean_aa,
+                        clean_album, clean_album, norm_album, norm_album, clean_aa, clean_aa,
                         track_number, track_number, disc_number, disc_number, song_id,
                     ),
                 )
@@ -1131,14 +1129,14 @@ class Library:
                     " audio_card = ?, audio_details = ?, has_cover = ?, file_state = 'on_disk',"
                     " tag_schema_version = COALESCE(?, tag_schema_version),"
                     " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
-                    " album_artist = COALESCE(?, album_artist),"
+                    " album_artist = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
                     " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
                     " disc_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
                         tag_schema_version,
-                        clean_album, clean_album, clean_aa,
+                        clean_album, clean_album, clean_aa, clean_aa,
                         track_number, track_number, disc_number, disc_number, song_id,
                     ),
                 )

@@ -203,7 +203,6 @@ def test_settings_check_updates_renders_latest_versions(page, monkeypatch):
         lambda: {
             "yt-dlp": ("2026.10.21", "2026.11.10", True),
             "ytmusicapi": ("1.12.4", "1.12.4", False),
-            "spotdl": ("4.6.0", "4.6.0", False),
             "pymediainfo": ("7.0.1", "7.0.2", True),
         },
     )
@@ -221,7 +220,6 @@ def test_settings_check_updates_renders_latest_versions(page, monkeypatch):
     updates = page.app.state.services.package_updates
     assert updates["yt-dlp"] == ("2026.10.21", "2026.11.10", True)
     assert updates["ytmusicapi"] == ("1.12.4", "1.12.4", False)
-    assert updates["spotdl"] == ("4.6.0", "4.6.0", False)
     assert updates["pymediainfo"] == ("7.0.1", "7.0.2", True)
 
 

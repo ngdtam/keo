@@ -118,12 +118,10 @@ def test_file_timezone_is_ignored(env):
 @pytest.mark.parametrize(
     ("text", "setting"),
     [
-        ("generate_lrc = true\n", "generate_lrc"),
         ('cookie_file = "/missing/cookies.txt"\n', "cookie_file"),
         ('formatt = "mp3"\n', "formatt"),
         ('format = "aac"\n', "format"),
         ('bitrate = "999k"\n', "bitrate"),
-        ('audio = ["napster"]\n', "audio"),
         ("history_hour = 24\n", "history_hour"),
         ('sponsor_block = "yes"\n', "sponsor_block"),
     ],
@@ -134,9 +132,14 @@ def test_bad_setting_is_named(env, text, setting):
         load_settings(env)
 
 
-def test_generate_lrc_with_synced_lyrics_is_accepted(env):
-    write_config(env, 'generate_lrc = true\nlyrics = ["synced", "genius"]\n')
-    assert load_settings(env).spotdl.generate_lrc is True
+def test_generate_lrc_loads_without_lyrics_setting_and_legacy_spotdl_keys_are_ignored(env):
+    write_config(
+        env,
+        'generate_lrc = true\naudio = ["youtube-music"]\nlyrics = ["genius"]\n'
+        'album_type = "single"\nid3_separator = "/"\nclient_id = "x"\npreload = false\n',
+    )
+    settings = load_settings(env)
+    assert settings.spotdl.generate_lrc is True
 
 
 def test_invalid_toml_is_rejected(env):

@@ -25,10 +25,22 @@ BITRATES = (
     "112k", "128k", "160k", "192k", "224k", "256k", "320k",
     *(str(level) for level in range(10)),
 )
-AUDIO_PROVIDERS = ("youtube-music", "youtube", "soundcloud", "bandcamp", "piped")
-LYRICS_PROVIDERS = ("genius", "musixmatch", "azlyrics", "synced")
-ALBUM_TYPES = ("", "single", "album", "compilation")
 RESTRICT = ("", "strict", "ascii", "none")
+
+_LEGACY_SPOTDL_KEYS = frozenset({
+    "audio",
+    "lyrics",
+    "genius_access_token",
+    "id3_separator",
+    "search_query",
+    "album_type",
+    "only_verified_results",
+    "dont_filter_results",
+    "skip_explicit",
+    "preload",
+    "client_id",
+    "client_secret",
+})
 
 DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
 DEFAULT_HOUR = 22
@@ -61,29 +73,37 @@ class ConfigError(Exception):
 class SpotdlSettings:
     format: str = "mp3"
     bitrate: str = "128k"
-    audio: tuple[str, ...] = ("youtube-music",)
     sponsor_block: bool = False
     ffmpeg_args: str = ""
     cookie_file: str = ""
-    lyrics: tuple[str, ...] = ("genius", "azlyrics", "musixmatch")
-    genius_access_token: str = ""
     generate_lrc: bool = False
-    id3_separator: str = "/"
     skip_album_art: bool = False
-    search_query: str = ""
-    album_type: str = ""
-    only_verified_results: bool = False
-    dont_filter_results: bool = False
-    skip_explicit: bool = False
     output_template: str = "{artists} - {title}.{output-ext}"
     restrict: str = ""
     max_filename_length: int = 0
     proxy: str = ""
     yt_dlp_args: str = ""
-    preload: bool = False
     max_retries: int = 3
-    client_id: str = ""
-    client_secret: str = ""
+
+
+DownloadSettings = SpotdlSettings
+
+
+class DownloadConfig:
+    """Thread-safe holder for live download settings updated from /settings."""
+
+    def __init__(self, settings: SpotdlSettings) -> None:
+        self._lock = threading.Lock()
+        self._settings = settings
+
+    @property
+    def settings(self) -> SpotdlSettings:
+        with self._lock:
+            return self._settings
+
+    def use(self, settings: SpotdlSettings) -> None:
+        with self._lock:
+            self._settings = settings
 
 
 @dataclass(frozen=True)
@@ -208,7 +228,7 @@ def _load_file(path: Path) -> tuple[SpotdlSettings, int, int, str, str, int, int
             data = tomllib.loads(path.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as exc:
             raise ConfigError(f"keo.toml is invalid: {exc}") from exc
-    unknown = sorted(set(data) - _ALLOWED)
+    unknown = sorted(set(data) - _ALLOWED - _LEGACY_SPOTDL_KEYS)
     if unknown:
         raise ConfigError(f"keo.toml has an unknown setting: {unknown[0]}")
 
@@ -293,12 +313,7 @@ def _coerce(name: str, value: Any, default: Any) -> Any:
 def _check_spotdl(settings: SpotdlSettings) -> None:
     _one_of("format", settings.format, FORMATS)
     _one_of("bitrate", settings.bitrate, BITRATES)
-    _one_of("album_type", settings.album_type, ALBUM_TYPES)
     _one_of("restrict", settings.restrict, RESTRICT)
-    _some_of("audio", settings.audio, AUDIO_PROVIDERS)
-    _some_of("lyrics", settings.lyrics, LYRICS_PROVIDERS)
-    if settings.generate_lrc and "synced" not in settings.lyrics:
-        raise ConfigError('keo.toml: generate_lrc needs "synced" in lyrics')
     if settings.cookie_file and not Path(settings.cookie_file).is_file():
         raise ConfigError(f"keo.toml: cookie_file not found: {settings.cookie_file}")
     if settings.max_retries < 0:
@@ -313,32 +328,20 @@ def _one_of(name: str, value: str, choices: tuple[str, ...]) -> None:
         raise ConfigError(f"keo.toml: {name} must be one of {shown}")
 
 
-def _some_of(name: str, values: tuple[str, ...], choices: tuple[str, ...]) -> None:
-    if not values or any(value not in choices for value in values):
-        shown = ", ".join(repr(choice) for choice in choices)
-        raise ConfigError(f"keo.toml: {name} must be a non-empty list from {shown}")
-
-
 _BROWSER_FIELDS = ("cookie", "x-goog-authuser", "authorization")
 _OAUTH_FIELDS = ("access_token", "refresh_token", "token_type")
 _ENUMS = {
     "format": FORMATS,
     "bitrate": BITRATES,
-    "album_type": ALBUM_TYPES,
     "restrict": RESTRICT,
 }
-_TOGGLES = {"audio": AUDIO_PROVIDERS, "lyrics": LYRICS_PROVIDERS}
 _FLAGS = (
     "sponsor_block",
     "generate_lrc",
     "skip_album_art",
-    "only_verified_results",
-    "dont_filter_results",
-    "skip_explicit",
-    "preload",
 )
 _PREMIUM = {"format": frozenset({"m4a", "opus"}), "bitrate": frozenset({"disable"})}
-BUTTONS = tuple(_ENUMS) + tuple(_TOGGLES) + _FLAGS
+BUTTONS = tuple(_ENUMS) + _FLAGS
 
 
 def auth_gaps(path: Path, client_id: str = "", client_secret: str = "") -> tuple[str, ...]:
@@ -377,14 +380,9 @@ def apply_choice(settings: SpotdlSettings, name: str, value: str) -> SpotdlSetti
     if name in _ENUMS:
         _one_of(name, value, _ENUMS[name])
         return replace(settings, **{name: value})
-    if name in _TOGGLES:
-        return replace(settings, **{name: _toggle(settings, name, value)})
     if value not in ("true", "false"):
         raise ConfigError(f"keo.toml: {name} must be true or false")
-    enabled = value == "true"
-    if name == "generate_lrc" and enabled and "synced" not in settings.lyrics:
-        raise ConfigError('keo.toml: generate_lrc needs "synced" in lyrics')
-    return replace(settings, **{name: enabled})
+    return replace(settings, **{name: value == "true"})
 
 
 _CONFIG_LOCK = threading.Lock()
@@ -479,22 +477,6 @@ def _blank(data: Mapping[str, Any], names: tuple[str, ...]) -> list[str]:
     return [
         name for name in names if not (isinstance(data.get(name), str) and data[name].strip())
     ]
-
-
-def _toggle(settings: SpotdlSettings, name: str, value: str) -> tuple[str, ...]:
-    choices = _TOGGLES[name]
-    if value not in choices:
-        shown = ", ".join(repr(choice) for choice in choices)
-        raise ConfigError(f"keo.toml: {name} must be one of {shown}")
-    current = getattr(settings, name)
-    if value in current:
-        kept = tuple(item for item in current if item != value)
-        if not kept:
-            raise ConfigError(f"keo.toml: {name} must keep one source")
-        if name == "lyrics" and settings.generate_lrc and "synced" not in kept:
-            raise ConfigError('keo.toml: generate_lrc needs "synced" in lyrics')
-        return kept
-    return current + (value,)
 
 
 def _render(name: str, value: Any) -> str:
