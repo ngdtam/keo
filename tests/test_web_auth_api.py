@@ -577,7 +577,13 @@ def test_logout_revokes_session_spray_limit_query_toggle_and_origin_csrf(tmp_pat
 
         # disable_query_apikey blocks ?apikey= while header still works
         assert c.get(f"/api/nav-counts?apikey={user.api_key}").status_code == 401
-        assert c.get("/api/nav-counts", headers={"X-Api-Key": user.api_key}).status_code == 200
+        nav_resp = c.get("/api/nav-counts", headers={"X-Api-Key": user.api_key})
+        assert nav_resp.status_code == 200
+        assert nav_resp.json()["username"] == "admin"
+
+        from keo.web.app import SPA_ROUTES
+        for settings_path in ("/settings", "/settings/general", "/settings/connections", "/settings/system", "/settings/security"):
+            assert settings_path in SPA_ROUTES
 
         # Per-IP username spray limit kicks in at 30 failures across distinct usernames
         for idx in range(30):

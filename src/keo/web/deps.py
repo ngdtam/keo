@@ -26,15 +26,22 @@ from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api
 def _sidebar_status(request: Request) -> dict[str, Any]:
     services = getattr(getattr(request.app, "state", None), "services", None)
     if services is None:
-        return {"nav_review_count": 0, "nav_active_jobs_count": 0, "nav_settings_warn": False}
+        return {
+            "nav_review_count": 0,
+            "nav_active_jobs_count": 0,
+            "nav_settings_warn": False,
+            "username": "",
+        }
     review_count = services.library.count_review()
     active_jobs_count = services.library.count_active_jobs()
     backoff = services.worker.backoff_status()
     warn = bool(backoff.get("active")) or services.ytm_auth is None
+    auth_user = services.library.get_auth_user()
     return {
         "nav_review_count": review_count,
         "nav_active_jobs_count": active_jobs_count,
         "nav_settings_warn": warn,
+        "username": auth_user.username if auth_user else "admin",
     }
 
 

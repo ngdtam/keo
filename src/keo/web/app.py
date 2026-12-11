@@ -41,6 +41,10 @@ SPA_ROUTES = (
     "/review/{video_id}/pick",
     "/activity",
     "/settings",
+    "/settings/general",
+    "/settings/connections",
+    "/settings/system",
+    "/settings/security",
 )
 
 
