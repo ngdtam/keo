@@ -444,7 +444,7 @@ onMounted(() => {
               </div>
 
               <dl
-                v-if="data.song.path || data.song.spotify_id || data.song.kind === 'spotify' || data.song.video_id || data.song.kind === 'video'"
+                v-if="data.song.path || data.song.video_id || data.song.kind === 'video'"
                 class="divide-y divide-default rounded-md border border-default text-xs"
               >
                 <div v-if="data.song.path" class="flex items-center justify-between gap-2 px-3 py-2">
@@ -459,23 +459,6 @@ onMounted(() => {
                     icon="i-lucide-copy"
                     aria-label="Copy path"
                     @click="copyText(data.song.path, 'Path')"
-                  />
-                </div>
-                <div
-                  v-if="data.song.spotify_id || data.song.kind === 'spotify'"
-                  class="flex items-center justify-between gap-2 px-3 py-2"
-                >
-                  <div class="min-w-0">
-                    <dt class="text-[11px] text-muted">Spotify ID</dt>
-                    <dd class="font-mono truncate">{{ data.song.spotify_id || data.song.ident }}</dd>
-                  </div>
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    icon="i-lucide-copy"
-                    aria-label="Copy Spotify ID"
-                    @click="copyText(data.song.spotify_id || data.song.ident, 'Spotify ID')"
                   />
                 </div>
                 <div
@@ -587,7 +570,7 @@ onMounted(() => {
                     icon="i-lucide-terminal"
                     class="px-0"
                   >
-                    spotDL output
+                    Download output
                   </UButton>
                   <template #content>
                     <div class="relative mt-1 rounded bg-muted p-2">
@@ -596,7 +579,7 @@ onMounted(() => {
                         variant="ghost"
                         color="neutral"
                         icon="i-lucide-copy"
-                        aria-label="Copy spotDL output"
+                        aria-label="Copy download output"
                         class="absolute top-1 right-1"
                         @click="copyText(row.original.error || '', 'Error output')"
                       />

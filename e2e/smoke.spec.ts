@@ -55,7 +55,7 @@ test('logs in and renders every deployed route without errors', async ({ page })
   await expect(page.getByText('YouTube Music request failed')).toHaveCount(0);
 
   await page.goto('/settings');
-  await expect(page.getByText('Audio & spotDL')).toBeVisible();
+  await expect(page.getByText('Audio & Downloads')).toBeVisible();
   await expect(page.getByText('YouTube Music & Cookies')).toBeVisible();
 
   expect(errors).toEqual([]);

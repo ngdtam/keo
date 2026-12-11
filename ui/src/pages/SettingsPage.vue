@@ -659,7 +659,7 @@ onMounted(loadSettings)
                     :loading="busy === 'updates'"
                     @click="runAction('updates', '/api/settings/check-updates', undefined, 'Checked for updates')"
                   >
-                    Check yt-dlp &amp; spotDL updates
+                    Check yt-dlp updates
                   </UButton>
                 </div>
               </div>
@@ -703,7 +703,7 @@ onMounted(loadSettings)
           <div class="flex flex-col gap-4">
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Audio &amp; spotDL</span>
+                <span class="font-medium text-sm">Audio &amp; Downloads</span>
               </template>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

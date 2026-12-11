@@ -112,7 +112,7 @@ async function signOut() {
             <p v-if="!collapsed" class="text-[11px] text-muted leading-tight">
               <a href="https://ytmusicapi.readthedocs.io/" target="_blank" rel="noreferrer" class="hover:underline">ytmusicapi</a>
               ·
-              <a href="https://spotdl.readthedocs.io/" target="_blank" rel="noreferrer" class="hover:underline">spotDL</a>
+              <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noreferrer" class="hover:underline">yt-dlp</a>
               ·
               <a href="https://mediaarea.net/en/MediaInfo" target="_blank" rel="noreferrer" class="hover:underline">MediaInfo</a>
               ·

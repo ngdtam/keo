@@ -1212,7 +1212,7 @@ onMounted(loadLibrary)
               </div>
 
               <div class="absolute top-2 right-2 z-10">
-                <SourceBadge :kind="row.kind" />
+                <SourceBadge :kind="row.kind" :video-id="row.video_id" />
               </div>
 
               <RouterLink :to="row.href" class="block aspect-square w-full overflow-hidden bg-muted">
@@ -1363,7 +1363,7 @@ onMounted(loadLibrary)
             </template>
 
             <template #source-cell="{ row }">
-              <SourceBadge :kind="row.original.kind" />
+              <SourceBadge :kind="row.original.kind" :video-id="row.original.video_id" />
             </template>
 
             <template #status-cell="{ row }">

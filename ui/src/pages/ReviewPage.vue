@@ -927,15 +927,6 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     <UButton
                       size="xs"
                       color="neutral"
-                      variant="outline"
-                      :loading="busy === 'bulk-yt'"
-                      @click="bulkDownload(true)"
-                    >
-                      YouTube selected
-                    </UButton>
-                    <UButton
-                      size="xs"
-                      color="neutral"
                       variant="ghost"
                       :loading="busy === 'bulk-hide'"
                       @click="bulkDismiss(false)"
@@ -1036,16 +1027,6 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     @click="downloadReviewItem(item, false)"
                   >
                     Download
-                  </UButton>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    :disabled="Boolean(activeJobs[item.video_id])"
-                    :loading="busy === `yt:${item.video_id}`"
-                    @click="downloadReviewItem(item, true)"
-                  >
-                    YouTube
                   </UButton>
                   <UButton
                     size="xs"

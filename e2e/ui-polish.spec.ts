@@ -103,7 +103,7 @@ test('desktop UI polish across core views', async ({ page }) => {
 
   // Settings: headings + UFileUpload
   await page.goto('/settings');
-  await expect(page.getByText('Audio & spotDL')).toBeVisible();
+  await expect(page.getByText('Audio & Downloads')).toBeVisible();
   await expect(page.getByText('YouTube Music & Cookies')).toBeVisible();
   await expect(page.getByText('Select cookies.txt')).toBeVisible();
   await assertNoHorizontalOverflow(page, '/settings');
