@@ -243,8 +243,10 @@ async function downloadSong(song: SongItem) {
       <div class="flex flex-col gap-2.5 w-full">
         <div class="flex items-center gap-2">
           <UInput
+            id="global-search-input"
             ref="searchInputRef"
             v-model="query"
+            name="global_search"
             placeholder="Search your library or new songs, artists, albums..."
             icon="i-material-symbols:search-rounded"
             size="lg"
