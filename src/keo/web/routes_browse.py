@@ -1,4 +1,4 @@
-"""Browse Vietnam charts, moods, playlists, and radio."""
+"""Browse charts, moods, playlists, and radio."""
 
 from __future__ import annotations
 
@@ -6,8 +6,9 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, Request
 
+from keo.config import charts_country_label
 from keo.match import is_synthetic_id
-from keo.web.deps import get_services, require_api, song_json
+from keo.web.deps import annotate_songs, get_services, require_api, song_json
 
 router = APIRouter(tags=["Browse"])
 API = {"dependencies": [Depends(require_api)]}
@@ -16,7 +17,12 @@ API = {"dependencies": [Depends(require_api)]}
 @router.get("/api/charts", **API)
 def api_charts(request: Request):
     services = get_services(request)
-    return [asdict(playlist) for playlist in services.catalog.charts(services.charts_country)]
+    country = services.charts_country
+    return {
+        "country": country,
+        "label": charts_country_label(country),
+        "playlists": [asdict(playlist) for playlist in services.catalog.charts(country)],
+    }
 
 
 @router.get("/api/moods", **API)
@@ -34,8 +40,11 @@ def api_mood(request: Request, params: str):
 
 @router.get("/api/playlists/{playlist_id}", **API)
 def api_playlist(request: Request, playlist_id: str):
-    title, songs = get_services(request).catalog.playlist(playlist_id)
-    return {"title": title, "songs": [song_json(song) for song in songs]}
+    services = get_services(request)
+    title, songs = services.catalog.playlist(playlist_id)
+    items = [song_json(song) for song in songs]
+    annotate_songs(services, items)
+    return {"title": title, "songs": items}
 
 
 @router.get("/api/songs/{video_id}/radio", **API)
@@ -49,4 +58,6 @@ def api_radio(request: Request, video_id: str):
             if not matches:
                 return []
             target_id = matches[0].video_id
-    return [song_json(song) for song in services.catalog.radio(target_id)]
+    items = [song_json(song) for song in services.catalog.radio(target_id)]
+    annotate_songs(services, items)
+    return items

@@ -14,10 +14,11 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from keo.catalog import Catalog
 from keo.cookies import CookieGate
-from keo.deezer import Deezer
+from keo.deezer import Deezer, synthetic_mb_id
 from keo.history import HistoryProgress
 from keo.jobs import Worker
 from keo.library import Library
+from keo.match import clean_title, normalize
 from keo.records import SongRow
 from keo.spotdl_cmd import Spotdl
 from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
@@ -111,3 +112,27 @@ def song_json(song: SongRow) -> dict[str, Any]:
     data = asdict(song)
     data["artists"] = list(song.artists)
     return data
+
+
+def annotate_songs(services: Services, songs: list[dict[str, Any]]) -> None:
+    if not songs:
+        return
+    all_songs = services.library.list_songs()
+    library_videos = {s.video_id for s in all_songs if s.video_id}
+    library_keys = {(s.artist_key, s.title_key) for s in all_songs}
+    owned_videos = {s.video_id for s in all_songs if s.audio_path and s.video_id}
+    owned_keys = {(s.artist_key, s.title_key) for s in all_songs if s.audio_path}
+    active_vids = {
+        j.video_id
+        for j in services.library.list_jobs(limit=200)
+        if j.status in {"queued", "running"} and j.video_id
+    }
+    for item in songs:
+        artist = item.get("artist") or ", ".join(item.get("artists") or [])
+        title = item.get("title") or ""
+        rec_id = item.get("recording_id") or ""
+        vid = item.get("video_id") or (synthetic_mb_id(artist, title, rec_id) if rec_id else "")
+        key = (normalize(artist), normalize(clean_title(title, artist)))
+        item["in_library"] = (bool(vid) and vid in library_videos) or key in library_keys
+        item["owned"] = (bool(vid) and vid in owned_videos) or key in owned_keys
+        item["active"] = bool(vid) and vid in active_vids

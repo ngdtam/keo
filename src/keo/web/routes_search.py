@@ -7,41 +7,24 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from keo.catalog import CatalogError
-from keo.deezer import DeezerError, synthetic_mb_id
+from keo.deezer import DeezerError
 from keo.match import normalize
-from keo.web.deps import get_services, require_api, song_json
+from keo.web.deps import annotate_songs, get_services, require_api, song_json
 
 router = APIRouter(tags=["Search"])
 
 
 def _annotate_search_results(services, songs: list[dict], albums: list[dict]) -> None:
+    annotate_songs(services, songs)
+    if not albums:
+        return
     all_songs = services.library.list_songs()
-    library_videos = {s.video_id for s in all_songs if s.video_id}
-    library_keys = {(s.artist_key, s.title_key) for s in all_songs}
-    owned_videos = {s.video_id for s in all_songs if s.audio_path and s.video_id}
-    owned_keys = {(s.artist_key, s.title_key) for s in all_songs if s.audio_path}
     library_rgs = {s.mb_release_group_id for s in all_songs if s.mb_release_group_id}
     library_album_keys = {
         (s.album.casefold(), normalize(s.artist.split(",", 1)[0]))
         for s in all_songs
         if s.album
     }
-    active_vids = {
-        j.video_id
-        for j in services.library.list_jobs(limit=200)
-        if j.status in {"queued", "running"} and j.video_id
-    }
-
-    for item in songs:
-        artist = item.get("artist") or ", ".join(item.get("artists") or [])
-        title = item.get("title") or ""
-        rec_id = item.get("recording_id") or ""
-        vid = item.get("video_id") or (synthetic_mb_id(artist, title, rec_id) if rec_id else "")
-        key = (normalize(artist), normalize(title))
-        item["in_library"] = (bool(vid) and vid in library_videos) or key in library_keys
-        item["owned"] = (bool(vid) and vid in owned_videos) or key in owned_keys
-        item["active"] = bool(vid) and vid in active_vids
-
     for alb in albums:
         rg_id = alb.get("rg_id") or ""
         alb_key = ((alb.get("title") or "").casefold(), normalize((alb.get("artist") or "").split(",", 1)[0]))

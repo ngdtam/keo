@@ -36,8 +36,12 @@ async function load() {
   try {
     if (route.path === '/charts') {
       mode.value = 'playlists'
-      title.value = 'Vietnam charts'
-      playlists.value = await apiGet<PlaylistRef[]>('/api/charts')
+      title.value = 'Charts'
+      const res = await apiGet<{ country: string; label: string; playlists: PlaylistRef[] }>(
+        '/api/charts',
+      )
+      title.value = res.label ? `${res.label} charts` : 'Charts'
+      playlists.value = res.playlists
     } else if (route.path === '/moods') {
       mode.value = 'moods'
       title.value = 'Moods & genres'

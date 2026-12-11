@@ -38,6 +38,19 @@ DEFAULT_PLAYLIST_SYNC_LIMIT = 200
 DEFAULT_CHARTS_COUNTRY = "VN"
 RECYCLE_DAYS = ("0", "3", "7", "14", "30", "90")
 CHARTS_COUNTRIES = ("VN", "US", "GB", "JP", "KR", "ZZ")
+CHARTS_COUNTRY_LABELS: dict[str, str] = {
+    "VN": "Vietnam",
+    "US": "United States",
+    "GB": "United Kingdom",
+    "JP": "Japan",
+    "KR": "South Korea",
+    "ZZ": "Global",
+}
+
+
+def charts_country_label(code: str) -> str:
+    normalized = code.strip().upper()
+    return CHARTS_COUNTRY_LABELS.get(normalized, normalized)
 
 
 class ConfigError(Exception):
