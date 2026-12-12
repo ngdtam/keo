@@ -1,0 +1,968 @@
+{
+  ".agents/plugins/nuxt-ui/mcp_config.json": {
+    "mtime": 1794714428.4075403,
+    "seen": 1796504555.216193,
+    "ast_hash": "97fe7f956e53f75e224fca6daa3b43ce",
+    "semantic_hash": "97fe7f956e53f75e224fca6daa3b43ce"
+  },
+  ".agents/plugins/nuxt-ui/plugin.json": {
+    "mtime": 1794714428.4077682,
+    "seen": 1796504555.2161977,
+    "ast_hash": "72e4ea9695f3dd8fbd399b8955c1b156",
+    "semantic_hash": "72e4ea9695f3dd8fbd399b8955c1b156"
+  },
+  ".github/workflows/ci.yml": {
+    "mtime": 1794600830.5688288,
+    "seen": 1796504555.2161996,
+    "ast_hash": "8ae8f83c0d3e5dc62597dd51fff03811",
+    "semantic_hash": "8ae8f83c0d3e5dc62597dd51fff03811"
+  },
+  ".github/workflows/publish.yml": {
+    "mtime": 1794600815.2382708,
+    "seen": 1796504555.2162006,
+    "ast_hash": "2cd58cf03f42310c5e1396e419653826",
+    "semantic_hash": "2cd58cf03f42310c5e1396e419653826"
+  },
+  "compose.dev.yaml": {
+    "mtime": 1794345171.1820495,
+    "seen": 1796504555.216202,
+    "ast_hash": "f9f46419a261afc7ffbe2370df52c2c5",
+    "semantic_hash": "f9f46419a261afc7ffbe2370df52c2c5"
+  },
+  "compose.yaml": {
+    "mtime": 1794966684.8896966,
+    "seen": 1796504555.2162025,
+    "ast_hash": "4c58504d99601b1d99317e43c857102a",
+    "semantic_hash": "4c58504d99601b1d99317e43c857102a"
+  },
+  "e2e/smoke.spec.ts": {
+    "mtime": 1797015062.0434954,
+    "seen": 1797015105.9706547,
+    "ast_hash": "12a830da8caf950a74967a459edaca9c",
+    "semantic_hash": ""
+  },
+  "e2e/ui-polish.spec.ts": {
+    "mtime": 1797015062.0769718,
+    "seen": 1797015105.9706562,
+    "ast_hash": "acbbbd93ff42da8bcdb842c3704f3e9b",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1794714428.4090462,
+    "seen": 1796504555.216205,
+    "ast_hash": "0417deec3ae2d034dc08e9f28763f8e0",
+    "semantic_hash": "0417deec3ae2d034dc08e9f28763f8e0"
+  },
+  "playwright.config.ts": {
+    "mtime": 1796507596.0872421,
+    "seen": 1796507741.4132137,
+    "ast_hash": "a4a5bd2a85ec6959ba73379691ea507d",
+    "semantic_hash": ""
+  },
+  "pyproject.toml": {
+    "mtime": 1797005230.7557068,
+    "seen": 1797005286.9655676,
+    "ast_hash": "546a806ed7545fb3f89edf6453e2b075",
+    "semantic_hash": ""
+  },
+  "src/keo/__init__.py": {
+    "mtime": 1794072114.142848,
+    "seen": 1796504555.2162073,
+    "ast_hash": "4a6ca3db54099072179d61e93903cc3c",
+    "semantic_hash": "4a6ca3db54099072179d61e93903cc3c"
+  },
+  "src/keo/audio_info.py": {
+    "mtime": 1796904210.9488652,
+    "seen": 1796905135.3573847,
+    "ast_hash": "fce4d2397dce5d521affaefd498491f6",
+    "semantic_hash": ""
+  },
+  "src/keo/catalog.py": {
+    "mtime": 1796928785.3542747,
+    "seen": 1796928977.1857562,
+    "ast_hash": "f3bedb862d00c675427eefa85713c05f",
+    "semantic_hash": ""
+  },
+  "src/keo/config.py": {
+    "mtime": 1797001121.478603,
+    "seen": 1797001613.6370296,
+    "ast_hash": "a8524ee3de442012a17d5a433e195a01",
+    "semantic_hash": ""
+  },
+  "src/keo/cookies.py": {
+    "mtime": 1796904190.6593692,
+    "seen": 1796905135.3573883,
+    "ast_hash": "2ea45b6bc772ff4a0a68007d6ba32991",
+    "semantic_hash": ""
+  },
+  "src/keo/deezer.py": {
+    "mtime": 1797078566.4205246,
+    "seen": 1797078703.6575348,
+    "ast_hash": "56cc580e753177dba945476b39786c06",
+    "semantic_hash": ""
+  },
+  "src/keo/history.py": {
+    "mtime": 1797001166.1959112,
+    "seen": 1797001613.6370327,
+    "ast_hash": "b2e44f0ece855e0398b3829e0b6d3b1f",
+    "semantic_hash": ""
+  },
+  "src/keo/jobs.py": {
+    "mtime": 1797047401.7811484,
+    "seen": 1797047482.6723278,
+    "ast_hash": "4004dbb4c7ca15722308ee7ea7f939cb",
+    "semantic_hash": ""
+  },
+  "src/keo/library.py": {
+    "mtime": 1797078561.1651454,
+    "seen": 1797078703.6575377,
+    "ast_hash": "f1c4d37f180e97ebe6fc5294763f8e21",
+    "semantic_hash": ""
+  },
+  "src/keo/main.py": {
+    "mtime": 1797046163.4863312,
+    "seen": 1797046257.5634706,
+    "ast_hash": "6b6505fe1249d0adf0676c4c87feb34c",
+    "semantic_hash": ""
+  },
+  "src/keo/match.py": {
+    "mtime": 1797046075.2671435,
+    "seen": 1797046257.5634716,
+    "ast_hash": "0d355c137e4d489ee912fd48119e0ca1",
+    "semantic_hash": ""
+  },
+  "src/keo/notify.py": {
+    "mtime": 1796906045.2905867,
+    "seen": 1796927109.9621227,
+    "ast_hash": "d18a5e97021cc91b1e6cfcdd311f4e96",
+    "semantic_hash": ""
+  },
+  "src/keo/records.py": {
+    "mtime": 1796488417.4858055,
+    "seen": 1796504555.2162175,
+    "ast_hash": "67f85392d4793e681e93ba99976f0532",
+    "semantic_hash": "67f85392d4793e681e93ba99976f0532"
+  },
+  "src/keo/recycle.py": {
+    "mtime": 1796904190.617098,
+    "seen": 1796905135.3573973,
+    "ast_hash": "09eb7ea282db9820aa1f86cae97f11ba",
+    "semantic_hash": ""
+  },
+  "src/keo/reset_password.py": {
+    "mtime": 1795008841.2459102,
+    "seen": 1796504555.216219,
+    "ast_hash": "0ddd7cf71a69bc060e84cd4765123da9",
+    "semantic_hash": "0ddd7cf71a69bc060e84cd4765123da9"
+  },
+  "src/keo/scan.py": {
+    "mtime": 1797004345.9911087,
+    "seen": 1797004379.5380247,
+    "ast_hash": "dc3f6f6ea3dc534921ab46ee2fbd5f3f",
+    "semantic_hash": ""
+  },
+  "src/keo/system.py": {
+    "mtime": 1797001166.3549068,
+    "seen": 1797001613.6370416,
+    "ast_hash": "1cf964342e110da94d988182a5d0633f",
+    "semantic_hash": ""
+  },
+  "src/keo/web/__init__.py": {
+    "mtime": 1794073614.7661958,
+    "seen": 1796504555.216222,
+    "ast_hash": "cf5a5c3f6ae21b4f0b2368e8e15182af",
+    "semantic_hash": "cf5a5c3f6ae21b4f0b2368e8e15182af"
+  },
+  "src/keo/web/app.py": {
+    "mtime": 1797021116.1623094,
+    "seen": 1797021171.0401826,
+    "ast_hash": "2c0fbc0a7f9ec56b5e2a8601f8c9f1f1",
+    "semantic_hash": ""
+  },
+  "src/keo/web/auth.py": {
+    "mtime": 1796906045.3131378,
+    "seen": 1796927109.9621313,
+    "ast_hash": "c8cdbb79dd70fca4ae6696fbfa4f821f",
+    "semantic_hash": ""
+  },
+  "src/keo/web/deps.py": {
+    "mtime": 1797042609.8050523,
+    "seen": 1797042763.0846813,
+    "ast_hash": "c4546651fc18a5c974c7631473609e70",
+    "semantic_hash": ""
+  },
+  "src/keo/web/routes_api.py": {
+    "mtime": 1797023034.7094207,
+    "seen": 1797023395.8111982,
+    "ast_hash": "cdceb929db2a10ca509dfe3fbb786412",
+    "semantic_hash": ""
+  },
+  "src/keo/web/routes_browse.py": {
+    "mtime": 1796963573.836872,
+    "seen": 1796963639.4188032,
+    "ast_hash": "7a51c889f475abb78f28f6ecc5e2b79c",
+    "semantic_hash": ""
+  },
+  "src/keo/web/routes_library.py": {
+    "mtime": 1797078580.9946544,
+    "seen": 1797078703.6575518,
+    "ast_hash": "3157dccb49e8c34d9c46b2cd651f16a4",
+    "semantic_hash": ""
+  },
+  "src/keo/web/routes_queue.py": {
+    "mtime": 1796928785.2359376,
+    "seen": 1796928977.1857786,
+    "ast_hash": "17a74217d98145f01af534fe64b7187d",
+    "semantic_hash": ""
+  },
+  "src/keo/web/routes_search.py": {
+    "mtime": 1797042609.8242328,
+    "seen": 1797042763.0846856,
+    "ast_hash": "130643c1b335f1468c037a3095186998",
+    "semantic_hash": ""
+  },
+  "src/keo/web/routes_settings.py": {
+    "mtime": 1797001166.2860653,
+    "seen": 1797001613.6370506,
+    "ast_hash": "8a27cde482d8bd5e6f242530e6b26162",
+    "semantic_hash": ""
+  },
+  "src/keo/youtube_dl.py": {
+    "mtime": 1797001121.4164188,
+    "seen": 1797001613.6370513,
+    "ast_hash": "5f3fdc16af39a33f91dd1967d4ee9286",
+    "semantic_hash": ""
+  },
+  "tests/__init__.py": {
+    "mtime": 1794072114.1424682,
+    "seen": 1796504555.2162302,
+    "ast_hash": "d41d8cd98f00b204e9800998ecf8427e",
+    "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "tests/conftest.py": {
+    "mtime": 1796159089.759204,
+    "seen": 1796504555.2162309,
+    "ast_hash": "372aa65b3244d2ea12ccc7f616c533d0",
+    "semantic_hash": "372aa65b3244d2ea12ccc7f616c533d0"
+  },
+  "tests/fakes.py": {
+    "mtime": 1797078566.4284642,
+    "seen": 1797078703.6575582,
+    "ast_hash": "19ffcf08f7c1451d394f1ab55b577f1d",
+    "semantic_hash": ""
+  },
+  "tests/test_audio_info.py": {
+    "mtime": 1794254792.091822,
+    "seen": 1796504555.2162328,
+    "ast_hash": "93e1af250077e889c8e8d41d69d5ef70",
+    "semantic_hash": "93e1af250077e889c8e8d41d69d5ef70"
+  },
+  "tests/test_catalog.py": {
+    "mtime": 1796674416.6502433,
+    "seen": 1796674441.8776493,
+    "ast_hash": "9302becb3f3b40a8aaaa46e9fc4db462",
+    "semantic_hash": ""
+  },
+  "tests/test_config.py": {
+    "mtime": 1797005686.068981,
+    "seen": 1797005923.9736347,
+    "ast_hash": "a1b9afc0b8c333b652af13f98d3d54ea",
+    "semantic_hash": ""
+  },
+  "tests/test_cookies.py": {
+    "mtime": 1796905044.5083754,
+    "seen": 1796905135.3574176,
+    "ast_hash": "ddbaeafb352fc488235b387f44fd8baf",
+    "semantic_hash": ""
+  },
+  "tests/test_deezer.py": {
+    "mtime": 1797078628.621238,
+    "seen": 1797078703.6575627,
+    "ast_hash": "bcaac9943a9947b5c922e725c4cc0da3",
+    "semantic_hash": ""
+  },
+  "tests/test_first_run_setup.py": {
+    "mtime": 1796521141.8548658,
+    "seen": 1796521206.3918548,
+    "ast_hash": "c1ac0461e25d0719f8ad0acf83f86644",
+    "semantic_hash": ""
+  },
+  "tests/test_history.py": {
+    "mtime": 1797001305.3459363,
+    "seen": 1797001613.6370606,
+    "ast_hash": "1528afaea7be46c011c3fb2ab84b09a3",
+    "semantic_hash": ""
+  },
+  "tests/test_jobs.py": {
+    "mtime": 1797047412.6603107,
+    "seen": 1797047482.672359,
+    "ast_hash": "b94e21c68c15054985347ffddf2ddf09",
+    "semantic_hash": ""
+  },
+  "tests/test_library.py": {
+    "mtime": 1797078628.6117759,
+    "seen": 1797078703.6575663,
+    "ast_hash": "816109f151990320fd0ba5330747f616",
+    "semantic_hash": ""
+  },
+  "tests/test_main.py": {
+    "mtime": 1794966684.90283,
+    "seen": 1796504555.2162397,
+    "ast_hash": "491bf39bbc85a5857f9dae47d9556f99",
+    "semantic_hash": "491bf39bbc85a5857f9dae47d9556f99"
+  },
+  "tests/test_match.py": {
+    "mtime": 1797046081.2647197,
+    "seen": 1797046257.5635,
+    "ast_hash": "fd8ae4c13f4ddc66e5c54c795973f269",
+    "semantic_hash": ""
+  },
+  "tests/test_notify.py": {
+    "mtime": 1796906089.9505107,
+    "seen": 1796927109.9621522,
+    "ast_hash": "134a06392d0c2f8ebac4275c396ead53",
+    "semantic_hash": ""
+  },
+  "tests/test_recycle.py": {
+    "mtime": 1796905044.4364755,
+    "seen": 1796905135.357426,
+    "ast_hash": "20686bd97c223255d4190a520135233f",
+    "semantic_hash": ""
+  },
+  "tests/test_scan.py": {
+    "mtime": 1797004346.570881,
+    "seen": 1797004379.5380514,
+    "ast_hash": "5234d3d132572b1f4784790865f64adf",
+    "semantic_hash": ""
+  },
+  "tests/test_settings.py": {
+    "mtime": 1797001260.0259955,
+    "seen": 1797001613.6370676,
+    "ast_hash": "8ca1503e16e6176673d81cdf16e72eec",
+    "semantic_hash": ""
+  },
+  "tests/test_system.py": {
+    "mtime": 1797001260.21272,
+    "seen": 1797001613.6370683,
+    "ast_hash": "fcac96b5e3dff25d3e8701a5149293bd",
+    "semantic_hash": ""
+  },
+  "tests/test_web_auth_api.py": {
+    "mtime": 1797014905.8347757,
+    "seen": 1797015105.9707038,
+    "ast_hash": "6696bf6b90f40b1b582bad05e136d610",
+    "semantic_hash": ""
+  },
+  "tests/test_web_browse.py": {
+    "mtime": 1796963601.1401935,
+    "seen": 1796963639.4188452,
+    "ast_hash": "ec61ce12de98242592d5ed546d40afc2",
+    "semantic_hash": ""
+  },
+  "tests/test_web_home.py": {
+    "mtime": 1794749187.1163,
+    "seen": 1796504555.2162468,
+    "ast_hash": "212f45deee9edd92b74bcb455cbb8c6f",
+    "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
+  },
+  "tests/test_web_library.py": {
+    "mtime": 1797078628.6344237,
+    "seen": 1797078703.657576,
+    "ast_hash": "2277a8ffcd0f24cd9b39b5056c57697a",
+    "semantic_hash": ""
+  },
+  "tests/test_web_queue.py": {
+    "mtime": 1797001260.5198524,
+    "seen": 1797001613.6370723,
+    "ast_hash": "68b30d341c6d47ae7c49469e908774cf",
+    "semantic_hash": ""
+  },
+  "tests/test_web_search.py": {
+    "mtime": 1797042627.7185335,
+    "seen": 1797042763.0847096,
+    "ast_hash": "3fa9163160245feb221ee77c3d6c65f8",
+    "semantic_hash": ""
+  },
+  "tests/test_web_settings.py": {
+    "mtime": 1797001260.1203854,
+    "seen": 1797001613.6370742,
+    "ast_hash": "5cca717a277f9f1cd7605c7f0c39cd5f",
+    "semantic_hash": ""
+  },
+  "tests/test_web_ui_api.py": {
+    "mtime": 1797021116.1737816,
+    "seen": 1797021171.0402176,
+    "ast_hash": "87dfeb690a6fc87a0e8b21d96692d4d8",
+    "semantic_hash": ""
+  },
+  "tests/test_youtube_dl.py": {
+    "mtime": 1797001305.406594,
+    "seen": 1797001613.6370761,
+    "ast_hash": "fcbd4e7878e4f5d04482315838da2b84",
+    "semantic_hash": ""
+  },
+  "ui/package.json": {
+    "mtime": 1797016518.3283424,
+    "seen": 1797016558.9618065,
+    "ast_hash": "0be6b057ac03f29e50a332698a4df7f1",
+    "semantic_hash": ""
+  },
+  "ui/src/App.vue": {
+    "mtime": 1797021266.2603652,
+    "seen": 1797021814.3748722,
+    "ast_hash": "56943bf1b41fa0a17c8ef47872e0cdc5",
+    "semantic_hash": ""
+  },
+  "ui/src/api.ts": {
+    "mtime": 1796904290.8738036,
+    "seen": 1796905135.3574414,
+    "ast_hash": "f8eb173a4e89569f7ebfc441ca5120fc",
+    "semantic_hash": ""
+  },
+  "ui/src/assets/css/main.css": {
+    "mtime": 1797021606.131491,
+    "seen": 1797021814.3748753,
+    "ast_hash": "35ed569b668aa84b6446f66ed775eb99",
+    "semantic_hash": ""
+  },
+  "ui/src/components/AlbumDetailSlideover.vue": {
+    "mtime": 1797018944.918773,
+    "seen": 1797021171.0402246,
+    "ast_hash": "2b72f2d5a644d80455e4eeed9c80d733",
+    "semantic_hash": ""
+  },
+  "ui/src/components/SongList.vue": {
+    "mtime": 1797018944.9438314,
+    "seen": 1797021171.0402277,
+    "ast_hash": "32eae13c5cfbfb7a69aeec55907f9081",
+    "semantic_hash": ""
+  },
+  "ui/src/components/SourceBadge.vue": {
+    "mtime": 1797018944.9536107,
+    "seen": 1797021171.0402288,
+    "ast_hash": "6846b3d50db5a9b404d9c4f70daa3112",
+    "semantic_hash": ""
+  },
+  "ui/src/composables/useSidebarState.ts": {
+    "mtime": 1797014963.4040477,
+    "seen": 1797015105.97072,
+    "ast_hash": "9278231b474e84ee7cb2c945965b6a07",
+    "semantic_hash": ""
+  },
+  "ui/src/main.ts": {
+    "mtime": 1797014963.442891,
+    "seen": 1797015105.970721,
+    "ast_hash": "a4b2d43a5906651fe5af7ab20977b3b9",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/ActivityPage.vue": {
+    "mtime": 1797018944.9659138,
+    "seen": 1797021171.0402327,
+    "ast_hash": "6eeedf720d3171feaf38a946762d9a97",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/BrowsePage.vue": {
+    "mtime": 1797018944.975935,
+    "seen": 1797021171.0402336,
+    "ast_hash": "15119931a5870560f35e15af6047b597",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/HomePage.vue": {
+    "mtime": 1797019288.3830407,
+    "seen": 1797021171.0402348,
+    "ast_hash": "75d118acb1e84805d3226c90f2e92c34",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/LibraryPage.vue": {
+    "mtime": 1797078593.8583646,
+    "seen": 1797078703.6575956,
+    "ast_hash": "acb433bcba2c3a19c013c58fa7ddb347",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/LoginPage.vue": {
+    "mtime": 1797021101.0543442,
+    "seen": 1797021171.0402367,
+    "ast_hash": "c4f11a2a6da54a10e6457f626daf133e",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/OrganizePreviewPage.vue": {
+    "mtime": 1797018945.0070941,
+    "seen": 1797021171.040238,
+    "ast_hash": "3c3b47c63a815dc237a95536085d7b06",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/ReviewPage.vue": {
+    "mtime": 1797018945.0318239,
+    "seen": 1797021171.0402386,
+    "ast_hash": "ee53a4ba901a1b0d7dcd8cac1a58224c",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/SearchPage.vue": {
+    "mtime": 1797018945.0453646,
+    "seen": 1797021171.0402393,
+    "ast_hash": "73c730a04c2c83a2c040300c13548fc1",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/SettingsPage.vue": {
+    "mtime": 1797019288.4029758,
+    "seen": 1797021171.04024,
+    "ast_hash": "28195227d75ea36127cbea5291214ddd",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/SetupPage.vue": {
+    "mtime": 1797021101.0650558,
+    "seen": 1797021171.0402412,
+    "ast_hash": "aa0bb45ae1d91ead44547d73b0f4c835",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/SongDetailPage.vue": {
+    "mtime": 1797018945.084464,
+    "seen": 1797021171.0402422,
+    "ast_hash": "bcb561cb945fc097ece3348e0f39700f",
+    "semantic_hash": ""
+  },
+  "ui/src/pages/TrashPage.vue": {
+    "mtime": 1797018945.096913,
+    "seen": 1797021171.040243,
+    "ast_hash": "b134a2e8abb10e9e3636590876b847b7",
+    "semantic_hash": ""
+  },
+  "ui/tsconfig.json": {
+    "mtime": 1794714428.4159985,
+    "seen": 1796504555.2162688,
+    "ast_hash": "af55df53c9d6b48d621d9184cfb281a1",
+    "semantic_hash": "af55df53c9d6b48d621d9184cfb281a1"
+  },
+  "ui/vite.config.ts": {
+    "mtime": 1797020677.380607,
+    "seen": 1797021171.0402448,
+    "ast_hash": "347234bdb408ac7030e4c41c1a8d77d1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/keo-features/SKILL.md": {
+    "mtime": 1795113030.8367362,
+    "seen": 1796504555.2162704,
+    "ast_hash": "26f46bc48b7a177753985c4282edb6a9",
+    "semantic_hash": "26f46bc48b7a177753985c4282edb6a9"
+  },
+  "README.md": {
+    "mtime": 1794254792.0789378,
+    "seen": 1796504555.2162712,
+    "ast_hash": "cc36c52e549aec6d7a6df1cb9dd23d36",
+    "semantic_hash": "cc36c52e549aec6d7a6df1cb9dd23d36"
+  },
+  "docs/README.md": {
+    "mtime": 1795009041.9987133,
+    "seen": 1796504555.2162719,
+    "ast_hash": "88b57629c37a81d7a349edf89cf8fa91",
+    "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
+  },
+  "docs/superpowers/features.md": {
+    "mtime": 1797078628.647858,
+    "seen": 1797078703.6576314,
+    "ast_hash": "fe14421f1f0a9fae4c6d9fd38eeb68b7",
+    "semantic_hash": ""
+  },
+  "ui/index.html": {
+    "mtime": 1797021606.0753615,
+    "seen": 1797021814.374939,
+    "ast_hash": "6ab74d65d56f31f4b8f88bfa5f31c9bf",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1796964020.319895,
+    "seen": 1796964375.8038948,
+    "ast_hash": "77c9f85536c146461aa57c9a31477362",
+    "semantic_hash": ""
+  },
+  "docs/plans/2026-12-05-fix-windows-toml-and-path-tests.md": {
+    "mtime": 1796507665.9591084,
+    "seen": 1796507741.4134226,
+    "ast_hash": "8b7d2004c58c69d3dc54b3c5159b5505",
+    "semantic_hash": ""
+  },
+  "docs/project-overview.md": {
+    "mtime": 1796504997.9947639,
+    "seen": 1796507741.413424,
+    "ast_hash": "c201c36420143e385baf6c71933749c2",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/spotdl-needs-ytm-pipe-url-for-premium-256k.md": {
+    "mtime": 1796956007.0349355,
+    "seen": 1796963639.418914,
+    "ast_hash": "979e26a86909895a064b510a1579026d",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytdlp-print-requires-no-simulate.md": {
+    "mtime": 1796507697.392659,
+    "seen": 1796507741.413428,
+    "ast_hash": "729dbfb0a9ffec9d80aa0b5778186dbb",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytmusicapi-history-shelf-dedup-and-mood-mixed-shelves.md": {
+    "mtime": 1796507697.4192383,
+    "seen": 1796507741.4134295,
+    "ast_hash": "062266ce9fe809cab1a1db905f07326e",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/review-bulk-download-queued-zero-bookmarked-tracks.md": {
+    "mtime": 1796956007.2677486,
+    "seen": 1796963639.4189236,
+    "ast_hash": "242314a24f050509a01e421bea96422c",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/stale-archive-and-unverified-download-marked-succeeded.md": {
+    "mtime": 1796956007.111389,
+    "seen": 1796963639.4189265,
+    "ast_hash": "b805d0ce1bad25f2db0a9dec863de63d",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-ui-dashboard-panel-inner-scroll-virtualization.md": {
+    "mtime": 1796507697.4370143,
+    "seen": 1796507741.413434,
+    "ast_hash": "0cce3666a34650477d18580a09775b9b",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/single-tag-overwrite-and-deezer-sync-duplication.md": {
+    "mtime": 1797077835.9234977,
+    "seen": 1797078703.6576252,
+    "ast_hash": "33244261e562e27314db5b2355a4f28b",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytdlp-m4a-transcodes-opus-at-453kbps-without-format-selector.md": {
+    "mtime": 1796564805.8987184,
+    "seen": 1796664047.3000197,
+    "ast_hash": "2dae29ed2e3bba9da25d311656b15a56",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/deezer-mistagged-single-on-full-albums.md": {
+    "mtime": 1796956007.1859717,
+    "seen": 1796963639.4189124,
+    "ast_hash": "61299260ec662975f43f2d5977fa07c8",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytmusicapi-omv-view-count-in-artists.md": {
+    "mtime": 1796849025.0020385,
+    "seen": 1796849532.7725775,
+    "ast_hash": "28534b21b7123bb59b28535fe04b56d9",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/mv-title-cleaning-without-breaking-editions-or-db-keys.md": {
+    "mtime": 1796850527.0511804,
+    "seen": 1796905135.357477,
+    "ast_hash": "4bd749d161435df176cd4fb83d1ef042",
+    "semantic_hash": ""
+  },
+  "docs/solutions/runtime-errors/atomic-write-single-file-docker-bind-mount.md": {
+    "mtime": 1796954917.660375,
+    "seen": 1796954923.886827,
+    "ast_hash": "42165c8768a67651f53f48c22f5e902f",
+    "semantic_hash": ""
+  },
+  "docs/solutions/architecture-patterns/audit-waves-1-to-3-architecture-and-tradeoffs.md": {
+    "mtime": 1796954917.7071984,
+    "seen": 1796954923.886815,
+    "ast_hash": "4978efb7ce9de324c99c256cc72800e6",
+    "semantic_hash": ""
+  },
+  "docs/solutions/database-issues/sqlite-schema-indexes-triggers-must-run-after-migrate.md": {
+    "mtime": 1796954893.3013988,
+    "seen": 1796954908.9241745,
+    "ast_hash": "90b731855b0ff62ccd059f27898af6b7",
+    "semantic_hash": ""
+  },
+  "CONCEPTS.md": {
+    "mtime": 1797005686.2334642,
+    "seen": 1797005923.973679,
+    "ast_hash": "d28a63f45881da01fe303e881eed3e06",
+    "semantic_hash": ""
+  },
+  "docs/solutions/database-issues/sqlite-fts5-vietnamese-diacritics-and-d-stroke.md": {
+    "mtime": 1796964248.9871433,
+    "seen": 1796964375.8039055,
+    "ast_hash": "07d4e8438e5226c0d6dfa9f0660c12cc",
+    "semantic_hash": ""
+  },
+  "docs/solutions/integration-issues/ytdlp-needs-default-extra-for-ejs-challenge-solver.md": {
+    "mtime": 1797005686.1572363,
+    "seen": 1797005923.9736893,
+    "ast_hash": "2d4819a39a33a24ad9e685ecc88825bf",
+    "semantic_hash": ""
+  },
+  "ui/src/components/GlobalSearchModal.vue": {
+    "mtime": 1797023829.4514616,
+    "seen": 1797023965.4741209,
+    "ast_hash": "76ba59fd87987747356f3eee3f1b3671",
+    "semantic_hash": ""
+  },
+  "docs/keo-app-details-and-logo-ideas.md": {
+    "mtime": 1797014075.7162979,
+    "seen": 1797015105.9707394,
+    "ast_hash": "4144f7f4f1937e026ac9e1726bc86691",
+    "semantic_hash": ""
+  },
+  "tests/test_web_ui_icons.py": {
+    "mtime": 1797016929.905069,
+    "seen": 1797016949.1306942,
+    "ast_hash": "c6a6e4e91c2514be9d1e64c2b14136e9",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-icon-hyphenated-collection-colon-syntax.md": {
+    "mtime": 1797016929.9381878,
+    "seen": 1797016949.1307416,
+    "ast_hash": "3c24facd2610d655787375016b7ce141",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/code/KeoLogo.tsx": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0401542,
+    "ast_hash": "67d64c93f3dae71765dda399b590e547",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/code/KeoLogo.vue": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040156,
+    "ast_hash": "880b5b34cd03e1035a6af7911c3515f7",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/code/keo-data-uri.css": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0401568,
+    "ast_hash": "00e08f41805e02569124cd4d9ac2016b",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/code/tokens.css": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0401583,
+    "ast_hash": "4871f336ed6e5ff9e7cff11e2b3c885c",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/xml/keo-logo.xaml": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0401592,
+    "ast_hash": "3fa7fdc92a1de78e1628b8b322fd1821",
+    "semantic_hash": ""
+  },
+  "ui/src/components/KeoLogo.vue": {
+    "mtime": 1797021371.7254164,
+    "seen": 1797021814.3748791,
+    "ast_hash": "7959e2f2c7070d4b494f50b5bc877822",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-ui-sidebar-collapse-duplication-and-collapsed-header-overlap.md": {
+    "mtime": 1797020288.7513843,
+    "seen": 1797021171.0402725,
+    "ast_hash": "9a10c3131565908081657bc428953506",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/README.md": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402741,
+    "ast_hash": "c40521741d68e8374c249bcbaabf1bcc",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/code/index-head-snippet.html": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402749,
+    "ast_hash": "78adb9a5ea5ffa142d47732376857faf",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/preview.html": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402758,
+    "ast_hash": "1771fc186a266ecde29854a34cedb610",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/raster/apple-touch-icon.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402775,
+    "ast_hash": "9588f13ee53652860a00fb865cd759f7",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/raster/favicon-32x32.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402782,
+    "ast_hash": "67a68fd7039a7a7ddccad71d5a325f5a",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/raster/icon-192.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402792,
+    "ast_hash": "91f08522c3a0df7e7ab4e61093489449",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/raster/icon-512.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402799,
+    "ast_hash": "a4e65b8251b0501ed6fadb90a57fffc5",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/favicon/favicon-transparent.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402806,
+    "ast_hash": "43ce2eb4bdd3e1ac70334550f1f16548",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/favicon/favicon.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402813,
+    "ast_hash": "f636c14285808aa33aa7db181c876774",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/favicon/safari-pinned-tab.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040282,
+    "ast_hash": "5545d7db87afb92486292b58118cc8ce",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/lockup/keo-lockup-banner-dark.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040283,
+    "ast_hash": "62f456119689799119ab009afa4d3521",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/lockup/keo-lockup-banner-light.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040284,
+    "ast_hash": "26e91320e3b26b1c14c3f516de5e3236",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/lockup/keo-lockup-dark.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402844,
+    "ast_hash": "aed7a6171afd184011092800ab3ef42f",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/lockup/keo-lockup-light.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040285,
+    "ast_hash": "79258d11ba8825ee0d483bfd18a3b8b6",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/lockup/keo-lockup-mono-dark.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040286,
+    "ast_hash": "645a7e07a17a2d013cfa812a0027f4b2",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/lockup/keo-lockup-mono-white.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402868,
+    "ast_hash": "e826fb650233942a4e138bb080e49297",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-app-icon.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402875,
+    "ast_hash": "2a553aa60c069e34e11e760b069ad220",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-mark-amber-deep.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402882,
+    "ast_hash": "d8d7e303f16fa475a6aeb4c956229b68",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-mark-amber.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402892,
+    "ast_hash": "66d1b63419fa5f287fc02620de06451c",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-mark-current.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.04029,
+    "ast_hash": "95b783def997843cc772eb9aed98905e",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-mark-mono-black.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402908,
+    "ast_hash": "40c31b9a485c2d647569bb808a00771f",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-mark-mono-white.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402915,
+    "ast_hash": "824a4192f549f621f4bba1b549b5967c",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/mark/keo-mark-outlined.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402923,
+    "ast_hash": "60f4c46b0fa754ed52d4aef90a695e5b",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/wordmark/keo-wordmark-dark.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402932,
+    "ast_hash": "7c27b0f646692d319a656e8d6e164aaa",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/svg/wordmark/keo-wordmark-light.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040294,
+    "ast_hash": "c61a194371e65c3229ef5c95a2ac8a59",
+    "semantic_hash": ""
+  },
+  "keo-brand-vectors/xml/keo-symbols.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402946,
+    "ast_hash": "c7206b438be059e16102ef87e30bac77",
+    "semantic_hash": ""
+  },
+  "ui/public/apple-touch-icon.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402956,
+    "ast_hash": "9588f13ee53652860a00fb865cd759f7",
+    "semantic_hash": ""
+  },
+  "ui/public/favicon-32x32.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402966,
+    "ast_hash": "67a68fd7039a7a7ddccad71d5a325f5a",
+    "semantic_hash": ""
+  },
+  "ui/public/favicon.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402973,
+    "ast_hash": "f636c14285808aa33aa7db181c876774",
+    "semantic_hash": ""
+  },
+  "ui/public/icon-192.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.040298,
+    "ast_hash": "91f08522c3a0df7e7ab4e61093489449",
+    "semantic_hash": ""
+  },
+  "ui/public/icon-512.png": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0402987,
+    "ast_hash": "a4e65b8251b0501ed6fadb90a57fffc5",
+    "semantic_hash": ""
+  },
+  "ui/public/safari-pinned-tab.svg": {
+    "mtime": 1797034428.0,
+    "seen": 1797021171.0403,
+    "ast_hash": "5545d7db87afb92486292b58118cc8ce",
+    "semantic_hash": ""
+  },
+  "e2e/library.spec.ts": {
+    "mtime": 1797023420.9796753,
+    "seen": 1797023965.4740481,
+    "ast_hash": "19b4b3867fc64c7baf3d65750053ac10",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
+    "mtime": 1797024945.9861479,
+    "seen": 1797024962.659686,
+    "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/deezer-search-library-matching-gaps.md": {
+    "mtime": 1797043220.3846188,
+    "seen": 1797046257.5635552,
+    "ast_hash": "ec575baea062c95bc9f9b071b44a9c09",
+    "semantic_hash": ""
+  }
+}

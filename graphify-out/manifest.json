@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "src/keo/deezer.py": {
-    "mtime": 1797046115.915987,
-    "seen": 1797046257.5634665,
-    "ast_hash": "d9496921f8b054d8c17384340aa84a01",
+    "mtime": 1797078566.4205246,
+    "seen": 1797078703.6575348,
+    "ast_hash": "56cc580e753177dba945476b39786c06",
     "semantic_hash": ""
   },
   "src/keo/history.py": {
@@ -114,9 +114,9 @@
     "semantic_hash": ""
   },
   "src/keo/library.py": {
-    "mtime": 1797047401.7546153,
-    "seen": 1797047482.6723292,
-    "ast_hash": "ba2f8d9642871be3687ef62148a784bf",
+    "mtime": 1797078561.1651454,
+    "seen": 1797078703.6575377,
+    "ast_hash": "f1c4d37f180e97ebe6fc5294763f8e21",
     "semantic_hash": ""
   },
   "src/keo/main.py": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1797047401.834589,
-    "seen": 1797047482.6723442,
-    "ast_hash": "b019ff3a7c3e0a10ea32ccec62d7b39e",
+    "mtime": 1797078580.9946544,
+    "seen": 1797078703.6575518,
+    "ast_hash": "3157dccb49e8c34d9c46b2cd651f16a4",
     "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
@@ -246,9 +246,9 @@
     "semantic_hash": "372aa65b3244d2ea12ccc7f616c533d0"
   },
   "tests/fakes.py": {
-    "mtime": 1797001259.8102949,
-    "seen": 1797001613.6370542,
-    "ast_hash": "3241e69fa779c05845b201e087858f19",
+    "mtime": 1797078566.4284642,
+    "seen": 1797078703.6575582,
+    "ast_hash": "19ffcf08f7c1451d394f1ab55b577f1d",
     "semantic_hash": ""
   },
   "tests/test_audio_info.py": {
@@ -276,9 +276,9 @@
     "semantic_hash": ""
   },
   "tests/test_deezer.py": {
-    "mtime": 1796928928.329259,
-    "seen": 1796928977.1857884,
-    "ast_hash": "d591079c013d798bc44ee2a6d42157c9",
+    "mtime": 1797078628.621238,
+    "seen": 1797078703.6575627,
+    "ast_hash": "bcaac9943a9947b5c922e725c4cc0da3",
     "semantic_hash": ""
   },
   "tests/test_first_run_setup.py": {
@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "tests/test_library.py": {
-    "mtime": 1797042627.727407,
-    "seen": 1797042763.084698,
-    "ast_hash": "08ed41c2d5bd67d4f6c1058ddd76e258",
+    "mtime": 1797078628.6117759,
+    "seen": 1797078703.6575663,
+    "ast_hash": "816109f151990320fd0ba5330747f616",
     "semantic_hash": ""
   },
   "tests/test_main.py": {
@@ -366,9 +366,9 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1797047412.6880372,
-    "seen": 1797047482.6723702,
-    "ast_hash": "65d086fef6ce290affd4c4c66a777540",
+    "mtime": 1797078628.6344237,
+    "seen": 1797078703.657576,
+    "ast_hash": "2277a8ffcd0f24cd9b39b5056c57697a",
     "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LibraryPage.vue": {
-    "mtime": 1797025627.1535053,
-    "seen": 1797025651.274262,
-    "ast_hash": "24bfe4d2498649d8cc0d3024fa782c71",
+    "mtime": 1797079741.4636981,
+    "seen": 1797079771.6495588,
+    "ast_hash": "d131a6b2b94fb071702c54f698a94ce1",
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
@@ -558,9 +558,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797047412.7477765,
-    "seen": 1797047482.6724353,
-    "ast_hash": "26a6946d8e7d4287632bdf084b79a965",
+    "mtime": 1797079741.4973073,
+    "seen": 1797079771.6495948,
+    "ast_hash": "aac3fb87803200a787c5817387e4e475",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -624,9 +624,9 @@
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/single-tag-overwrite-and-deezer-sync-duplication.md": {
-    "mtime": 1796527429.629411,
-    "seen": 1796562108.5204105,
-    "ast_hash": "eec43e816c4c85bd9482c8f61c270d30",
+    "mtime": 1797077835.9234977,
+    "seen": 1797078703.6576252,
+    "ast_hash": "33244261e562e27314db5b2355a4f28b",
     "semantic_hash": ""
   },
   "docs/solutions/integration-issues/ytdlp-m4a-transcodes-opus-at-453kbps-without-format-selector.md": {
@@ -948,9 +948,9 @@
     "semantic_hash": ""
   },
   "e2e/library.spec.ts": {
-    "mtime": 1797023420.9796753,
-    "seen": 1797023965.4740481,
-    "ast_hash": "19b4b3867fc64c7baf3d65750053ac10",
+    "mtime": 1797079741.480262,
+    "seen": 1797079771.6494825,
+    "ast_hash": "3358b49497f97f30ec058691823e8e01",
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
