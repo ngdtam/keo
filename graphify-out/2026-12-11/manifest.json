@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LibraryPage.vue": {
-    "mtime": 1797024589.864321,
-    "seen": 1797024665.2400095,
-    "ast_hash": "e19f4e350442ba4dc2a452050d1ad7c7",
+    "mtime": 1797025627.1535053,
+    "seen": 1797025651.274262,
+    "ast_hash": "24bfe4d2498649d8cc0d3024fa782c71",
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
@@ -951,6 +951,12 @@
     "mtime": 1797023420.9796753,
     "seen": 1797023965.4740481,
     "ast_hash": "19b4b3867fc64c7baf3d65750053ac10",
+    "semantic_hash": ""
+  },
+  "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
+    "mtime": 1797024945.9861479,
+    "seen": 1797024962.659686,
+    "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
     "semantic_hash": ""
   }
 }
