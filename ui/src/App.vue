@@ -147,12 +147,6 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-material-symbols:shield-lock-outline-rounded',
       to: '/settings/security',
     },
-    {
-      label: 'API Docs',
-      icon: 'i-material-symbols:description-outline-rounded',
-      to: '/docs',
-      target: '_blank',
-    },
   ],
   [
     {
