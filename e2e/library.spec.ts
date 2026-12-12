@@ -40,15 +40,17 @@ test('library management improvements: artists, scoped counts, sort, album bulk 
   const firstArtistCard = page.locator('#dashboard-panel-library .grid > div').first();
   if ((await firstArtistCard.count()) > 0) {
     await firstArtistCard.click();
-    await expect(page.getByText('Artist:', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Check artist releases' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Artists/ })).toBeHidden();
+    await expect(page.getByText('Artist:', { exact: true })).toBeHidden();
     const scopedAllText = (await allPill.textContent()) ?? '';
     const scopedTotal = Number(scopedAllText.match(/\((\d+)\)/)?.[1] ?? 0);
     if (globalTotal > 1) {
       expect(scopedTotal).toBeLessThan(globalTotal);
     }
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
-    await expect(page.getByText('Artist:', { exact: true })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Check artist releases' })).toBeHidden();
+    await expect(page.getByRole('tab', { name: /^Artists/ })).toBeVisible();
   }
 
   // Sort direction toggle & Completion sort

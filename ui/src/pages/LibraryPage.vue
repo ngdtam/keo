@@ -51,6 +51,7 @@ interface LibraryArtist {
   key: string
   artist: string
   cover: string
+  cover_cached?: boolean
   album_count: number
   track_count: number
   owned_count: number
@@ -70,6 +71,8 @@ interface LibraryResponse {
   sort: string
   order: 'asc' | 'desc'
   artist: string
+  artist_cover?: string
+  artist_cover_cached?: boolean
   view: string
   stats: string
   scoped_size: number
@@ -167,10 +170,11 @@ function defaultSortOrder(s: string): 'asc' | 'desc' {
   return s === 'size' ? 'desc' : 'asc'
 }
 
+const artistFilter = ref(typeof route.query.artist === 'string' ? route.query.artist : '')
 const libraryView = ref<'albums' | 'non-albums' | 'artists'>(
   route.query.view === 'non-albums'
     ? 'non-albums'
-    : route.query.view === 'artists'
+    : route.query.view === 'artists' && !artistFilter.value.trim()
       ? 'artists'
       : 'albums',
 )
@@ -182,7 +186,6 @@ const order = ref<'asc' | 'desc'>(
     ? route.query.order
     : defaultSortOrder(sort.value),
 )
-const artistFilter = ref(typeof route.query.artist === 'string' ? route.query.artist : '')
 const coverSize = ref(readStoredCoverSize())
 const viewMode = ref<'grid' | 'list'>(localStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid')
 const checkingAlbumKey = ref('')
@@ -217,11 +220,16 @@ const sortItems = [
   { label: 'Completion', value: 'completion' },
 ]
 
-const libraryViewTabs = computed<TabsItem[]>(() => [
-  { label: `Albums (${data.value?.albums_count ?? 0})`, value: 'albums', icon: 'i-material-symbols:album-outline' },
-  { label: `Non-albums (${data.value?.non_album_count ?? 0})`, value: 'non-albums', icon: 'i-material-symbols:music-note-rounded' },
-  { label: `Artists (${data.value?.artists_count ?? 0})`, value: 'artists', icon: 'i-material-symbols:person-outline-rounded' },
-])
+const libraryViewTabs = computed<TabsItem[]>(() => {
+  const tabs: TabsItem[] = [
+    { label: `Albums (${data.value?.albums_count ?? 0})`, value: 'albums', icon: 'i-material-symbols:album-outline' },
+    { label: `Non-albums (${data.value?.non_album_count ?? 0})`, value: 'non-albums', icon: 'i-material-symbols:music-note-rounded' },
+  ]
+  if (!artistFilter.value.trim()) {
+    tabs.push({ label: `Artists (${data.value?.artists_count ?? 0})`, value: 'artists', icon: 'i-material-symbols:person-outline-rounded' })
+  }
+  return tabs
+})
 
 const filterButtons = computed(() => [
   { id: 'all', label: `All (${data.value?.total_count ?? 0})` },
@@ -422,12 +430,92 @@ const artistSummaryPct = computed(() => {
 })
 
 const artistStageCover = computed(() => {
+  const explicit = data.value?.artist_cover
+  if (explicit && !brokenCovers[explicit]) return explicit
   const albumWithCover = allVisibleAlbums.value.find((a) => albumCoverSrc(a))
   if (albumWithCover) return albumCoverSrc(albumWithCover)
   const rowWithCover = allVisibleRows.value.find((r) => r.cover)
   if (rowWithCover) return rowWithCover.cover
   const artistWithCover = allVisibleArtists.value.find((a) => a.cover)
   return artistWithCover?.cover ?? ''
+})
+
+const requestedArtistCoverKeys = new Set<string>()
+let artistCoversTimer: number | undefined
+let artistCoversUnmounted = false
+
+async function fetchMissingArtistCovers() {
+  if (artistCoversUnmounted || !data.value || libraryView.value !== 'artists') return
+  const batch = visibleArtists.value
+    .filter((a) => !a.cover_cached && !requestedArtistCoverKeys.has(a.key))
+    .slice(0, 20)
+  if (batch.length === 0) return
+  for (const a of batch) requestedArtistCoverKeys.add(a.key)
+  try {
+    const res = await apiPostJson<{ covers: Record<string, string> }>(
+      '/api/library/artist-covers',
+      { artists: batch.map((a) => ({ key: a.key, artist: a.artist })) },
+    )
+    if (artistCoversUnmounted || !data.value) return
+    const batchKeys = new Set(batch.map((a) => a.key))
+    data.value = {
+      ...data.value,
+      artists: data.value.artists.map((a) => {
+        if (!batchKeys.has(a.key)) return a
+        const nextCover = res.covers[a.key]
+        return {
+          ...a,
+          cover_cached: true,
+          cover: nextCover || a.cover,
+        }
+      }),
+    }
+  } catch {
+    // Keep album cover fallback on network/API failure
+  }
+}
+
+async function fetchStageArtistCover() {
+  const name = artistFilter.value.trim()
+  if (artistCoversUnmounted || !name || !data.value || data.value.artist_cover_cached) return
+  const key = `stage:${name.toLowerCase()}`
+  if (requestedArtistCoverKeys.has(key)) return
+  requestedArtistCoverKeys.add(key)
+  try {
+    const res = await apiPostJson<{ covers: Record<string, string> }>(
+      '/api/library/artist-covers',
+      { artists: [{ artist: name }] },
+    )
+    if (artistCoversUnmounted || !data.value) return
+    const firstCover = Object.values(res.covers)[0] || ''
+    data.value = {
+      ...data.value,
+      artist_cover: firstCover || data.value.artist_cover || '',
+      artist_cover_cached: true,
+    }
+  } catch {
+    // Keep album cover fallback
+  }
+}
+
+function scheduleArtistCoversFetch() {
+  if (artistCoversTimer !== undefined) window.clearTimeout(artistCoversTimer)
+  artistCoversTimer = window.setTimeout(() => {
+    artistCoversTimer = undefined
+    void fetchMissingArtistCovers()
+  }, 150)
+}
+
+watch([visibleArtists, libraryView], () => {
+  if (libraryView.value === 'artists') {
+    scheduleArtistCoversFetch()
+  }
+})
+
+watch([data, artistFilter], () => {
+  if (artistFilter.value.trim() && data.value && !data.value.artist_cover_cached) {
+    void fetchStageArtistCover()
+  }
 })
 
 onMounted(() => {
@@ -437,6 +525,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  artistCoversUnmounted = true
+  if (artistCoversTimer !== undefined) window.clearTimeout(artistCoversTimer)
   scrollTarget.removeEventListener('scroll', scheduleMeasure)
   window.removeEventListener('resize', scheduleMeasure)
   if (rafId) window.cancelAnimationFrame(rafId)
@@ -742,6 +832,9 @@ function primaryArtistName(artist: string): string {
 function filterByArtist(artist: string) {
   artistFilter.value = primaryArtistName(artist)
   selectedAlbumKey.value = ''
+  if (libraryView.value === 'artists') {
+    libraryView.value = 'albums'
+  }
   void syncQueryAndReload()
 }
 
@@ -765,6 +858,12 @@ watch(
     }
   },
 )
+
+watch(artistFilter, (nextArtist) => {
+  if (nextArtist.trim() && libraryView.value === 'artists') {
+    libraryView.value = 'albums'
+  }
+})
 
 async function openArtistCheck(artist: string) {
   const target = primaryArtistName(artist)
@@ -1394,12 +1493,9 @@ onMounted(loadLibrary)
             </div>
 
             <div class="min-w-0 flex-1 space-y-1.5">
-              <div class="flex items-baseline gap-2 min-w-0">
-                <span class="text-[11px] font-medium uppercase tracking-wider text-muted shrink-0">Artist:</span>
-                <h2 class="truncate text-lg font-semibold tracking-tight text-highlighted">
-                  {{ artistFilter }}
-                </h2>
-              </div>
+              <h2 class="truncate text-lg font-semibold tracking-tight text-highlighted">
+                {{ artistFilter }}
+              </h2>
               <div v-if="data" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted tabular-nums">
                 <div class="flex items-center gap-2">
                   <div class="w-24 h-1.5 overflow-hidden rounded-full bg-muted">
