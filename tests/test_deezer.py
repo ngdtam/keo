@@ -140,3 +140,36 @@ def test_deezer_captures_preview_urls_on_tracks():
     assert dz.search_tracks("Preview")[0].preview_url == "https://cdn-preview.dz/42.mp3"
     assert dz.release_group_tracks("9")[0].preview_url == "https://cdn-preview.dz/42.mp3"
 
+
+def test_deezer_artist_picture_matches_and_filters_placeholders():
+    def fake_fetch(url: str):
+        assert "/search/artist?" in url
+        if "q=Amee" in url:
+            return {
+                "data": [
+                    {"id": 1, "name": "Other", "picture_medium": "https://cdn/other.jpg"},
+                    {"id": 2, "name": "AMEE", "picture_medium": "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"},
+                ]
+            }
+        if "q=Fallback" in url:
+            return {
+                "data": [
+                    {"id": 3, "name": "Fallback", "picture_big": "https://cdn-images.dzcdn.net/images/artist/fb/500x500.jpg"},
+                ]
+            }
+        if "q=Blank" in url:
+            return {
+                "data": [
+                    {"id": 4, "name": "Blank", "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist//250x250-000000-80-0-0.jpg"},
+                ]
+            }
+        return {"data": [{"id": 5, "name": "Unrelated Band", "picture_medium": "https://cdn/unrelated.jpg"}]}
+
+    dz = Deezer(fetcher=fake_fetch)
+    assert dz.artist_picture("Amee") == "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
+    assert dz.artist_picture("Fallback") == "https://cdn-images.dzcdn.net/images/artist/fb/500x500.jpg"
+    assert dz.artist_picture("Blank") == ""
+    assert dz.artist_picture("NoMatch") == ""
+    assert dz.artist_picture("   ") == ""
+    assert dz.artist_picture("Unknown Artist") == ""
+

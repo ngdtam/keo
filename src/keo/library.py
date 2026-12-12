@@ -180,6 +180,12 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
     expires_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS artist_covers (
+    artist_key TEXT PRIMARY KEY,
+    artist_name TEXT NOT NULL,
+    cover_url TEXT NOT NULL DEFAULT '',
+    fetched_at TEXT NOT NULL
+);
 """
 
 
@@ -356,7 +362,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 20
+LATEST_VERSION = 21
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -731,6 +737,19 @@ class Library:
                 )
                 self._db.execute("INSERT INTO songs_fts(songs_fts) VALUES('optimize')")
                 self._db.execute("PRAGMA user_version = 20")
+        if version < 21:
+            with self._db:
+                self._db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS artist_covers (
+                        artist_key TEXT PRIMARY KEY,
+                        artist_name TEXT NOT NULL,
+                        cover_url TEXT NOT NULL DEFAULT '',
+                        fetched_at TEXT NOT NULL
+                    )
+                    """
+                )
+                self._db.execute("PRAGMA user_version = 21")
         self._ensure_indexes_and_triggers()
 
     def _add_album_key_unique(self) -> None:
@@ -2313,6 +2332,30 @@ class Library:
             except sqlite3.DatabaseError:
                 return None
         return {int(r[0]) for r in rows}
+
+    def get_artist_covers(self) -> dict[str, tuple[str, str]]:
+        """Return cached artist cover URLs keyed by normalized artist_key."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT artist_key, cover_url, fetched_at FROM artist_covers"
+            ).fetchall()
+        return {str(r["artist_key"]): (str(r["cover_url"]), str(r["fetched_at"])) for r in rows}
+
+    def set_artist_cover(self, artist_key: str, artist_name: str, cover_url: str) -> None:
+        """Upsert a cached artist cover URL (empty string caches a negative miss)."""
+        now = _now()
+        with self._lock, self._db:
+            self._db.execute(
+                """
+                INSERT INTO artist_covers (artist_key, artist_name, cover_url, fetched_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(artist_key) DO UPDATE SET
+                    artist_name = excluded.artist_name,
+                    cover_url = excluded.cover_url,
+                    fetched_at = excluded.fetched_at
+                """,
+                (artist_key, artist_name, cover_url, now),
+            )
 
     # Helpers that expect the lock to be held
 

@@ -6,6 +6,7 @@ import hashlib
 import re
 from collections import Counter
 from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Annotated
@@ -534,9 +535,27 @@ def _artist_group_key(name: str) -> str:
     return normalize(name) or name.casefold() or "unknown"
 
 
+ARTIST_COVER_TTL = timedelta(days=30)
+ARTIST_COVER_MISS_TTL = timedelta(days=7)
+
+
+def _is_artist_cover_fresh(cover_url: str, fetched_at: str, now: datetime) -> bool:
+    if not fetched_at:
+        return False
+    try:
+        ts = datetime.fromisoformat(fetched_at)
+    except ValueError:
+        return False
+    if ts.tzinfo is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    ttl = ARTIST_COVER_TTL if cover_url else ARTIST_COVER_MISS_TTL
+    return (now - ts) < ttl
+
+
 def _group_artists(
     rows: list[SimpleNamespace],
     albums: list[dict],
+    artist_covers: dict[str, tuple[str, str]] | None = None,
 ) -> tuple[list[dict], dict[tuple[str, str], str]]:
     grouped_rows: dict[str, list[SimpleNamespace]] = {}
     row_to_artist: dict[tuple[str, str], str] = {}
@@ -551,11 +570,16 @@ def _group_artists(
         key = _artist_group_key((album.get("artist") or "").strip())
         albums_by_artist.setdefault(key, []).append(album)
 
+    now = datetime.now(timezone.utc)
+    covers_map = artist_covers or {}
     artists: list[dict] = []
     for key, artist_rows in grouped_rows.items():
         name_counts = Counter(_row_artist_name(r) for r in artist_rows if _row_artist_name(r))
         display_name = name_counts.most_common(1)[0][0] if name_counts else "Unknown Artist"
         artist_albums = albums_by_artist.get(key, [])
+        cached = covers_map.get(key)
+        cached_url = cached[0] if cached else ""
+        cover_cached = bool(cached and _is_artist_cover_fresh(cached[0], cached[1], now))
         local_cover = next(
             (a["cover"] for a in artist_albums if a.get("cover", "").startswith("/")),
             "",
@@ -564,7 +588,8 @@ def _group_artists(
             (r.cover_url for r in artist_rows if r.cover_url), ""
         )
         cover = (
-            local_cover
+            cached_url
+            or local_cover
             or cover_url
             or next((a["cover"] for a in artist_albums if a.get("cover")), "")
             or next((r.cover for r in artist_rows if r.cover), "")
@@ -575,6 +600,7 @@ def _group_artists(
                 "key": key,
                 "artist": display_name,
                 "cover": cover,
+                "cover_cached": cover_cached,
                 "album_count": len(artist_albums),
                 "track_count": len(artist_rows),
                 "owned_count": sum(1 for r in artist_rows if r.color == "green"),
@@ -659,7 +685,10 @@ def _library_page_data(
         else all_albums
     )
     scoped_non_album_count = sum(1 for r in scoped_rows if (r.kind, r.ident) not in album_row_keys)
-    scoped_artists, row_to_artist = _group_artists(scoped_rows, scoped_albums)
+    artist_covers = services.library.get_artist_covers()
+    scoped_artists, row_to_artist = _group_artists(
+        scoped_rows, scoped_albums, artist_covers=artist_covers
+    )
 
     filtered_albums: list[dict] = []
     if view not in ("non-albums", "artists"):
@@ -752,6 +781,16 @@ def _library_page_data(
 
     scoped_size = sum(r.size for r in scoped_rows if r.size)
     scoped_owned_count = sum(1 for r in scoped_rows if r.color == "green")
+    artist_cover = ""
+    artist_cover_cached = True
+    if artist.strip():
+        artist_key = _artist_group_key(artist.strip())
+        cached_artist = artist_covers.get(artist_key)
+        artist_cover = cached_artist[0] if cached_artist else ""
+        artist_cover_cached = bool(
+            cached_artist
+            and _is_artist_cover_fresh(cached_artist[0], cached_artist[1], datetime.now(timezone.utc))
+        )
     return {
         "rows": rows,
         "non_album_rows": non_album_rows,
@@ -762,6 +801,8 @@ def _library_page_data(
         "sort": sort,
         "order": resolved_order,
         "artist": artist,
+        "artist_cover": artist_cover,
+        "artist_cover_cached": artist_cover_cached,
         "view": view,
         "stats": _library_stats(all_rows),
         "scoped_size": scoped_size,
@@ -1445,3 +1486,44 @@ def check_song_album(request: Request, kind: str, ident: str):
             services.library.set_song_album(song.id, matched.album)
         return {"found": True, "album": matched.album, "video_id": matched.video_id}
     return {"found": False, "album": "", "video_id": matched.video_id if matched else ""}
+
+
+class ArtistCoverItem(BaseModel):
+    key: str = ""
+    artist: str
+
+
+class ArtistCoversRequest(BaseModel):
+    artists: list[ArtistCoverItem]
+
+
+@router.post("/api/library/artist-covers", **API)
+def resolve_artist_covers(request: Request, body: ArtistCoversRequest):
+    services = get_services(request)
+    existing = services.library.get_artist_covers()
+    now = datetime.now(timezone.utc)
+    seen_keys: set[str] = set()
+    covers: dict[str, str] = {}
+    for item in body.artists:
+        if len(seen_keys) >= 30:
+            break
+        name = item.artist.strip()
+        if not name:
+            continue
+        key = item.key.strip() or _artist_group_key(name)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        cached = existing.get(key)
+        if cached and _is_artist_cover_fresh(cached[0], cached[1], now):
+            if cached[0]:
+                covers[key] = cached[0]
+            continue
+        try:
+            url = services.deezer.artist_picture(name)
+        except DeezerError:
+            continue
+        services.library.set_artist_cover(key, name, url)
+        if url:
+            covers[key] = url
+    return {"covers": covers}

@@ -2063,3 +2063,92 @@ def test_collect_rows_does_not_surface_orphan_mv_job_when_song_swapped_to_offici
     assert body["rows"][0]["label"] == "On disk"
 
 
+def test_artist_covers_cache_resolve_fallback_and_stage_header(logged_in, library, musicbrainz):
+    library.add_to_library(
+        "Amee",
+        "Mộng Yu",
+        album="MỘNGMEE",
+        cover_url="https://album.example/mongmee.jpg",
+        video_id="vid_amee",
+    )
+    library.add_to_library(
+        "Local Only",
+        "Track 1",
+        album="Local Album",
+        cover_url="https://album.example/local.jpg",
+        video_id="vid_local",
+    )
+
+    initial = logged_in.get("/api/library?view=artists").json()
+    artists_by_name = {a["artist"]: a for a in initial["artists"]}
+    assert artists_by_name["Amee"]["cover"] == "https://album.example/mongmee.jpg"
+    assert artists_by_name["Amee"]["cover_cached"] is False
+    assert artists_by_name["Local Only"]["cover"] == "https://album.example/local.jpg"
+    assert artists_by_name["Local Only"]["cover_cached"] is False
+
+    # DeezerError must not poison the cache
+    musicbrainz.fail = True
+    err_res = logged_in.post(
+        "/api/library/artist-covers",
+        json={"artists": [{"key": artists_by_name["Amee"]["key"], "artist": "Amee"}]},
+    )
+    assert err_res.status_code == 200
+    assert err_res.json()["covers"] == {}
+    after_err = logged_in.get("/api/library?view=artists").json()
+    assert {a["artist"]: a for a in after_err["artists"]}["Amee"]["cover_cached"] is False
+
+    # Positive hit + negative miss caching
+    musicbrainz.fail = False
+    musicbrainz.artist_pictures["amee"] = "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
+    calls = 0
+    orig_picture = musicbrainz.artist_picture
+
+    def counted_picture(q: str) -> str:
+        nonlocal calls
+        calls += 1
+        return orig_picture(q)
+
+    musicbrainz.artist_picture = counted_picture
+
+    res = logged_in.post(
+        "/api/library/artist-covers",
+        json={
+            "artists": [
+                {"key": artists_by_name["Amee"]["key"], "artist": "Amee"},
+                {"key": artists_by_name["Local Only"]["key"], "artist": "Local Only"},
+            ]
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["covers"] == {
+        artists_by_name["Amee"]["key"]: "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
+    }
+    assert calls == 2
+
+    # Second call should serve from SQLite cache without hitting Deezer
+    res2 = logged_in.post(
+        "/api/library/artist-covers",
+        json={
+            "artists": [
+                {"key": artists_by_name["Amee"]["key"], "artist": "Amee"},
+                {"key": artists_by_name["Local Only"]["key"], "artist": "Local Only"},
+            ]
+        },
+    )
+    assert res2.status_code == 200
+    assert calls == 2
+
+    cached_view = logged_in.get("/api/library?view=artists").json()
+    by_name = {a["artist"]: a for a in cached_view["artists"]}
+    assert by_name["Amee"]["cover"] == "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
+    assert by_name["Amee"]["cover_cached"] is True
+    # Negative-cached artist keeps album cover fallback and marks cover_cached=True
+    assert by_name["Local Only"]["cover"] == "https://album.example/local.jpg"
+    assert by_name["Local Only"]["cover_cached"] is True
+
+    # Stage header when filtering by ?artist=Amee
+    stage = logged_in.get("/api/library?view=albums&artist=Amee").json()
+    assert stage["artist_cover"] == "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
+    assert stage["artist_cover_cached"] is True
+
+

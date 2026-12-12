@@ -137,6 +137,22 @@ class Deezer:
         ]
         return aid, artist_name, groups
 
+    def artist_picture(self, query: str) -> str:
+        """Return a Deezer portrait URL for the best matching artist, or ''."""
+        q = query.strip()
+        if not q or q.casefold() == "unknown artist":
+            return ""
+        data = self._get("search/artist", {"q": q, "limit": 5})
+        for item in data.get("data") or []:
+            cand_name = str(item.get("name") or "")
+            if not cand_name or not _deezer_artist_matches(q, cand_name):
+                continue
+            url = str(item.get("picture_medium") or item.get("picture_big") or item.get("picture") or "")
+            if not url or "/images/artist//" in url:
+                return ""
+            return url
+        return ""
+
     def release_group_tracks(
         self,
         rg_id: str,

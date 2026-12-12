@@ -88,6 +88,7 @@ class FakeSpotdl:
 class FakeMusicBrainz:
     def __init__(self):
         self.artists: dict[str, tuple[str, str, list[ReleaseGroup]]] = {}
+        self.artist_pictures: dict[str, str] = {}
         self.release_tracks: dict[str, list[MBTrack]] = {}
         self.albums: list[ReleaseGroup] = []
         self.tracks: list[MBTrack] = []
@@ -103,6 +104,10 @@ class FakeMusicBrainz:
         if key in self.artists:
             return self.artists[key]
         return None, "", []
+
+    def artist_picture(self, query: str) -> str:
+        self._check()
+        return self.artist_pictures.get(query.strip().casefold(), "")
 
     def release_group_tracks(
         self,
