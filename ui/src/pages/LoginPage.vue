@@ -46,7 +46,6 @@ async function onSubmit() {
       <template #header>
         <h1 class="flex items-center">
           <KeoLogo variant="lockup" :size="30" class="text-highlighted" />
-          <span class="sr-only">Kéo</span>
         </h1>
       </template>
 
