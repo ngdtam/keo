@@ -884,3 +884,36 @@ def test_migrate_v19_to_v20_rebuilds_fts_remove_diacritics_2(tmp_path):
     assert lib.search_song_ids("Em ơi cứ vui") == {1, 2}
 
 
+def test_is_owned_matches_diacritics_bilingual_and_stage_names(library):
+    library.mark_owned("v1", "Sơn Tùng M-TP", "Âm Thầm Bên Em", "sp1")
+    library.mark_owned("v2", "BLACKPINK", "뚜두뚜두(DDU-DU DDU-DU)", "sp2")
+    library.mark_owned("v3", "SOOBIN", "Anh Đã Quen Với Cô Đơn", "sp3")
+
+    assert library.is_owned("mb:1", "Son Tung M-TP", "Âm Thầm Bên Em")
+    assert library.is_owned("mb:2", "BLACKPINK", "DDU-DU DDU-DU")
+    assert library.is_owned("mb:3", "Soobin Hoàng Sơn", "Anh Đã Quen Với Cô Đơn")
+
+    assert not library.is_owned("mb:4", "Son Tung M-TP", "Âm Thầm Bên Em (Remix)")
+    assert not library.is_owned("mb:5", "Other Artist", "DDU-DU DDU-DU")
+
+
+def test_add_to_library_deduplicates_deezer_single_onto_owned_album_track(library):
+    owned = library.add_to_library(
+        "Sơn Tùng M-TP",
+        "Âm Thầm Bên Em",
+        album="m-tp M-TP",
+        video_id="yt_atbe",
+    )
+    library.set_song_audio_path(owned.id, "/music/Sơn Tùng M-TP - Âm Thầm Bên Em.m4a")
+
+    deduped = library.add_to_library(
+        "Son Tung M-TP",
+        "Âm Thầm Bên Em",
+        album="Âm Thầm Bên Em",
+        album_type="single",
+        video_id="mb:2468310955",
+    )
+    assert deduped.id == owned.id
+    assert len(library.list_songs()) == 1
+
+

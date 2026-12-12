@@ -1997,3 +1997,24 @@ def test_library_artists_view_aggregates_and_trims_payload(logged_in, library, t
     assert beta["missing_count"] == 1
     assert beta["size"] == 0
 
+
+def test_release_group_tracks_matches_multi_artist_owned_song(logged_in, library, musicbrainz):
+    from keo.deezer import MBTrack
+
+    owned = library.add_to_library(
+        "TeuYungBoy, BIG WIND, DONAL",
+        "ĐOÁ HOA",
+        album="ĐOÁ HOA",
+        video_id="3oRwmrm9br4",
+    )
+    library.set_song_audio_path(owned.id, "/music/TeuYungBoy, BIG WIND, DONAL - ĐOÁ HOA.m4a")
+
+    musicbrainz.release_tracks["rg_dh"] = [
+        MBTrack("rec_dh", "ĐOÁ HOA", "TeuYungBoy", "ĐOÁ HOA", "rg_dh", "single", 1, 1, ""),
+    ]
+    res = logged_in.get("/api/library/release-group/rg_dh/tracks")
+    assert res.status_code == 200
+    tracks = res.json()["tracks"]
+    assert len(tracks) == 1
+    assert tracks[0]["owned"] is True
+

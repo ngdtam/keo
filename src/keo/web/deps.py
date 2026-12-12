@@ -19,7 +19,7 @@ from keo.deezer import Deezer, synthetic_mb_id
 from keo.history import HistoryProgress
 from keo.jobs import Worker
 from keo.library import Library
-from keo.match import clean_title, normalize
+from keo.match import artists_overlap, fold_diacritics, title_variants
 from keo.records import SongRow
 from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
 
@@ -126,20 +126,40 @@ def annotate_songs(services: Services, songs: list[dict[str, Any]]) -> None:
         return
     all_songs = services.library.list_songs()
     library_videos = {s.video_id for s in all_songs if s.video_id}
-    library_keys = {(s.artist_key, s.title_key) for s in all_songs}
     owned_videos = {s.video_id for s in all_songs if s.audio_path and s.video_id}
-    owned_keys = {(s.artist_key, s.title_key) for s in all_songs if s.audio_path}
-    active_vids = {
-        j.video_id
-        for j in services.library.list_jobs(limit=200)
-        if j.status in {"queued", "running"} and j.video_id
-    }
+    by_title: dict[str, list[Any]] = {}
+    for s in all_songs:
+        keys = title_variants(s.title, s.artist)
+        if s.title_key:
+            folded = fold_diacritics(s.title_key)
+            if folded:
+                keys.add(folded)
+        for key in keys:
+            by_title.setdefault(key, []).append(s)
+    active_vids = services.library.active_job_video_ids()
     for item in songs:
         artist = item.get("artist") or ", ".join(item.get("artists") or [])
         title = item.get("title") or ""
         rec_id = item.get("recording_id") or ""
         vid = item.get("video_id") or (synthetic_mb_id(artist, title, rec_id) if rec_id else "")
-        key = (normalize(artist), normalize(clean_title(title, artist)))
-        item["in_library"] = (bool(vid) and vid in library_videos) or key in library_keys
-        item["owned"] = (bool(vid) and vid in owned_videos) or key in owned_keys
+        in_library = bool(vid) and vid in library_videos
+        owned = bool(vid) and vid in owned_videos
+        if not owned:
+            seen_ids: set[int] = set()
+            for tv in title_variants(title, artist):
+                for s in by_title.get(tv, ()):
+                    if s.id in seen_ids:
+                        continue
+                    seen_ids.add(s.id)
+                    if artists_overlap(artist, s.artist) or (
+                        s.album_artist and artists_overlap(artist, s.album_artist)
+                    ):
+                        in_library = True
+                        if s.audio_path:
+                            owned = True
+                            break
+                if owned:
+                    break
+        item["in_library"] = in_library
+        item["owned"] = owned
         item["active"] = bool(vid) and vid in active_vids

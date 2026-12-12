@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from keo.match import clean_title, normalize
+from keo.match import artists_overlap, clean_title, fold_diacritics, normalize, title_variants
 from keo.records import HistoryItem
 
 AUDIO_EXT = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav"}
@@ -344,27 +344,7 @@ def _now() -> str:
 RECENT_PLAYED_LABELS: tuple[str, ...] = ("Today", "Yesterday", "This week")
 
 
-_ARTIST_SPLIT = re.compile(r"[,&+]|\s+x\s+|\b(?:feat|ft)\.?\b", re.IGNORECASE)
-
-
-def _artist_tokens(artist: str) -> set[str]:
-    return {
-        norm
-        for part in _ARTIST_SPLIT.split(artist)
-        if (norm := normalize(part))
-    }
-
-
-def _artists_overlap(left: str, right: str) -> bool:
-    if not left or not right:
-        return False
-    norm_left = normalize(left)
-    norm_right = normalize(right)
-    if not norm_left or not norm_right:
-        return False
-    if norm_left == norm_right:
-        return True
-    return bool(_artist_tokens(left) & _artist_tokens(right))
+_artists_overlap = artists_overlap
 
 
 def _artist_in_filename(artist: str, audio_path: str) -> bool:
@@ -919,6 +899,23 @@ class Library:
                 if raw_path and _artist_in_filename(artist, raw_path):
                     return True
 
+            # 4. Folded/bilingual title variants + diacritic/stage-name artist overlap
+            want_variants = title_variants(title, artist)
+            if want_variants:
+                # shortcut: linear scan over non-missing songs in is_owned fallback, add folded_title_key index if >10k rows
+                for s_row in self._db.execute(
+                    "SELECT artist, album_artist, title, audio_path FROM songs WHERE file_state != 'missing'"
+                ).fetchall():
+                    db_artist = str(s_row["artist"] or "")
+                    if not (want_variants & title_variants(str(s_row["title"] or ""), db_artist)):
+                        continue
+                    db_aa = str(s_row["album_artist"] or "")
+                    raw_path = str(s_row["audio_path"] or "")
+                    if _artists_overlap(artist, db_artist) or (db_aa and _artists_overlap(artist, db_aa)):
+                        return True
+                    if raw_path and _artist_in_filename(artist, raw_path):
+                        return True
+
         return False
 
     def is_owned_spotify(self, spotify_id: str) -> bool:
@@ -1338,6 +1335,38 @@ class Library:
                     ):
                         row = cand
                         break
+            if row is None:
+                want_variants = title_variants(title, artist)
+                want_album_fold = fold_diacritics(normalize(album or ""))
+                is_single = (album_type or "").lower() == "single" or (
+                    bool(want_album_fold) and want_album_fold in want_variants
+                )
+                if want_variants:
+                    # shortcut: linear scan over songs in add_to_library fallback, add folded_title_key index if >10k rows
+                    for cand in self._db.execute("SELECT * FROM songs").fetchall():
+                        cand_artist = str(cand["artist"] or "")
+                        if not (want_variants & title_variants(str(cand["title"] or ""), cand_artist)):
+                            continue
+                        cand_aa = str(cand["album_artist"] or "")
+                        if not (
+                            _artists_overlap(artist, cand_artist)
+                            or (cand_aa and _artists_overlap(artist, cand_aa))
+                        ):
+                            continue
+                        cand_album = str(cand["album"] or "").strip()
+                        album_ok = (
+                            not want_album_fold
+                            or not cand_album
+                            or fold_diacritics(normalize(cand_album)) == want_album_fold
+                            or bool(mb_release_group_id and cand["mb_release_group_id"] == mb_release_group_id)
+                            or (cand["audio_path"] is not None and is_single)
+                        )
+                        if not album_ok:
+                            continue
+                        if row is None or (cand["audio_path"] is not None and row["audio_path"] is None):
+                            row = cand
+                            if row["audio_path"] is not None:
+                                break
             if row is not None:
                 new_vid = video_id if (video_id and row["video_id"] is None) else None
                 self._db.execute(

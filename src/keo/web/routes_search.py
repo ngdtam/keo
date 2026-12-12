@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError
-from keo.match import normalize
+from keo.match import artists_overlap, fold_diacritics, normalize
 from keo.web.deps import annotate_songs, get_services, require_api, song_json
 
 router = APIRouter(tags=["Search"])
@@ -20,15 +20,20 @@ def _annotate_search_results(services, songs: list[dict], albums: list[dict]) ->
         return
     all_songs = services.library.list_songs()
     library_rgs = {s.mb_release_group_id for s in all_songs if s.mb_release_group_id}
-    library_album_keys = {
-        (s.album.casefold(), normalize(s.artist.split(",", 1)[0]))
-        for s in all_songs
-        if s.album
-    }
+    album_artists: dict[str, list[tuple[str, str]]] = {}
+    for s in all_songs:
+        if s.album:
+            alb_key = fold_diacritics(normalize(s.album))
+            if alb_key:
+                album_artists.setdefault(alb_key, []).append((s.artist, s.album_artist or ""))
     for alb in albums:
         rg_id = alb.get("rg_id") or ""
-        alb_key = ((alb.get("title") or "").casefold(), normalize((alb.get("artist") or "").split(",", 1)[0]))
-        alb["in_library"] = (bool(rg_id) and rg_id in library_rgs) or alb_key in library_album_keys
+        alb_key = fold_diacritics(normalize(alb.get("title") or ""))
+        alb_artist = alb.get("artist") or ""
+        alb["in_library"] = (bool(rg_id) and rg_id in library_rgs) or any(
+            artists_overlap(alb_artist, s_artist) or (s_aa and artists_overlap(alb_artist, s_aa))
+            for s_artist, s_aa in album_artists.get(alb_key, ())
+        )
 
 
 @router.get("/api/search", dependencies=[Depends(require_api)])

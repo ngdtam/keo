@@ -1,6 +1,6 @@
 import pytest
 
-from keo.match import Name, clean_title, is_close, normalize
+from keo.match import Name, artists_overlap, clean_title, is_close, normalize, title_variants
 
 
 @pytest.mark.parametrize(
@@ -61,3 +61,30 @@ def test_is_close_matches_mv_title_against_clean_spotify_title():
     heard = Name("MIN", "MIN x ĐEN VÂU - VÌ YÊU CỨ ĐÂM ĐẦU | OFFICIAL MUSIC VIDEO")
     candidate = Name("MIN, Đen, JustaTee", "Vì Yêu Cứ Đâm Đầu")
     assert is_close(heard, candidate)
+
+
+def test_artists_overlap_handles_multi_artist_diacritics_aliases_and_stage_names():
+    assert artists_overlap("TeuYungBoy, BIG WIND, DONAL", "TeuYungBoy")
+    assert artists_overlap("Sơn Tùng M-TP", "Son Tung M-TP")
+    assert artists_overlap("Wonder Girls (원더걸스)", "Wonder Girls")
+    assert artists_overlap("(S)TRONG", "(S)TRONG")
+    assert artists_overlap("SOOBIN", "Soobin Hoàng Sơn")
+
+    assert not artists_overlap("RAP VIỆT", "RAP VIỆT REMIX")
+    assert not artists_overlap("min", "Jimin")
+    assert not artists_overlap("Artist A", "Artist B")
+
+
+def test_title_variants_handles_bilingual_with_ost_and_vietnamese_tone_placement():
+    assert "ddudu ddudu" in title_variants("뚜두뚜두(DDU-DU DDU-DU)")
+    assert "love scenario" in title_variants("LOVE SCENARIO (사랑을 했다)")
+    assert "gotta go" in title_variants("벌써 12시 Gotta Go")
+    assert "kho bau" in title_variants("Kho Báu (with Rhymastic)")
+    assert "ngay chua giong bao" in title_variants('Ngày Chưa Giông Bão (Theme Song From "Người Bất Tử")')
+    assert title_variants("ĐOÁ HOA") & title_variants("ĐÓA HOA")
+
+    # Keeps "(Playing With Fire)" intact and never strips edition markers via bilingual extraction
+    assert "playing with fire" in title_variants("불장난(Playing With Fire)")
+    assert "doa hoa" not in title_variants("ĐOÁ HOA (Remix)")
+    assert "live" not in title_variants("가나다 (Live)")
+    assert "remix" not in title_variants("가나다 (Remix)")

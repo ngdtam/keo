@@ -27,7 +27,7 @@ from keo.recycle import (
     restore_from_recycle,
 )
 from keo.scan import organize_library, plan_organize, refresh_song_cache, scan
-from keo.web.deps import get_services, require_api, require_download, require_page
+from keo.web.deps import annotate_songs, get_services, require_api, require_download, require_page
 from keo.web.routes_queue import _detail, format_job_time, queued
 from keo.youtube_dl import write_tags
 
@@ -1285,36 +1285,23 @@ def release_group_tracks_route(request: Request, rg_id: str):
     except DeezerError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    songs_with_audio = [s for s in services.library.list_songs() if s.audio_path]
-    owned_vids = {s.video_id for s in songs_with_audio if s.video_id}
-    owned_keys = {(s.artist_key, s.title_key) for s in songs_with_audio}
-    active_vids = services.library.active_job_video_ids()
-
-    tracks = []
-    for tr in mb_tracks:
-        mb_vid = f"mb:{tr.recording_id}" if tr.recording_id else ""
-        owned = (
-            (bool(mb_vid) and mb_vid in owned_vids)
-            or (normalize(tr.artist), normalize(tr.title)) in owned_keys
-        )
-        active = bool(mb_vid and mb_vid in active_vids)
-        tracks.append(
-            {
-                "recording_id": tr.recording_id,
-                "title": tr.title,
-                "artist": tr.artist,
-                "album": tr.album,
-                "rg_id": tr.rg_id,
-                "album_type": tr.album_type,
-                "track_number": tr.track_number,
-                "disc_number": tr.disc_number,
-                "track_count": tr.track_count,
-                "cover_url": tr.cover_url,
-                "preview_url": tr.preview_url,
-                "owned": owned,
-                "active": active,
-            }
-        )
+    tracks = [
+        {
+            "recording_id": tr.recording_id,
+            "title": tr.title,
+            "artist": tr.artist,
+            "album": tr.album,
+            "rg_id": tr.rg_id,
+            "album_type": tr.album_type,
+            "track_number": tr.track_number,
+            "disc_number": tr.disc_number,
+            "track_count": tr.track_count,
+            "cover_url": tr.cover_url,
+            "preview_url": tr.preview_url,
+        }
+        for tr in mb_tracks
+    ]
+    annotate_songs(services, tracks)
     return {"rg_id": rg_id, "tracks": tracks}
 
 

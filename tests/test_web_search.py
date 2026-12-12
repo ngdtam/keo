@@ -158,3 +158,46 @@ def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, li
     res_owned = client.get("/api/search", params={"q": "1989", "source": "musicbrainz"}, headers=auth).json()
     assert res_owned["songs"][0]["in_library"] is True
     assert res_owned["songs"][0]["owned"] is True
+
+
+def test_search_matches_multi_artist_diacritics_and_bilingual_without_false_positives(
+    client, auth, musicbrainz, library
+):
+    from keo.deezer import MBTrack, ReleaseGroup
+
+    owned_rows = [
+        ("3oRwmrm9br4", "TeuYungBoy, BIG WIND, DONAL", "ĐOÁ HOA", "ĐOÁ HOA", "/music/doa_hoa.m4a"),
+        ("7u4g483WTzw", "Sơn Tùng M-TP", "Đừng Làm Trái Tim Anh Đau", "Đừng Làm Trái Tim Anh Đau", "/music/dlttad.m4a"),
+        ("IPzouyj7FLA", "BLACKPINK", "뚜두뚜두(DDU-DU DDU-DU)", "Square Up", "/music/ddu.m4a"),
+        ("rv1", "RAP VIỆT", "LƯỚT TRÊN CON SÓNG", "RAP VIỆT 2024", "/music/rv.m4a"),
+    ]
+    for vid, artist, title, album, path in owned_rows:
+        s = library.add_to_library(artist, title, album=album, video_id=vid)
+        library.set_song_audio_path(s.id, path)
+
+    musicbrainz.albums = [
+        ReleaseGroup("rg_st", "Đừng Làm Trái Tim Anh Đau", "Son Tung M-TP", "Single", "2024-06-08", ""),
+        ReleaseGroup("rg_other", "ĐOÁ HOA", "Other Artist", "Single", "2024-01-01", ""),
+    ]
+    musicbrainz.tracks = [
+        MBTrack("dz_dh", "ĐOÁ HOA", "TeuYungBoy", "ĐOÁ HOA", "rg_dh", "single", 1, 1, ""),
+        MBTrack("dz_st", "Đừng Làm Trái Tim Anh Đau", "Son Tung M-TP", "Đừng Làm Trái Tim Anh Đau", "rg_st", "single", 1, 1, ""),
+        MBTrack("dz_bp", "DDU-DU DDU-DU", "BLACKPINK", "SQUARE UP", "rg_bp", "ep", 1, 4, ""),
+        # Negative controls: same title by different artist, remix by same artist, RAP VIỆT REMIX
+        MBTrack("dz_other", "ĐOÁ HOA", "Other Artist", "Other Album", "rg_o", "single", 1, 1, ""),
+        MBTrack("dz_remix", "ĐOÁ HOA (Remix)", "TeuYungBoy", "ĐOÁ HOA (Remix)", "rg_r", "single", 1, 1, ""),
+        MBTrack("dz_rv_remix", "Lướt Trên Con Sóng", "RAP VIỆT REMIX", "RAP VIỆT REMIX", "rg_rv", "album", 1, 5, ""),
+    ]
+
+    body = client.get("/api/search", params={"q": "test", "source": "deezer"}, headers=auth).json()
+    albums_by_rg = {a["rg_id"]: a for a in body["albums"]}
+    assert albums_by_rg["rg_st"]["in_library"] is True
+    assert albums_by_rg["rg_other"]["in_library"] is False
+
+    by_rec = {s["recording_id"]: s for s in body["songs"]}
+    for rec in ("dz_dh", "dz_st", "dz_bp"):
+        assert by_rec[rec]["in_library"] is True
+        assert by_rec[rec]["owned"] is True
+    for rec in ("dz_other", "dz_remix", "dz_rv_remix"):
+        assert by_rec[rec]["in_library"] is False
+        assert by_rec[rec]["owned"] is False

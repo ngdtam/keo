@@ -8,6 +8,15 @@ from typing import NamedTuple
 
 _FEAT_GROUP = re.compile(r"[(\[]\s*(?:feat|ft)\b[^)\]]*[)\]]")
 _FEAT_TAIL = re.compile(r"\s(?:feat|ft)\b.*$")
+_WITH_GROUP = re.compile(r"[(\[]\s*with\s+[^)\]]+[)\]]", re.IGNORECASE)
+_OST_PAREN = re.compile(
+    r"\s*[(\[][^)\]]*\b(?:theme\s+song\s+from|original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b[^)\]]*[)\]]",
+    re.IGNORECASE,
+)
+_ARTIST_SPLIT = re.compile(r"[,&+]|\s+x\s+|\b(?:feat|ft)\.?\b", re.IGNORECASE)
+_ARTIST_PAREN_TAIL = re.compile(r"\s+[(\[][^)\]]+[)\]]\s*$")
+_NON_LATIN_SCRIPT = re.compile(r"\d*[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+")
+_LATIN_CHAR = re.compile(r"[A-Za-z]")
 # YouTube MV/audio noise that does not overlap with _EDITION_PATTERNS
 _MV_PIPE_TAIL = re.compile(r"\s+\|.*$")
 _MV_BRACKET_NOISE = re.compile(
@@ -72,6 +81,12 @@ _EDITION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 )
 
 
+_EDITION_WORDS = frozenset(
+    {w for label, _ in _EDITION_PATTERNS for w in label.split()}
+    | {"ver", "version", "acoustic", "edit", "mix"}
+)
+
+
 def edition_flags(title: str) -> tuple[str, ...]:
     """Return probable alternate-edition markers found in a track title."""
     return tuple(label for label, pat in _EDITION_PATTERNS if pat.search(title))
@@ -87,3 +102,57 @@ def _artists_close(left: str, right: str) -> bool:
         return False
     shorter, longer = sorted((left, right), key=len)
     return f" {shorter} " in f" {longer} "
+
+
+def artist_tokens(artist: str) -> set[str]:
+    """Return diacritic-folded normalized artist tokens, stripping trailing native/group aliases."""
+    base = _ARTIST_PAREN_TAIL.sub("", artist).strip() or artist
+    return {
+        norm
+        for part in _ARTIST_SPLIT.split(base)
+        if (norm := fold_diacritics(normalize(part)))
+    }
+
+
+def artists_overlap(left: str, right: str) -> bool:
+    """Return True if two artist credits share a normalized artist or safe stage-name alias."""
+    if not left or not right:
+        return False
+    fl = fold_diacritics(normalize(left))
+    fr = fold_diacritics(normalize(right))
+    if not fl or not fr:
+        return False
+    if fl == fr:
+        return True
+    lt = artist_tokens(left)
+    rt = artist_tokens(right)
+    if lt & rt:
+        return True
+    for a in lt:
+        if edition_flags(a):
+            continue
+        for b in rt:
+            if not edition_flags(b) and min(len(a), len(b)) >= 4 and _artists_close(a, b):
+                return True
+    return False
+
+
+def title_variants(title: str, artist: str = "") -> set[str]:
+    """Return diacritic-folded normalized title keys for matching across catalog metadata variants."""
+    cleaned = clean_title(title, artist)
+    stripped = _OST_PAREN.sub("", _WITH_GROUP.sub(" ", cleaned)).strip() or cleaned
+    keys = {
+        k
+        for raw in (cleaned, stripped)
+        if (k := fold_diacritics(normalize(raw)))
+    }
+    if _NON_LATIN_SCRIPT.search(stripped) and _LATIN_CHAR.search(stripped):
+        latin_only = _NON_LATIN_SCRIPT.sub(" ", stripped)
+        latin_key = fold_diacritics(normalize(latin_only))
+        if (
+            len(latin_key) >= 4
+            and edition_flags(stripped) == edition_flags(latin_only)
+            and any(w not in _EDITION_WORDS for w in latin_key.split())
+        ):
+            keys.add(latin_key)
+    return keys
