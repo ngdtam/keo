@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "ui/src/App.vue": {
-    "mtime": 1797021266.2603652,
-    "seen": 1797021814.3748722,
-    "ast_hash": "56943bf1b41fa0a17c8ef47872e0cdc5",
+    "mtime": 1797106994.204262,
+    "seen": 1797107020.216564,
+    "ast_hash": "d9d1a81849a9386a2cc5763410801588",
     "semantic_hash": ""
   },
   "ui/src/api.ts": {
@@ -558,9 +558,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797106611.7651682,
-    "seen": 1797106652.6632934,
-    "ast_hash": "9ca860e0aa625b2f7bb7cc7f0fbb77c0",
+    "mtime": 1797106994.2375593,
+    "seen": 1797107020.2166424,
+    "ast_hash": "0f9d48ec0b0b495aa6f042e650f689a6",
     "semantic_hash": ""
   },
   "ui/index.html": {
