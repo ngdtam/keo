@@ -1,6 +1,6 @@
 import pytest
 
-from keo.match import Name, artists_overlap, clean_title, is_close, normalize, title_variants
+from keo.match import Name, artists_overlap, clean_title, edition_flags, is_close, is_mv_title, normalize, title_variants
 
 
 @pytest.mark.parametrize(
@@ -50,17 +50,28 @@ def test_clean_title_strips_mv_noise_and_artist_prefix():
         clean_title("MIN x ĐEN VÂU - VÌ YÊU CỨ ĐÂM ĐẦU | OFFICIAL MUSIC VIDEO", "MIN")
         == "VÌ YÊU CỨ ĐÂM ĐẦU"
     )
-    assert clean_title("MỘNG YU - AMEE x MCK | Official Music Video (‘MỘNGMEE’ mini album)", "AMEE") == "MỘNG YU - AMEE x MCK"
+    assert clean_title("MỘNG YU - AMEE x MCK | Official Music Video (‘MỘNGMEE’ mini album)", "AMEE") == "MỘNG YU"
+    assert clean_title("RPT MCK - TẠI VÌ SAO | Official Music Video", "MCK // Nger") == "TẠI VÌ SAO"
+    assert clean_title("WEAN – shhhhhhh.. feat tlinh (Official Lyrics Video)", "wean") == "shhhhhhh.. feat tlinh"
     assert clean_title("Song (Official Audio) [MV]") == "Song"
+    assert is_mv_title("MỘNG YU - AMEE x MCK | Official Music Video (‘MỘNGMEE’ mini album)", "AMEE")
+    assert not is_mv_title("Lạc Trôi", "Sơn Tùng M-TP")
     # Preserves edition markers and non-matching prefixes
     assert clean_title("Em Iu - (Kirimi Remix)", "Prod Kirimi") == "Em Iu - (Kirimi Remix)"
     assert clean_title("Song (Live)") == "Song (Live)"
+    assert edition_flags("Wrong Times (Beat)") == ("beat",)
+    assert edition_flags("BÙA YÊU - BÍCH PHƯƠNG (KAIXOLIT BOOTLEG)") == ("bootleg",)
+    assert edition_flags("05 (Không Phai) ( phiên bản Phong Max )") == ("phiên bản",)
 
 
 def test_is_close_matches_mv_title_against_clean_spotify_title():
     heard = Name("MIN", "MIN x ĐEN VÂU - VÌ YÊU CỨ ĐÂM ĐẦU | OFFICIAL MUSIC VIDEO")
     candidate = Name("MIN, Đen, JustaTee", "Vì Yêu Cứ Đâm Đầu")
     assert is_close(heard, candidate)
+    assert "vi yeu cu dam dau" in title_variants(
+        "MIN x ĐEN VÂU x JUSTATEE - VÌ YÊU CỨ ĐÂM ĐẦU (VYCĐĐ) | OFFICIAL MUSIC VIDEO",
+        "MIN",
+    )
 
 
 def test_artists_overlap_handles_multi_artist_diacritics_aliases_and_stage_names():

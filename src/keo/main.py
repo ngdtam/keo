@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from keo.catalog import Catalog, open_ytmusic
 from keo.config import ConfigError, DownloadConfig, load_settings
 from keo.cookies import CookieGate
+from keo.deezer import Deezer
 from keo.history import Scheduler
 from keo.jobs import Worker
 from keo.library import Library
@@ -54,9 +55,11 @@ def build_app() -> FastAPI:
         except Exception as exc:
             sys.exit(f"Kéo cannot start: KEO_YTM_AUTH could not be loaded: {exc}")
     catalog = Catalog(ytm)
+    deezer = Deezer()
     worker = Worker(
         library, spotdl, settings.music_dir, cookies=cookies,
         catalog=catalog,
+        deezer=deezer,
         max_fallback_duration=settings.max_fallback_duration,
         on_success=_on_success, on_failure=_on_failure,
     )
@@ -67,6 +70,7 @@ def build_app() -> FastAPI:
         worker=worker,
         spotdl=spotdl,
         cookies=cookies,
+        deezer=deezer,
         config_path=settings.config_path,
         ytm_auth=settings.ytm_auth,
         ytm_client_id=settings.ytm_client_id,

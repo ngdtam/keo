@@ -13,27 +13,61 @@ _OST_PAREN = re.compile(
     r"\s*[(\[][^)\]]*\b(?:theme\s+song\s+from|original\s+(?:motion\s+picture\s+)?soundtrack|ost)\b[^)\]]*[)\]]",
     re.IGNORECASE,
 )
-_ARTIST_SPLIT = re.compile(r"[,&+]|\s+x\s+|\b(?:feat|ft)\.?\b", re.IGNORECASE)
+_ARTIST_SPLIT = re.compile(r"[,&+]|//|\s+x\s+|\b(?:feat|ft)\.?\b", re.IGNORECASE)
 _ARTIST_PAREN_TAIL = re.compile(r"\s+[(\[][^)\]]+[)\]]\s*$")
 _NON_LATIN_SCRIPT = re.compile(r"\d*[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+")
 _LATIN_CHAR = re.compile(r"[A-Za-z]")
+_DASH_SPLIT = re.compile(r"\s+[-–—]\s+")
+_ACRONYM_PAREN_TAIL = re.compile(r"\s*\(([^()]{2,10})\)\s*$")
 # YouTube MV/audio noise that does not overlap with _EDITION_PATTERNS
 _MV_PIPE_TAIL = re.compile(r"\s+\|.*$")
 _MV_BRACKET_NOISE = re.compile(
-    r"\s*[(\[](?:[^)\]]*\b(?:official(?:\s+music)?\s+video|lyric\s+video|official\s+audio|visualizer|mini\s+album)\b[^)\]]*|mv)[)\]]",
+    r"\s*[(\[](?:[^)\]]*\b(?:official(?:\s+music)?\s+video|lyrics?\s+video|official\s+audio|visualizer|mini\s+album)\b[^)\]]*|mv)[)\]]",
     re.IGNORECASE,
 )
 
 
+def _side_matches_artist(side: str, artist: str) -> bool:
+    if not side or not artist or edition_flags(side):
+        return False
+    if artists_overlap(artist, side):
+        return True
+    lt = artist_tokens(artist)
+    rt = artist_tokens(side)
+    if lt & rt:
+        return True
+    return any(
+        not edition_flags(a)
+        and not edition_flags(b)
+        and min(len(a), len(b)) >= 3
+        and _artists_close(a, b)
+        for a in lt
+        for b in rt
+    )
+
+
 def clean_title(title: str, artist: str = "") -> str:
-    """Strip YouTube MV suffixes and redundant 'Artist - ' prefixes without touching edition tags."""
+    """Strip YouTube MV suffixes and redundant 'Artist - ' prefixes/suffixes without touching edition tags."""
     cleaned = _MV_PIPE_TAIL.sub("", title)
     cleaned = _MV_BRACKET_NOISE.sub("", cleaned)
-    if artist and " - " in cleaned:
-        prefix, rest = cleaned.split(" - ", 1)
-        if _artists_close(normalize(artist), normalize(prefix)):
-            cleaned = rest
+    if artist:
+        parts = _DASH_SPLIT.split(cleaned, maxsplit=1)
+        if len(parts) == 2:
+            left, right = parts[0].strip(), parts[1].strip()
+            if _side_matches_artist(left, artist) and right:
+                cleaned = right
+            elif _side_matches_artist(right, artist) and left:
+                cleaned = left
     return " ".join(cleaned.split())
+
+
+def is_mv_title(title: str, artist: str = "") -> bool:
+    """Return True when *title* carries YouTube MV/lyrics/channel-artist clutter."""
+    return bool(
+        _MV_PIPE_TAIL.search(title)
+        or _MV_BRACKET_NOISE.search(title)
+        or clean_title(title, artist) != " ".join(title.split())
+    )
 
 
 class Name(NamedTuple):
@@ -72,6 +106,13 @@ _EDITION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         "cover",
         "karaoke",
         "instrumental",
+        "acoustic",
+        "beat",
+        "bootleg",
+        "mashup",
+        "lofi",
+        "lo-fi",
+        "phiên bản",
         "sped up",
         "nightcore",
         "slowed",
@@ -141,9 +182,22 @@ def title_variants(title: str, artist: str = "") -> set[str]:
     """Return diacritic-folded normalized title keys for matching across catalog metadata variants."""
     cleaned = clean_title(title, artist)
     stripped = _OST_PAREN.sub("", _WITH_GROUP.sub(" ", cleaned)).strip() or cleaned
+    candidates = [cleaned, stripped]
+    acronym_match = _ACRONYM_PAREN_TAIL.search(stripped)
+    if acronym_match:
+        inner = acronym_match.group(1).strip()
+        without_acronym = stripped[: acronym_match.start()].strip()
+        if (
+            without_acronym
+            and inner.isalpha()
+            and inner.isupper()
+            and inner.casefold() not in (_EDITION_WORDS | {"vip", "demo", "full", "raw"})
+            and edition_flags(without_acronym) == edition_flags(stripped)
+        ):
+            candidates.append(without_acronym)
     keys = {
         k
-        for raw in (cleaned, stripped)
+        for raw in candidates
         if (k := fold_diacritics(normalize(raw)))
     }
     if _NON_LATIN_SCRIPT.search(stripped) and _LATIN_CHAR.search(stripped):

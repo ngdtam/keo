@@ -1523,12 +1523,26 @@ class Library:
                 (spotify_url, spotify_id, _now(), job_id),
             )
 
-    def finish(self, job_id: int, *, ok: bool, error: str | None = None) -> None:
+    def finish(
+        self,
+        job_id: int,
+        *,
+        ok: bool,
+        error: str | None = None,
+        video_id: str | None = None,
+    ) -> None:
         with self._lock, self._db:
-            self._db.execute(
-                "UPDATE jobs SET status = ?, error = ?, next_retry_at = NULL, updated_at = ? WHERE id = ?",
-                ("succeeded" if ok else "failed", error, _now(), job_id),
-            )
+            if ok and video_id:
+                self._db.execute(
+                    "UPDATE jobs SET status = 'succeeded', error = ?, video_id = ?,"
+                    " next_retry_at = NULL, updated_at = ? WHERE id = ?",
+                    (error, video_id, _now(), job_id),
+                )
+            else:
+                self._db.execute(
+                    "UPDATE jobs SET status = ?, error = ?, next_retry_at = NULL, updated_at = ? WHERE id = ?",
+                    ("succeeded" if ok else "failed", error, _now(), job_id),
+                )
 
     def schedule_retry(
         self, job_id: int, next_retry_at: str, error: str | None = None

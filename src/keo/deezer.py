@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 import urllib.error
@@ -12,6 +13,16 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+from keo.match import (
+    _artists_close,
+    artist_tokens,
+    artists_overlap,
+    clean_title,
+    edition_flags,
+    normalize,
+    title_variants,
+)
 
 _BASE_URL = "https://api.deezer.com"
 _USER_AGENT = "keo/0.1.0 (https://github.com/ngdtam/keo)"
@@ -234,3 +245,94 @@ def _album_to_rg(item: dict[str, Any], *, fallback_artist: str = "") -> ReleaseG
         first_release_date=str(item.get("release_date") or ""),
         cover_url=str(item.get("cover_medium") or item.get("cover") or ""),
     )
+
+
+_QUERY_ARTIST_SPLIT = re.compile(r"[,&+]|//")
+_QUERY_FEAT_TAIL = re.compile(r"\s+(?:feat|ft)\.?\b.*$", re.IGNORECASE)
+_QUERY_ACRONYM_TAIL = re.compile(r"\s*\(([^()]{2,10})\)\s*$")
+
+
+def _looks_like_album_track(track: MBTrack) -> bool:
+    alb = (track.album or "").strip()
+    if not alb or alb.casefold() == "single":
+        return False
+    return normalize(alb) != normalize(track.title)
+
+
+def _deezer_artist_matches(artist: str, cand_artist: str) -> bool:
+    if artists_overlap(artist, cand_artist):
+        return True
+    lt = artist_tokens(artist)
+    rt = artist_tokens(cand_artist)
+    return any(
+        not edition_flags(a)
+        and not edition_flags(b)
+        and min(len(a), len(b)) >= 3
+        and _artists_close(a, b)
+        for a in lt
+        for b in rt
+    )
+
+
+def match_deezer_track(deezer: Any, artist: str, title: str) -> MBTrack | None:
+    """Find a clean Deezer album/track match for an untagged or MV-titled song."""
+    if deezer is None or edition_flags(title):
+        return None
+    cleaned = clean_title(title, artist)
+    if not cleaned:
+        return None
+
+    primary_artist = _QUERY_ARTIST_SPLIT.split(artist, maxsplit=1)[0].strip()
+    query_title = _QUERY_FEAT_TAIL.sub("", cleaned).strip() or cleaned
+    acronym = _QUERY_ACRONYM_TAIL.search(query_title)
+    if acronym and acronym.group(1).strip().isalpha() and acronym.group(1).strip().isupper():
+        query_title = query_title[: acronym.start()].strip() or query_title
+    query = f"{primary_artist} {query_title}".strip()
+
+    try:
+        candidates: list[MBTrack] = deezer.search_tracks(query, limit=15)
+    except Exception:
+        return None
+
+    want_titles = title_variants(title, artist)
+    if not want_titles:
+        return None
+
+    matched = [
+        cand
+        for cand in candidates
+        if cand.title
+        and not edition_flags(cand.title)
+        and (want_titles & title_variants(cand.title, cand.artist))
+        and _deezer_artist_matches(artist, cand.artist)
+    ]
+    if not matched:
+        return None
+
+    ranked = sorted(
+        enumerate(matched),
+        key=lambda pair: (0 if _looks_like_album_track(pair[1]) else 1, pair[0]),
+    )
+    best = ranked[0][1]
+
+    resolved_album_candidates = [cand for _, cand in ranked if _looks_like_album_track(cand)][:2]
+    for cand in resolved_album_candidates or [best]:
+        if not cand.rg_id:
+            continue
+        try:
+            rg_tracks = deezer.release_group_tracks(cand.rg_id)
+        except Exception:
+            rg_tracks = []
+        hit = next(
+            (
+                tr
+                for tr in rg_tracks
+                if (cand.recording_id and tr.recording_id == cand.recording_id)
+                or (want_titles & title_variants(tr.title, tr.artist))
+            ),
+            None,
+        )
+        if hit is not None:
+            if hit.album_type.lower() in {"album", "ep"} or cand == best:
+                return hit
+    return best

@@ -18,7 +18,7 @@ from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError, synthetic_mb_id
 from keo.library import Job, Song, inside_music
-from keo.match import Name, fold_diacritics, is_close, normalize
+from keo.match import Name, fold_diacritics, is_close, normalize, title_variants
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -332,11 +332,16 @@ def _collect_rows(services) -> list[SimpleNamespace]:
         if job.video_id
     }
     keys_by_name: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    keys_by_variant: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for key, jobs in jobs_by_key.items():
         for job in jobs:
             ak, tk = normalize(job.artist), normalize(job.title)
             if ak and tk:
                 keys_by_name.setdefault((ak, tk), []).append(key)
+            fa = fold_diacritics(ak)
+            if fa:
+                for tv in title_variants(job.title, job.artist):
+                    keys_by_variant.setdefault((fa, tv), []).append(key)
     seen: set[tuple[str, str]] = set()
     rows = []
     for song in services.library.list_songs():
@@ -356,6 +361,13 @@ def _collect_rows(services) -> list[SimpleNamespace]:
             if alt_key not in seen:
                 seen.add(alt_key)
                 matched_jobs.extend(jobs_by_key.get(alt_key, []))
+        fa = fold_diacritics(song.artist_key)
+        if fa:
+            for tv in title_variants(song.title, song.artist):
+                for alt_key in keys_by_variant.get((fa, tv), ()):
+                    if alt_key not in seen:
+                        seen.add(alt_key)
+                        matched_jobs.extend(jobs_by_key.get(alt_key, []))
         rows.append(_row(services, key, matched_jobs, song=song, verify_disk=False, music_root=music_root))
     for key, jobs in jobs_by_key.items():
         if key not in seen:

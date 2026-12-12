@@ -13,8 +13,9 @@ from typing import Any
 
 from keo.config import DownloadConfig, cookie_ready
 from keo.cookies import CookieGate, settings_are_premium
+from keo.deezer import _deezer_artist_matches, match_deezer_track
 from keo.library import Job, Library
-from keo.match import Name, clean_title, is_close, is_synthetic_id, normalize
+from keo.match import Name, clean_title, edition_flags, is_close, is_mv_title, is_synthetic_id, normalize, title_variants
 from keo.scan import refresh_song_cache
 from keo.youtube_dl import (
     Runner,
@@ -58,6 +59,7 @@ class Worker:
         *,
         cookies: CookieGate,
         catalog: Any = None,
+        deezer: Any = None,
         youtube_runner: Runner | None = None,
         min_free_bytes: int = MIN_FREE_BYTES,
         retry_delay_seconds: float = DEFAULT_RETRY_DELAY,
@@ -71,6 +73,7 @@ class Worker:
         self._music = music_dir
         self.cookies = cookies
         self._catalog = catalog
+        self._deezer = deezer
         self._youtube_runner = youtube_runner
         self._min_free_bytes = min_free_bytes
         self._retry_delay = retry_delay_seconds
@@ -224,35 +227,126 @@ class Worker:
 
         self._process_youtube(job, is_fallback=(job.source != "youtube"))
 
-    def _resolve_youtube_video_id(self, job: Job) -> str:
-        if job.video_id and not is_synthetic_id(job.video_id):
+    def _resolve_youtube_video_id(
+        self,
+        job: Job,
+        *,
+        artist: str = "",
+        title: str = "",
+        allow_swap: bool = False,
+    ) -> str:
+        synthetic = is_synthetic_id(job.video_id)
+        if job.video_id and not synthetic and not allow_swap:
             return job.video_id
         if self._catalog is None or not self._catalog.is_configured():
             return job.video_id
-        query_title = clean_title(job.title, job.artist) or job.title
-        try:
-            rows = self._catalog.search(f"{job.artist} - {query_title}")
-        except Exception:
-            log.debug("YouTube Music lookup failed for '%s - %s'", job.artist, job.title, exc_info=True)
+        if allow_swap and not synthetic and edition_flags(job.title):
             return job.video_id
-        want = Name(job.artist, job.title)
+        search_artist = artist or job.artist
+        raw_title = title or job.title
+        query_title = clean_title(raw_title, search_artist) or raw_title
+        try:
+            rows = self._catalog.search(f"{search_artist} - {query_title}")
+        except Exception:
+            log.debug("YouTube Music lookup failed for '%s - %s'", search_artist, raw_title, exc_info=True)
+            return job.video_id
+        want = Name(search_artist, raw_title)
+        want_titles = title_variants(raw_title, search_artist) | title_variants(job.title, job.artist)
+        fallback_vid: str | None = None
         for row in rows:
-            if getattr(row, "video_id", None) and is_close(want, Name(row.all_artists, row.title)):
-                return row.video_id
-        return job.video_id
+            vid = getattr(row, "video_id", None)
+            if not vid:
+                continue
+            if allow_swap and not synthetic and edition_flags(row.title):
+                continue
+            matched = is_close(want, Name(row.all_artists, row.title)) or (
+                bool(want_titles & title_variants(row.title, row.all_artists))
+                and (
+                    _deezer_artist_matches(search_artist, row.all_artists)
+                    or _deezer_artist_matches(job.artist, row.all_artists)
+                )
+            )
+            if not matched:
+                continue
+            if not allow_swap:
+                return vid
+            if getattr(row, "album", None):
+                return vid
+            if fallback_vid is None:
+                fallback_vid = vid
+        return fallback_vid if fallback_vid is not None else job.video_id
+
+    def _finalize_audio_file(
+        self,
+        path: Path,
+        *,
+        settings: Any,
+        song_meta: Any,
+        tag_artist: str,
+        tag_title: str,
+        lyric_artist: str,
+        lyric_title: str,
+        cache_vid: str,
+        song_id: int | None,
+    ) -> None:
+        write_tags(
+            path,
+            artist=tag_artist,
+            title=tag_title,
+            album=(song_meta.album or "") if song_meta else "",
+            album_artist=(song_meta.album_artist or "") if song_meta else "",
+            track_number=song_meta.track_number if song_meta else None,
+            disc_number=song_meta.disc_number if song_meta else None,
+        )
+        if song_meta and song_meta.cover_url and not settings.skip_album_art:
+            embed_cover_art(path, song_meta.cover_url)
+        lrc_path = path.with_suffix(".lrc")
+        if settings.generate_lrc and not lrc_path.is_file():
+            synced_lrc, plain_lyrics = fetch_lrclib_lyrics(
+                lyric_artist,
+                lyric_title,
+                album=(song_meta.album or "") if song_meta else "",
+                duration=read_audio_duration(path),
+            )
+            if synced_lrc:
+                try:
+                    lrc_path.write_text(synced_lrc, encoding="utf-8")
+                except OSError:
+                    log.debug("Could not write lyrics file %s", lrc_path)
+            elif plain_lyrics:
+                embed_lyrics(path, plain_lyrics)
+        if song_id is not None:
+            self._library.set_song_audio_path(song_id, str(path))
+        else:
+            self._library.set_audio_path(cache_vid, str(path))
+        refresh_song_cache(self._library, "video", cache_vid, path)
 
     def _process_youtube(self, job: Job, *, is_fallback: bool = False) -> None:
         music_dir = self._music or Path("music")
         settings = self._spotdl.settings
         audio_format = job.format or settings.format or "mp3"
-        target_video_id = self._resolve_youtube_video_id(job)
+        existing_song = self._library.get_song_by_identifier("video", job.video_id)
+        can_enrich = (
+            job.source != "youtube"
+            and not edition_flags(job.title)
+            and not (existing_song and existing_song.mb_release_group_id)
+        )
+        enriched = match_deezer_track(self._deezer, job.artist, job.title) if can_enrich else None
+        dl_artist = enriched.artist if enriched else job.artist
+        dl_title = enriched.title if enriched else job.title
+        allow_swap = can_enrich and (
+            is_mv_title(job.title, job.artist) or not (existing_song and existing_song.album)
+        )
+        target_video_id = self._resolve_youtube_video_id(
+            job, artist=dl_artist, title=dl_title, allow_swap=allow_swap
+        )
         kwargs = {}
         if self._youtube_runner is not None:
             kwargs["runner"] = self._youtube_runner
         result = download_youtube_audio(
             video_id=target_video_id,
-            artist=job.artist,
-            title=job.title,
+            artist=dl_artist,
+            title=dl_title,
             music_dir=music_dir,
             audio_format=audio_format,
             bitrate=settings.bitrate,
@@ -269,14 +363,13 @@ class Worker:
             **kwargs,
         )
         if result.ok:
-            existing_song = self._library.get_song_by_identifier("video", job.video_id)
             path: Path | None = None
             if self._music is not None:
                 path = resolve_yt_dlp_output(
                     result.output,
                     music_dir,
-                    artist=job.artist,
-                    title=job.title,
+                    artist=dl_artist,
+                    title=dl_title,
                     audio_format=audio_format,
                     output_template=settings.output_template,
                     max_filename_length=settings.max_filename_length,
@@ -292,39 +385,64 @@ class Worker:
                     if self._on_failure is not None:
                         self._on_failure(job, error)
                     return
-            self._library.mark_owned(job.video_id, job.artist, job.title, None)
-            if path is not None:
-                song_meta = self._library.get_song_by_identifier("video", job.video_id) or existing_song
-                write_tags(
-                    path,
-                    artist=(song_meta.artist if song_meta and song_meta.mb_release_group_id else job.artist),
-                    title=(song_meta.title if song_meta and song_meta.mb_release_group_id else job.title),
-                    album=(song_meta.album or "") if song_meta else "",
-                    album_artist=(song_meta.album_artist or "") if song_meta else "",
-                    track_number=song_meta.track_number if song_meta else None,
-                    disc_number=song_meta.disc_number if song_meta else None,
+
+            final_video_id: str | None = None
+            if enriched is not None:
+                row_video_id = (
+                    job.video_id
+                    if (is_synthetic_id(job.video_id) or existing_song is not None)
+                    else target_video_id
                 )
-                if song_meta and song_meta.cover_url and not settings.skip_album_art:
-                    embed_cover_art(path, song_meta.cover_url)
-                lrc_path = path.with_suffix(".lrc")
-                if settings.generate_lrc and not lrc_path.is_file():
-                    synced_lrc, plain_lyrics = fetch_lrclib_lyrics(
-                        job.artist,
-                        job.title,
-                        album=(song_meta.album or "") if song_meta else "",
-                        duration=read_audio_duration(path),
+                song_meta = self._library.add_to_library(
+                    enriched.artist,
+                    enriched.title,
+                    album=enriched.album or None,
+                    album_type=(enriched.album_type or "").lower() or None,
+                    mb_release_group_id=enriched.rg_id or None,
+                    video_id=row_video_id,
+                    cover_url=enriched.cover_url or None,
+                    track_number=enriched.track_number or None,
+                    disc_number=enriched.disc_number or None,
+                )
+                owned_vid = song_meta.video_id or row_video_id
+                final_video_id = owned_vid
+                self._library.mark_owned(owned_vid, song_meta.artist, song_meta.title, None)
+                if owned_vid != job.video_id:
+                    self._library.dismiss(job.video_id)
+                if path is not None:
+                    self._finalize_audio_file(
+                        path,
+                        settings=settings,
+                        song_meta=song_meta,
+                        tag_artist=song_meta.artist,
+                        tag_title=song_meta.title,
+                        lyric_artist=dl_artist,
+                        lyric_title=dl_title,
+                        cache_vid=owned_vid,
+                        song_id=song_meta.id,
                     )
-                    if synced_lrc:
-                        try:
-                            lrc_path.write_text(synced_lrc, encoding="utf-8")
-                        except OSError:
-                            log.debug("Could not write lyrics file %s", lrc_path)
-                    elif plain_lyrics:
-                        embed_lyrics(path, plain_lyrics)
-                self._library.set_audio_path(job.video_id, str(path))
-                refresh_song_cache(self._library, "video", job.video_id, path)
+            else:
+                self._library.mark_owned(job.video_id, job.artist, job.title, None)
+                if path is not None:
+                    song_meta = self._library.get_song_by_identifier("video", job.video_id) or existing_song
+                    use_meta_name = bool(song_meta and song_meta.mb_release_group_id)
+                    self._finalize_audio_file(
+                        path,
+                        settings=settings,
+                        song_meta=song_meta,
+                        tag_artist=song_meta.artist if use_meta_name else job.artist,
+                        tag_title=song_meta.title if use_meta_name else job.title,
+                        lyric_artist=job.artist,
+                        lyric_title=job.title,
+                        cache_vid=job.video_id,
+                        song_id=None,
+                    )
             self._reset_backoff()
-            self._library.finish(job.id, ok=True)
+            self._library.finish(
+                job.id,
+                ok=True,
+                video_id=(final_video_id if final_video_id and final_video_id != job.video_id else None),
+            )
             path_kind = "youtube-direct" if job.source == "youtube" else "yt-dlp"
             self._library.record_event(f"{job.artist} - {job.title}", "downloaded", path_kind)
             if self._on_success is not None:

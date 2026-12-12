@@ -743,4 +743,201 @@ def test_youtube_embeds_cover_art_before_refresh_unless_skip_album_art(
     assert "--embed-thumbnail" not in seen_args[1]
 
 
+def test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_bookmarked(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from keo.deezer import MBTrack
+    from keo.records import SongRow
+
+    music = tmp_path / "music"
+    music.mkdir()
+    # Pre-bookmarked album track from Deezer
+    bookmarked = library.add_to_library(
+        "RPT MCK",
+        "Tại Vì Sao",
+        album="99%",
+        album_type="album",
+        mb_release_group_id="rg_99pct",
+        video_id="mb:rec_tvs",
+        cover_url="https://cdn.example/99.jpg",
+        track_number=9,
+        disc_number=1,
+    )
+
+    class FakeDeezer:
+        def search_tracks(self, query, limit=15):
+            return [
+                MBTrack("s1", "Tại Vì Sao", "RPT MCK", "Tại Vì Sao", "rg_single", "", 1, 0, "https://cdn.example/s.jpg"),
+                MBTrack("rec_tvs", "Tại Vì Sao", "RPT MCK", "99%", "rg_99pct", "", 9, 0, "https://cdn.example/99.jpg"),
+            ]
+
+        def release_group_tracks(self, rg_id):
+            assert rg_id == "rg_99pct"
+            return [
+                MBTrack("rec_tvs", "Tại Vì Sao", "RPT MCK", "99%", "rg_99pct", "album", 9, 16, "https://cdn.example/99.jpg", disc_number=1),
+            ]
+
+    class FakeCatalog:
+        def is_configured(self):
+            return True
+
+        def search(self, query):
+            return [
+                SongRow("mv_wrong", "Tại Vì Sao (Live)", ("RPT MCK",), None),
+                SongRow("ytm_tvs_audio", "Tại Vì Sao", ("RPT MCK",), "99%"),
+            ]
+
+    targets = []
+    written = []
+    embedded_covers = []
+
+    def fake_runner(args, **kwargs):
+        targets.append(args[-1])
+        out = music / "RPT MCK - Tại Vì Sao.mp3"
+        out.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: written.append((path.name, kw)))
+    monkeypatch.setattr("keo.jobs.embed_cover_art", lambda path, url: embedded_covers.append((path.name, url)) or True)
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda *a, **kw: None)
+
+    w = Worker(
+        library, spotdl, music_dir=music, cookies=cookies,
+        catalog=FakeCatalog(), deezer=FakeDeezer(), youtube_runner=fake_runner,
+    )
+    library.add_review("mv_tvs", "MCK // Nger", "RPT MCK - TẠI VÌ SAO | Official Music Video", reason="pending")
+    job = w.submit("mv_tvs", "MCK // Nger", "RPT MCK - TẠI VÌ SAO | Official Music Video", allow_missing=True)
+    assert job is not None
+    assert w.run_once() is True
+
+    assert targets == ["https://www.youtube.com/watch?v=ytm_tvs_audio"]
+    assert written == [
+        (
+            "RPT MCK - Tại Vì Sao.mp3",
+            {
+                "artist": "RPT MCK",
+                "title": "Tại Vì Sao",
+                "album": "99%",
+                "album_artist": "",
+                "track_number": 9,
+                "disc_number": 1,
+            },
+        )
+    ]
+    assert embedded_covers == [("RPT MCK - Tại Vì Sao.mp3", "https://cdn.example/99.jpg")]
+    songs = library.list_songs()
+    assert len(songs) == 1
+    assert songs[0].id == bookmarked.id
+    assert songs[0].audio_path == str(music / "RPT MCK - Tại Vì Sao.mp3")
+    assert library.get_job(job.id).video_id == "mb:rec_tvs"
+    assert library.list_review() == []
+
+
+def test_mv_download_falls_back_to_original_video_id_when_ytm_has_no_match(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from keo.deezer import MBTrack
+
+    music = tmp_path / "music"
+    music.mkdir()
+
+    class FakeDeezer:
+        def search_tracks(self, query, limit=15):
+            return [
+                MBTrack("rec_my", "MỘNG YU", "AMEE, MCK", "MỘNGMEE", "rg_mm", "", 2, 0, "https://cdn.example/mm.jpg"),
+            ]
+
+        def release_group_tracks(self, rg_id):
+            return [
+                MBTrack("rec_my", "MỘNG YU", "AMEE, MCK", "MỘNGMEE", "rg_mm", "ep", 2, 4, "https://cdn.example/mm.jpg", disc_number=1),
+            ]
+
+    class FailingCatalog:
+        def is_configured(self):
+            return True
+
+        def search(self, query):
+            raise RuntimeError("ytm offline")
+
+    targets = []
+
+    def fake_runner(args, **kwargs):
+        targets.append(args[-1])
+        out = music / "AMEE, MCK - MỘNG YU.mp3"
+        out.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: None)
+    monkeypatch.setattr("keo.jobs.embed_cover_art", lambda path, url: True)
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda *a, **kw: None)
+
+    w = Worker(
+        library, spotdl, music_dir=music, cookies=cookies,
+        catalog=FailingCatalog(), deezer=FakeDeezer(), youtube_runner=fake_runner,
+    )
+    w.submit("09Mh7GgUFFA", "AMEE", "MỘNG YU - AMEE x MCK | Official Music Video (‘MỘNGMEE’ mini album)", allow_missing=True)
+    assert w.run_once() is True
+
+    assert targets == ["https://www.youtube.com/watch?v=09Mh7GgUFFA"]
+    song = library.get_song_by_identifier("video", "09Mh7GgUFFA")
+    assert song is not None
+    assert song.album == "MỘNGMEE"
+    assert song.album_type == "ep"
+    assert song.mb_release_group_id == "rg_mm"
+    assert song.track_number == 2
+
+
+def test_edition_flagged_and_direct_youtube_skip_ytm_swap_and_deezer_enrichment(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    music = tmp_path / "music"
+    music.mkdir()
+    deezer_calls = []
+    ytm_calls = []
+
+    class SpyDeezer:
+        def search_tracks(self, query, limit=15):
+            deezer_calls.append(query)
+            return []
+
+    class SpyCatalog:
+        def is_configured(self):
+            return True
+
+        def search(self, query):
+            ytm_calls.append(query)
+            return []
+
+    targets = []
+
+    def fake_runner(args, **kwargs):
+        targets.append(args[-1])
+        out = music / "out.mp3"
+        out.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: None)
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda *a, **kw: None)
+
+    w = Worker(
+        library, spotdl, music_dir=music, cookies=cookies,
+        catalog=SpyCatalog(), deezer=SpyDeezer(), youtube_runner=fake_runner,
+    )
+    w.submit("vid_beat", "Dangrangto, puppy", "Wrong Times (Beat)")
+    w.submit("vid_remix", "Prod Kirimi", "Em Iu - (Kirimi Remix)")
+    w.submit("vid_direct", "AMEE", "MỘNG YU - AMEE x MCK | Official Music Video", source="youtube")
+    assert w.run_once() is True
+    assert w.run_once() is True
+    assert w.run_once() is True
+
+    assert deezer_calls == []
+    assert ytm_calls == []
+    assert targets == [
+        "https://www.youtube.com/watch?v=vid_beat",
+        "https://www.youtube.com/watch?v=vid_remix",
+        "https://www.youtube.com/watch?v=vid_direct",
+    ]
+
+
+
 

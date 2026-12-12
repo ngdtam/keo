@@ -2018,3 +2018,48 @@ def test_release_group_tracks_matches_multi_artist_owned_song(logged_in, library
     assert len(tracks) == 1
     assert tracks[0]["owned"] is True
 
+
+def test_collect_rows_does_not_surface_orphan_mv_job_when_song_swapped_to_official_audio(
+    logged_in, library, tmp_path
+):
+    music = tmp_path / "music"
+    music.mkdir(parents=True, exist_ok=True)
+    audio = music / "Amee - MỘNG YU.m4a"
+    audio.write_bytes(b"m4a")
+
+    song = library.add_to_library(
+        "Amee",
+        "MỘNG YU",
+        album="MỘNGMEE",
+        album_type="ep",
+        mb_release_group_id="621845591",
+        video_id="iLVEfrRzPrk",
+        track_number=1,
+    )
+    library.set_audio_cache(
+        song.id,
+        audio_path=str(audio),
+        mtime=1.0,
+        size=3,
+        card="AAC",
+        details=(),
+        has_cover=False,
+        album="MỘNGMEE",
+        track_number=1,
+    )
+    job = library.enqueue(
+        "09Mh7GgUFFA",
+        "AMEE",
+        "MỘNG YU - AMEE x MCK | Official Music Video (‘MỘNGMEE’ mini album)",
+        source="review",
+    )
+    library.finish(job.id, ok=True)
+
+    res = logged_in.get("/api/library?view=all")
+    assert res.status_code == 200
+    body = res.json()
+    assert len(body["rows"]) == 1
+    assert body["rows"][0]["video_id"] == "iLVEfrRzPrk"
+    assert body["rows"][0]["label"] == "On disk"
+
+
