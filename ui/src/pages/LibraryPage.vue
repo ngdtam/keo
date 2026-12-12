@@ -106,6 +106,7 @@ interface ReleaseGroupItem {
   primary_type: string
   first_release_date: string
   cover_url: string
+  in_library?: boolean
 }
 
 interface ReleaseGroupTrack {
@@ -859,6 +860,21 @@ watch(
   },
 )
 
+watch(
+  () => [route.query.artist, route.query.check] as const,
+  ([nextArtistRaw, nextCheck]) => {
+    const nextArtist = typeof nextArtistRaw === 'string' ? nextArtistRaw : ''
+    if (nextArtist !== artistFilter.value) {
+      artistFilter.value = nextArtist
+      selectedAlbumKey.value = ''
+      void loadLibrary()
+    }
+    if (nextCheck === '1' && nextArtist.trim()) {
+      void openArtistCheck(nextArtist)
+    }
+  },
+)
+
 watch(artistFilter, (nextArtist) => {
   if (nextArtist.trim() && libraryView.value === 'artists') {
     libraryView.value = 'albums'
@@ -1276,7 +1292,12 @@ async function runBulk(action: 'redownload' | 'delete') {
   }
 }
 
-onMounted(loadLibrary)
+onMounted(() => {
+  void loadLibrary()
+  if (route.query.check === '1' && artistFilter.value.trim()) {
+    void openArtistCheck(artistFilter.value)
+  }
+})
 </script>
 
 <template>
@@ -2421,15 +2442,24 @@ onMounted(loadLibrary)
                         </div>
                       </div>
                       <div class="flex items-center gap-1.5 shrink-0">
+                        <UBadge
+                          v-if="rg.in_library || addedRg[rg.rg_id]"
+                          color="success"
+                          variant="subtle"
+                          size="sm"
+                        >
+                          {{ rgTracks[rg.rg_id]?.length && rgTracks[rg.rg_id].every((t) => t.owned) ? 'Owned' : 'In library' }}
+                        </UBadge>
                         <UButton
+                          v-else
                           size="sm"
                           color="primary"
                           variant="soft"
-                          :disabled="addedRg[rg.rg_id] || addingRg[rg.rg_id]"
+                          :disabled="addingRg[rg.rg_id]"
                           :loading="addingRg[rg.rg_id]"
                           @click="addReleaseGroupToLibrary(rg)"
                         >
-                          {{ addedRg[rg.rg_id] ? 'Added' : 'Add album' }}
+                          {{ rg.primary_type?.toLowerCase() === 'single' ? 'Add single' : rg.primary_type?.toLowerCase() === 'ep' ? 'Add EP' : 'Add album' }}
                         </UButton>
                         <UButton
                           size="sm"

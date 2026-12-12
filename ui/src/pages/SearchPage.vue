@@ -15,10 +15,20 @@ interface SearchAlbum {
   in_library?: boolean
 }
 
+interface SearchArtist {
+  artist_id: string
+  name: string
+  picture_url: string
+  nb_album: number
+  nb_fan: number
+  in_library?: boolean
+}
+
 interface SearchResponse {
   source: 'deezer' | 'musicbrainz' | 'ytm'
   songs: SongItem[]
   albums: SearchAlbum[]
+  artists?: SearchArtist[]
 }
 
 interface ReleaseGroupTrack {
@@ -54,6 +64,7 @@ onMounted(async () => {
 const suggestions = ref<string[]>([])
 const songs = ref<SongItem[]>([])
 const albums = ref<SearchAlbum[]>([])
+const artists = ref<SearchArtist[]>([])
 const activeSource = ref<'deezer' | 'musicbrainz' | 'ytm'>('deezer')
 const searching = ref(false)
 const hasSearched = ref(false)
@@ -128,10 +139,12 @@ async function runSearch(q: string, src: 'deezer' | 'ytm') {
     activeSource.value = res.source
     songs.value = res.songs ?? []
     albums.value = res.albums ?? []
+    artists.value = res.artists ?? []
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
     songs.value = []
     albums.value = []
+    artists.value = []
     error.value = err instanceof Error ? err.message : 'Search failed'
   } finally {
     if (searchAbort === controller) {
@@ -152,6 +165,7 @@ watch(
     } else {
       songs.value = []
       albums.value = []
+      artists.value = []
       error.value = ''
       hasSearched.value = false
     }
@@ -288,7 +302,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
           <UInput
             ref="searchInput"
             v-model="query"
-            placeholder="Search albums or songs..."
+            placeholder="Search artists, albums, or songs..."
             icon="i-material-symbols:search-rounded"
             list="search-suggestions"
             class="flex-1 min-w-48"
@@ -340,12 +354,51 @@ async function queueTrack(track: ReleaseGroupTrack) {
 
         <template v-else-if="hasSearched">
           <UEmpty
-            v-if="albums.length === 0 && songs.length === 0"
+            v-if="artists.length === 0 && albums.length === 0 && songs.length === 0"
             icon="i-material-symbols:search-off-rounded"
             title="No results found"
             description="Try a different search term or switch between Deezer and YouTube Music."
             variant="subtle"
           />
+
+          <section v-if="artists.length > 0" class="flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-highlighted">Artists</h2>
+              <span class="text-xs text-muted tabular-nums">{{ artists.length }} found</span>
+            </div>
+            <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+              <button
+                v-for="artist in artists"
+                :key="artist.artist_id"
+                type="button"
+                class="group flex flex-col items-center gap-2 rounded-lg border border-default bg-elevated/40 p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 cursor-pointer"
+                @click="router.push({ path: '/library', query: { artist: artist.name, check: '1' } })"
+              >
+                <div class="size-20 overflow-hidden rounded-full bg-muted shrink-0">
+                  <img
+                    v-if="artist.picture_url && !brokenCovers[`art:${artist.artist_id}`]"
+                    :src="artist.picture_url"
+                    :alt="artist.name"
+                    loading="lazy"
+                    class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                    @error="brokenCovers[`art:${artist.artist_id}`] = true"
+                  />
+                  <div v-else class="flex h-full w-full items-center justify-center text-muted">
+                    <UIcon name="i-material-symbols:person-outline-rounded" class="size-8" />
+                  </div>
+                </div>
+                <div class="w-full min-w-0 space-y-0.5">
+                  <p class="truncate text-sm font-medium" :title="artist.name">{{ artist.name }}</p>
+                  <p class="text-[11px] text-muted tabular-nums">
+                    {{ artist.nb_album > 0 ? `${artist.nb_album} releases` : 'Artist' }}
+                  </p>
+                </div>
+                <UBadge v-if="artist.in_library" size="sm" color="success" variant="subtle">
+                  In library
+                </UBadge>
+              </button>
+            </div>
+          </section>
 
           <section v-if="albums.length > 0" class="flex flex-col gap-3">
             <div class="flex items-center justify-between">

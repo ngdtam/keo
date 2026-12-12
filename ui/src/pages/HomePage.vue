@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { DropdownMenuItem } from '@nuxt/ui'
 import { apiGet } from '../api'
-import { useSidebarState } from '../composables/useSidebarState'
 
 interface AttentionItem {
   href: string
@@ -23,34 +21,8 @@ interface DashboardData {
   warnings: string[]
 }
 
-const { openSearch } = useSidebarState()
 const data = ref<DashboardData | null>(null)
 const error = ref('')
-
-const quickActions: DropdownMenuItem[][] = [
-  [
-    {
-      label: 'Search songs & library',
-      icon: 'i-material-symbols:search-rounded',
-      onSelect: openSearch,
-    },
-    {
-      label: 'Open library',
-      icon: 'i-material-symbols:library-music-outline-rounded',
-      to: '/library',
-    },
-    {
-      label: 'Check history',
-      icon: 'i-material-symbols:inbox-outline-rounded',
-      to: '/review',
-    },
-    {
-      label: 'Settings',
-      icon: 'i-material-symbols:settings-outline-rounded',
-      to: '/settings/general',
-    },
-  ],
-]
 
 const totalIssues = computed(() => {
   if (!data.value) return 0
@@ -69,34 +41,7 @@ onMounted(async () => {
 <template>
   <UDashboardPanel id="home">
     <template #header>
-      <UDashboardNavbar title="Home" :ui="{ right: 'gap-3' }">
-        <template #right>
-          <UTooltip text="Review queue">
-            <UButton
-              to="/review"
-              color="neutral"
-              variant="ghost"
-              square
-              aria-label="Review queue"
-            >
-              <UChip :show="Boolean(data && data.review_count > 0)" color="error" inset>
-                <UIcon name="i-material-symbols:notifications-outline-rounded" class="size-5 shrink-0" />
-              </UChip>
-            </UButton>
-          </UTooltip>
-
-          <UDropdownMenu :items="quickActions">
-            <UButton
-              color="primary"
-              variant="outline"
-              icon="i-material-symbols:add-rounded"
-              size="lg"
-              class="rounded-full"
-              aria-label="Quick actions"
-            />
-          </UDropdownMenu>
-        </template>
-      </UDashboardNavbar>
+      <UDashboardNavbar title="Home" />
     </template>
 
     <template #body>

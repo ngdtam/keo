@@ -27,8 +27,26 @@ interface SearchAlbum {
   in_library?: boolean
 }
 
+interface LibraryArtist {
+  key: string
+  artist: string
+  cover: string
+  track_count: number
+  album_count: number
+}
+
+interface SearchArtist {
+  artist_id: string
+  name: string
+  picture_url: string
+  nb_album: number
+  nb_fan: number
+  in_library?: boolean
+}
+
 interface LibrarySearchResponse {
   rows: LibraryMatch[]
+  artists?: LibraryArtist[]
   total_count: number
 }
 
@@ -36,6 +54,7 @@ interface CatalogSearchResponse {
   source: 'deezer' | 'musicbrainz' | 'ytm'
   songs: SongItem[]
   albums: SearchAlbum[]
+  artists?: SearchArtist[]
 }
 
 const open = defineModel<boolean>('open', { default: false })
@@ -48,8 +67,10 @@ const source = ref<'deezer' | 'ytm'>('deezer')
 const loading = ref(false)
 const error = ref('')
 const libraryRows = ref<LibraryMatch[]>([])
+const libraryArtists = ref<LibraryArtist[]>([])
 const catalogSongs = ref<SongItem[]>([])
 const catalogAlbums = ref<SearchAlbum[]>([])
+const catalogArtists = ref<SearchArtist[]>([])
 const searchInputRef = ref<{ inputRef?: HTMLInputElement | null } | null>(null)
 
 const brokenCovers = reactive<Record<string, boolean>>({})
@@ -99,7 +120,7 @@ async function runUnifiedSearch(q: string, src: 'deezer' | 'ytm') {
   error.value = ''
 
   try {
-    const libParams = new URLSearchParams({ q, limit: '6', view: 'non-albums' })
+    const libParams = new URLSearchParams({ q, limit: '6' })
     const catParams = new URLSearchParams({ q, source: src })
     const [libRes, catRes] = await Promise.allSettled([
       apiGet<LibrarySearchResponse>(`/api/library?${libParams}`, controller.signal),
@@ -109,10 +130,13 @@ async function runUnifiedSearch(q: string, src: 'deezer' | 'ytm') {
     if (controller.signal.aborted) return
 
     libraryRows.value = libRes.status === 'fulfilled' ? (libRes.value.rows ?? []).slice(0, 6) : []
+    libraryArtists.value = libRes.status === 'fulfilled' ? (libRes.value.artists ?? []).slice(0, 4) : []
     if (catRes.status === 'fulfilled') {
+      catalogArtists.value = (catRes.value.artists ?? []).slice(0, 4)
       catalogAlbums.value = (catRes.value.albums ?? []).slice(0, 4)
       catalogSongs.value = (catRes.value.songs ?? []).slice(0, 6)
     } else {
+      catalogArtists.value = []
       catalogAlbums.value = []
       catalogSongs.value = []
       error.value =
@@ -131,8 +155,10 @@ watch([query, source], ([qVal, srcVal]) => {
   const trimmed = qVal.trim()
   if (!trimmed) {
     libraryRows.value = []
+    libraryArtists.value = []
     catalogSongs.value = []
     catalogAlbums.value = []
+    catalogArtists.value = []
     error.value = ''
     loading.value = false
     return
@@ -321,7 +347,7 @@ async function downloadSong(song: SongItem) {
         <template v-else>
           <UAlert v-if="error" color="warning" variant="subtle" :description="error" />
 
-          <div v-if="loading && libraryRows.length === 0 && catalogSongs.length === 0 && catalogAlbums.length === 0" class="space-y-2">
+          <div v-if="loading && libraryRows.length === 0 && libraryArtists.length === 0 && catalogSongs.length === 0 && catalogAlbums.length === 0 && catalogArtists.length === 0" class="space-y-2">
             <USkeleton v-for="n in 4" :key="n" class="h-12 w-full" />
           </div>
 
@@ -342,11 +368,42 @@ async function downloadSong(song: SongItem) {
               </UButton>
             </div>
 
-            <p v-if="!loading && libraryRows.length === 0" class="text-xs text-muted px-1">
-              No matching songs in your library.
+            <div v-if="libraryArtists.length > 0" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                v-for="art in libraryArtists"
+                :key="art.key"
+                type="button"
+                class="flex items-center justify-between gap-2.5 p-2 rounded border border-default bg-default text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                @click="navigateTo('/library', { artist: art.artist })"
+              >
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <img
+                    v-if="art.cover && !brokenCovers[`lib-art:${art.key}`]"
+                    :src="art.cover"
+                    :alt="art.artist"
+                    class="size-9 rounded-full object-cover shrink-0 bg-elevated"
+                    @error="brokenCovers[`lib-art:${art.key}`] = true"
+                  />
+                  <div
+                    v-else
+                    class="size-9 rounded-full bg-elevated flex items-center justify-center shrink-0 text-muted"
+                  >
+                    <UIcon name="i-material-symbols:person-outline-rounded" class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-medium truncate">{{ art.artist }}</p>
+                    <p class="text-[11px] text-muted truncate">{{ art.track_count }} tracks</p>
+                  </div>
+                </div>
+                <UBadge size="sm" color="neutral" variant="subtle" class="shrink-0">Artist</UBadge>
+              </button>
+            </div>
+
+            <p v-if="!loading && libraryArtists.length === 0 && libraryRows.length === 0" class="text-xs text-muted px-1">
+              No matching artists or songs in your library.
             </p>
 
-            <div v-else class="divide-y divide-default rounded border border-default bg-default">
+            <div v-else-if="libraryRows.length > 0" class="divide-y divide-default rounded border border-default bg-default">
               <button
                 v-for="row in libraryRows"
                 :key="row.href"
@@ -404,6 +461,42 @@ async function downloadSong(song: SongItem) {
               </UButton>
             </div>
 
+            <div v-if="catalogArtists.length > 0" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                v-for="art in catalogArtists"
+                :key="art.artist_id"
+                type="button"
+                class="flex items-center justify-between gap-2.5 p-2 rounded border border-default bg-default text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                @click="navigateTo('/library', { artist: art.name, check: '1' })"
+              >
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <img
+                    v-if="art.picture_url && !brokenCovers[`cat-art:${art.artist_id}`]"
+                    :src="art.picture_url"
+                    :alt="art.name"
+                    class="size-10 rounded-full object-cover shrink-0 bg-elevated"
+                    @error="brokenCovers[`cat-art:${art.artist_id}`] = true"
+                  />
+                  <div
+                    v-else
+                    class="size-10 rounded-full bg-elevated flex items-center justify-center shrink-0 text-muted"
+                  >
+                    <UIcon name="i-material-symbols:person-outline-rounded" class="size-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-medium truncate">{{ art.name }}</p>
+                    <p class="text-[11px] text-muted truncate">
+                      {{ art.nb_album > 0 ? `${art.nb_album} releases` : 'Artist' }}
+                    </p>
+                  </div>
+                </div>
+                <UBadge v-if="art.in_library" size="sm" color="success" variant="subtle" class="shrink-0">
+                  In library
+                </UBadge>
+                <UIcon v-else name="i-material-symbols:chevron-right-rounded" class="size-4 text-muted shrink-0" />
+              </button>
+            </div>
+
             <div v-if="catalogAlbums.length > 0" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div
                 v-for="alb in catalogAlbums"
@@ -446,7 +539,7 @@ async function downloadSong(song: SongItem) {
             </div>
 
             <p
-              v-if="!loading && catalogSongs.length === 0 && catalogAlbums.length === 0"
+              v-if="!loading && catalogArtists.length === 0 && catalogSongs.length === 0 && catalogAlbums.length === 0"
               class="text-xs text-muted px-1"
             >
               No matching catalog results.
