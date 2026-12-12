@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "ui/src/assets/css/main.css": {
-    "mtime": 1797021606.131491,
-    "seen": 1797021814.3748753,
-    "ast_hash": "35ed569b668aa84b6446f66ed775eb99",
+    "mtime": 1797100044.3161263,
+    "seen": 1797105767.0603173,
+    "ast_hash": "35b297e8293ac916f6f2c62a62cfb47a",
     "semantic_hash": ""
   },
   "ui/src/components/AlbumDetailSlideover.vue": {
@@ -474,8 +474,8 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LibraryPage.vue": {
-    "mtime": 1797085615.1741188,
-    "seen": 1797085634.8630354,
+    "mtime": 1797085809.8056145,
+    "seen": 1797098709.9137428,
     "ast_hash": "c4e60aae65b9e45d1ef785d4f9a9f72a",
     "semantic_hash": ""
   },
@@ -558,15 +558,15 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797085615.2147808,
-    "seen": 1797085634.863071,
-    "ast_hash": "ba2b5f7cd3b19451e6e34f0a999edc61",
+    "mtime": 1797100044.157727,
+    "seen": 1797105767.0603642,
+    "ast_hash": "8b6db76b8b3542b82e090b719af6f0b3",
     "semantic_hash": ""
   },
   "ui/index.html": {
-    "mtime": 1797021606.0753615,
-    "seen": 1797021814.374939,
-    "ast_hash": "6ab74d65d56f31f4b8f88bfa5f31c9bf",
+    "mtime": 1797100044.2564948,
+    "seen": 1797105767.0603678,
+    "ast_hash": "4066c8cda238f07d966460503ea8c5b4",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -954,15 +954,15 @@
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
-    "mtime": 1797024945.9861479,
-    "seen": 1797024962.659686,
-    "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
+    "mtime": 1797105755.1746929,
+    "seen": 1797105767.0603611,
+    "ast_hash": "6fee9015455f86d4f38da94ce3f6808e",
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/deezer-search-library-matching-gaps.md": {
-    "mtime": 1797043220.3846188,
-    "seen": 1797046257.5635552,
-    "ast_hash": "ec575baea062c95bc9f9b071b44a9c09",
+    "mtime": 1797085907.8449142,
+    "seen": 1797098709.91377,
+    "ast_hash": "1ab17ba911ae943ff23634acfa8031a6",
     "semantic_hash": ""
   }
 }

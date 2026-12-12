@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1797078580.9946544,
-    "seen": 1797078703.6575518,
-    "ast_hash": "3157dccb49e8c34d9c46b2cd651f16a4",
+    "mtime": 1797085608.147447,
+    "seen": 1797085634.862991,
+    "ast_hash": "7754e25eb602f2b629aa00cc824ab107",
     "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
@@ -366,9 +366,9 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1797078628.6344237,
-    "seen": 1797078703.657576,
-    "ast_hash": "2277a8ffcd0f24cd9b39b5056c57697a",
+    "mtime": 1797085615.1906059,
+    "seen": 1797085634.863016,
+    "ast_hash": "c0b2e4a1fa84d12a5d33f871f7ce656a",
     "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "ui/src/assets/css/main.css": {
-    "mtime": 1797021606.131491,
-    "seen": 1797021814.3748753,
-    "ast_hash": "35ed569b668aa84b6446f66ed775eb99",
+    "mtime": 1797099825.5806868,
+    "seen": 1797099912.014159,
+    "ast_hash": "35b297e8293ac916f6f2c62a62cfb47a",
     "semantic_hash": ""
   },
   "ui/src/components/AlbumDetailSlideover.vue": {
@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LibraryPage.vue": {
-    "mtime": 1797085344.2335448,
-    "seen": 1797085371.757824,
-    "ast_hash": "f0f65c750fb107ca8f27fd3b7daf39f4",
+    "mtime": 1797085809.8056145,
+    "seen": 1797098709.9137428,
+    "ast_hash": "c4e60aae65b9e45d1ef785d4f9a9f72a",
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
@@ -558,15 +558,15 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797083721.4814937,
-    "seen": 1797083741.349823,
-    "ast_hash": "5ad3587bf4fd70291abece20c581a6d4",
+    "mtime": 1797099825.672514,
+    "seen": 1797099912.0142062,
+    "ast_hash": "8b6db76b8b3542b82e090b719af6f0b3",
     "semantic_hash": ""
   },
   "ui/index.html": {
-    "mtime": 1797021606.0753615,
-    "seen": 1797021814.374939,
-    "ast_hash": "6ab74d65d56f31f4b8f88bfa5f31c9bf",
+    "mtime": 1797099825.4871795,
+    "seen": 1797099912.0142097,
+    "ast_hash": "4066c8cda238f07d966460503ea8c5b4",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -960,9 +960,9 @@
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/deezer-search-library-matching-gaps.md": {
-    "mtime": 1797043220.3846188,
-    "seen": 1797046257.5635552,
-    "ast_hash": "ec575baea062c95bc9f9b071b44a9c09",
+    "mtime": 1797085907.8449142,
+    "seen": 1797098709.91377,
+    "ast_hash": "1ab17ba911ae943ff23634acfa8031a6",
     "semantic_hash": ""
   }
 }

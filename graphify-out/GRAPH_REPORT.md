@@ -1,17 +1,17 @@
 # Graph Report - music_project  (2026-12-12)
 
 ## Corpus Check
-- 129 files · ~138,527 words
+- 129 files · ~138,684 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 4, .lock 3, .ico 2)
 
 ## Summary
-- 2399 nodes · 6093 edges · 103 communities (90 shown, 13 thin omitted)
-- Extraction: 76% EXTRACTED · 24% INFERRED · 0% AMBIGUOUS · INFERRED: 1452 edges (avg confidence: 0.89)
+- 2399 nodes · 6096 edges · 102 communities (89 shown, 13 thin omitted)
+- Extraction: 76% EXTRACTED · 24% INFERRED · 0% AMBIGUOUS · INFERRED: 1455 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e7ade9ef`
+- Built from commit: `ed197ec3`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -52,7 +52,7 @@
 - 3. Sáu Concept Logo Cây Kéo Hướng Xuống Chuyên Sâu
 - _collect_rows
 - classify
-- api_login
+- get
 - on
 - Kéo (`music_project`) — Complete Project Overview
 - showError
@@ -93,7 +93,6 @@
 - test_artist_check_unconfigured_ytm_when_musicbrainz_misses
 - 1. Knowledge base first: graphify
 - routes_settings.py
-- Deezer mistags full albums as `single` causing multi-track releases to route to Non-albums
 - deezer.py
 - routes_api.py
 - FakeYTMusic
@@ -150,7 +149,7 @@
 - **Daily Scheduled Maintenance & Sync Pipeline** — docs_superpowers_features_history_scheduler, docs_superpowers_features_filesystem_scanner, docs_superpowers_features_recycle_bin, docs_superpowers_features_system_health, docs_superpowers_features_ytm_catalog [EXTRACTED 1.00]
 - **Download Pipeline & Fallback Flow** — docs_superpowers_features_download_worker, docs_superpowers_features_cookie_gate, docs_superpowers_features_track_matching, docs_superpowers_features_spotdl_cmd, docs_superpowers_features_youtube_dl_fallback [EXTRACTED 1.00]
 
-## Communities (103 total, 13 thin omitted)
+## Communities (102 total, 13 thin omitted)
 
 ### Community 0 - "Library Page UI"
 Cohesion: 0.02
@@ -285,16 +284,16 @@ Cohesion: 0.07
 Nodes (26): 1. Bản Chất & Triết Lý Sản Phẩm, 1. Vì Sao "Cây Kéo Hướng Xuống" Là Ý Tưởng Cực Kỳ Đắt Giá?, 2. Quy Tắc Hình Học Bắt Buộc (Tránh Các Cạm Bẫy Khi Vẽ Kéo Dựng Đứng), 2. Toàn Bộ Tính Năng & Luồng Sử Dụng, 3. Kiến Trúc & Hệ Thống Giao Diện Hiện Tại, 3. Sáu Concept Logo Cây Kéo Hướng Xuống Chuyên Sâu, 4. Bảng So Sánh Chọn Lựa, 5. Quy Chuẩn Lockup, Màu Sắc & Biến Thể Kích Thước (+18 more)
 
 ### Community 34 - "_collect_rows"
-Cohesion: 0.16
-Nodes (18): 1. Database, Search & Read-Path Contracts (Wave 1 — Schema v18), _dashboard_stats(), _artist_group_key(), _collect_rows(), _format_bytes(), _group_artists(), _groups(), _is_artist_cover_fresh() (+10 more)
+Cohesion: 0.13
+Nodes (21): Problem / Symptom, Root Cause, Single-tagged download overwrote release-group metadata and orphan jobs surfaced duplicate library rows, Solution, api_library(), api_library_trash(), _artist_group_key(), _collect_rows() (+13 more)
 
 ### Community 35 - "classify"
 Cohesion: 0.20
 Nodes (6): classify(), test_a_broken_probe_is_unknown(), test_any_other_format_list_is_free(), test_format_141_or_774_is_premium(), test_live_probe_falls_back_across_probe_urls(), test_warning_beats_a_premium_format()
 
-### Community 36 - "api_login"
-Cohesion: 0.19
-Nodes (14): api_login(), api_setup(), api_update_credentials(), CredentialsRequest, _is_https(), _login_failures(), LoginRequest, _recent_failures() (+6 more)
+### Community 36 - "get"
+Cohesion: 0.10
+Nodes (18): require_api(), _sidebar_status(), song_json(), api_dashboard(), api_events(), event_stream(), api_library_cover(), api_library_detail() (+10 more)
 
 ### Community 37 - "on"
 Cohesion: 0.11
@@ -330,7 +329,7 @@ Nodes (16): apply_choice(), auth_gaps(), test_a_normal_format_works_without_a_co
 
 ### Community 45 - "routes_library.py"
 Cohesion: 0.08
-Nodes (49): Root Cause, Solution, Root Cause, synthetic_mb_id(), inside_music(), Job, Song, plan_organize() (+41 more)
+Nodes (51): 1. Database, Search & Read-Path Contracts (Wave 1 — Schema v18), Deezer mistags full albums as `single` causing multi-track releases to route to Non-albums, Prevention / Guardrail, Problem / Symptom, Root Cause, Solution, synthetic_mb_id(), inside_music() (+43 more)
 
 ### Community 46 - "pytest"
 Cohesion: 0.11
@@ -445,17 +444,13 @@ Nodes (7): 1. Knowledge base first: graphify, 2. Ponytail mode (always on, level
 Cohesion: 0.11
 Nodes (30): services, Diagnosis (Verified on Current Tree), Configuration & Cookie Gate, Atomic temp-file writes fail on single-file Docker bind mounts (`keo.toml`), Prevention, Problem, Related Issues, Solution (+22 more)
 
-### Community 78 - "Deezer mistags full albums as `single` causing multi-track releases to route to Non-albums"
-Cohesion: 0.50
-Nodes (3): Deezer mistags full albums as `single` causing multi-track releases to route to Non-albums, Prevention / Guardrail, Problem / Symptom
-
 ### Community 79 - "deezer.py"
-Cohesion: 0.05
-Nodes (58): 6. Download Pipeline & Fallback Strategy, Symptoms, Prevention / Guardrail, Problem, Root Cause, Solution, Unifying Deezer search, tracklist, and ownership matching across multi-artist, diacritic, and bilingual metadata, Cleaning YouTube MV titles for matching without altering `songs.title_key` or edition tags (+50 more)
+Cohesion: 0.06
+Nodes (56): 6. Download Pipeline & Fallback Strategy, Symptoms, Prevention / Guardrail, Problem, Root Cause, Solution, Unifying Deezer search, tracklist, and ownership matching across multi-artist, diacritic, and bilingual metadata, Cleaning YouTube MV titles for matching without altering `songs.title_key` or edition tags (+48 more)
 
 ### Community 80 - "routes_api.py"
-Cohesion: 0.06
-Nodes (79): _pkg_version(), get_services(), require_api(), _sidebar_status(), song_json(), api_activity(), api_auth_status(), api_check_cookie() (+71 more)
+Cohesion: 0.07
+Nodes (75): _pkg_version(), get_services(), api_activity(), api_auth_status(), api_check_cookie(), api_check_updates(), api_library_bulk(), api_library_delete() (+67 more)
 
 ### Community 83 - "MBTrack"
 Cohesion: 0.06
@@ -487,7 +482,7 @@ Nodes (11): build_yt_dlp_args(), test_build_yt_dlp_args_default(), test_build_yt
 
 ### Community 92 - "Avoid duplicate UDashboardSidebarCollapse in pages and hide brand link when sidebar is collapsed"
 Cohesion: 0.07
-Nodes (24): Hyphenated Iconify collections like `material-symbols` require colon syntax in Nuxt UI, Prevention, Problem, Root Cause, Solution, 1. Mobile-Safe Navbar, Toolbar, and Floating FAB Clearance, 2. Strict 2-Font Scope (`Funnel Sans` vs `JetBrains Mono`), 3. Explicit `id` and `name` on Nuxt UI v4 Form Controls (+16 more)
+Nodes (24): Hyphenated Iconify collections like `material-symbols` require colon syntax in Nuxt UI, Prevention, Problem, Root Cause, Solution, 1. Mobile-Safe Navbar, Toolbar, and Floating FAB Clearance, 2. Strict 2-Font Scope (`Roboto Flex` vs `JetBrains Mono`) & Vietnamese Subset Requirement, 3. Explicit `id` and `name` on Nuxt UI v4 Form Controls (+16 more)
 
 ### Community 95 - "keo"
 Cohesion: 0.40
@@ -529,8 +524,8 @@ Nodes (3): Changes, Plan: Fix 4 Windows Path Failures in Baseline Pytest, Verifi
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Library` connect `Library` to `.add_to_library`, `.enqueue`, `Worker`, `youtube_dl.py`, `.list_songs`, `HistoryItem`, `.add_review`, `SpotdlSettings`, `Queue API Tests & Formatting`, `.get_review`, `json`, `conftest.py`, `History Pull Progress Tracker`, `routes_library.py`, `Background Scheduler Loop`, `test_web_auth_api.py`, `.create_initial_user`, `test_web_settings.py`, `.record_event`, `test_library.py`, `reset_password`, `apiPostJson`, `1. Knowledge base first: graphify`, `deezer.py`, `MBTrack`, `.audio_path`, `main.py`, `library.py`, `test_first_run_setup.py`?**
-  _High betweenness centrality (0.154) - this node is a cross-community bridge._
+- **Why does `Library` connect `Library` to `.add_to_library`, `.enqueue`, `Worker`, `youtube_dl.py`, `.list_songs`, `HistoryItem`, `.add_review`, `SpotdlSettings`, `Queue API Tests & Formatting`, `.get_review`, `json`, `conftest.py`, `History Pull Progress Tracker`, `routes_library.py`, `Background Scheduler Loop`, `test_web_auth_api.py`, `.create_initial_user`, `test_web_settings.py`, `.record_event`, `test_library.py`, `reset_password`, `apiPostJson`, `1. Knowledge base first: graphify`, `MBTrack`, `.audio_path`, `main.py`, `library.py`, `test_first_run_setup.py`?**
+  _High betweenness centrality (0.164) - this node is a cross-community bridge._
 - **Are the 55 inferred relationships involving `Library` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`Library` has 55 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `keo`, `Frontend SPA HTML Entry (ui/index.html)`, `Deezer Public API Client (deezer.py)` to the rest of the system?**
@@ -538,7 +533,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Library Page UI` be split into smaller, more focused modules?**
   _Cohesion score 0.01923858555751253 - nodes in this community are weakly interconnected._
 - **Why does `apiPostJson()` connect `showError` to `Library Page UI`, `BrowsePage.vue`, `SetupPage.vue`, `apiPostJson`, `Activity Page UI`, `Review Page UI`, `1. Knowledge base first: graphify`, `refreshSidebar`, `Settings & Setup UI Forms`, `Search Page & Album Slideover`, `Song Detail Page UI`, `SpotdlSettings`, `checkHistoryNow`, `GlobalSearchModal.vue`, `loadReview`, `SongList.vue`, `App.vue`?**
-  _High betweenness centrality (0.102) - this node is a cross-community bridge._
+  _High betweenness centrality (0.100) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `get_services()` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`get_services()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `.add_to_library` be split into smaller, more focused modules?**

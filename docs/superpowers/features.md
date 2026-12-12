@@ -131,7 +131,7 @@ Single SQLite connection (`data/keo.db`, WAL mode, `foreign_keys=ON`, `busy_time
 
 ## 8. Frontend SPA (`ui/src/`)
 
-Vue 3 + Vue Router (lazy route code-splitting) + Nuxt UI v4 (`@nuxt/ui`, `amber`/`teal`/`stone` theme, `Funnel Sans` + `JetBrains Mono` fonts, `0.25rem` radius, Material Symbols icons, `outline` buttons/badges & `subtle` inputs), built to `src/keo/web/ui_dist` with root favicons/PWA icons in `ui/public/`.
+Vue 3 + Vue Router (lazy route code-splitting) + Nuxt UI v4 (`@nuxt/ui`, `amber`/`teal`/`stone` theme, `Roboto Flex` + `JetBrains Mono` fonts, `0.25rem` radius, Material Symbols icons, `outline` buttons/badges & `subtle` inputs), built to `src/keo/web/ui_dist` with root favicons/PWA icons in `ui/public/`.
 
 | File / Route | Features |
 |---|---|
