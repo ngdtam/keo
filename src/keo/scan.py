@@ -343,9 +343,16 @@ def plan_organize(
         src = Path(song.audio_path)
         if not src.is_file() or not inside_music(music_dir, src):
             continue
-        tag_artist, tag_title = _read_embedded_tags(src)
+        easy = _read_easy_tags(src)
         rel = format_output_template(
-            output_template, tag_artist or song.artist, tag_title or song.title, max_length=max_length
+            output_template,
+            easy.artist or song.artist,
+            easy.title or song.title,
+            album=easy.album or song.album or "",
+            album_artist=easy.album_artist or song.album_artist or "",
+            track_number=easy.track_number or song.track_number,
+            disc_number=easy.disc_number or song.disc_number,
+            max_length=max_length,
         ).removesuffix(".%(ext)s")
         target = music_dir / f"{rel}{src.suffix}"
         if target == src or not inside_music(music_dir, target) or target.exists():

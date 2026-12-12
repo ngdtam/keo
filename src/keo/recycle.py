@@ -13,6 +13,22 @@ from keo.library import AUDIO_EXT, Library, inside_music
 from keo.scan import scan_file
 
 RECYCLE_DIR = ".recycle"
+_SCANNER_IGNORE_MARKERS: dict[str, str] = {
+    ".ndignore": "",
+    ".ignore": "",
+    ".plexignore": "*\n",
+}
+
+
+def _ensure_ignore_markers(root: Path) -> None:
+    """Keep Navidrome/Jellyfin/Plex from scanning trashed audio files."""
+    for name, content in _SCANNER_IGNORE_MARKERS.items():
+        marker = root / name
+        if not marker.exists():
+            try:
+                marker.write_text(content, encoding="utf-8")
+            except OSError:
+                pass
 
 
 @dataclass(frozen=True)
@@ -56,6 +72,7 @@ def move_to_recycle(
 ) -> Path:
     root = recycle_root(music_dir)
     root.mkdir(parents=True, exist_ok=True)
+    _ensure_ignore_markers(root)
     try:
         rel_path = audio_path.resolve().relative_to(music_dir.resolve()).as_posix()
     except ValueError:
@@ -137,7 +154,7 @@ def empty_recycle(music_dir: Path, *, library: Library | None = None) -> int:
         return 0
     removed = 0
     for path in list(root.iterdir()):
-        if path.is_file():
+        if path.is_file() and path.name not in _SCANNER_IGNORE_MARKERS:
             if path.suffix.lower() in AUDIO_EXT:
                 removed += 1
             path.unlink()
@@ -162,7 +179,7 @@ def cleanup_recycle(
     removed = 0
     removed_names: list[str] = []
     for path in list(root.iterdir()):
-        if not path.is_file():
+        if not path.is_file() or path.name in _SCANNER_IGNORE_MARKERS:
             continue
         try:
             if path.stat().st_mtime < cutoff:

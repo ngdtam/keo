@@ -428,3 +428,68 @@ def test_build_yt_dlp_args_wires_sponsorblock_restrict_proxy_ffmpeg_and_extra_ar
     assert "--force-ipv4" in args
     assert "--sleep-interval" in args and "1" in args
 
+
+def test_format_output_template_album_track_and_fallbacks(tmp_path):
+    from keo.youtube_dl import format_output_template, resolve_yt_dlp_output
+
+    tpl = "{album-artist}/{album}/{track-number} - {title}.{output-ext}"
+    assert (
+        format_output_template(
+            tpl,
+            "Đen, JustaTee",
+            "Lối Nhỏ",
+            album="Show Của Đen",
+            album_artist="Đen",
+            track_number=3,
+            disc_number=1,
+        )
+        == "Đen/Show Của Đen/03 - Lối Nhỏ.%(ext)s"
+    )
+    # Missing album_artist -> artist; missing album -> Singles; missing track -> separator collapsed
+    assert (
+        format_output_template(tpl, "Low G", "An Thần")
+        == "Low G/Singles/An Thần.%(ext)s"
+    )
+    # Missing disc_number collapses its separator while keeping track_number
+    assert (
+        format_output_template(
+            "{album-artist}/{album}/{disc-number}-{track-number} - {title}.{output-ext}",
+            "Artist",
+            "Track",
+            album="Album.",
+            track_number=5,
+            disc_number=None,
+        )
+        == "Artist/Album/05 - Track.%(ext)s"
+    )
+
+    music_dir = tmp_path / "music"
+    args = build_yt_dlp_args(
+        "vid123",
+        "Đen, JustaTee",
+        "Lối Nhỏ",
+        music_dir,
+        album="Show Của Đen",
+        album_artist="Đen",
+        track_number=3,
+        output_template=tpl,
+    )
+    expected = music_dir / "Đen" / "Show Của Đen" / "03 - Lối Nhỏ.m4a"
+    assert args[args.index("-o") + 1] == str(expected.with_suffix(".%(ext)s"))
+
+    expected.parent.mkdir(parents=True)
+    expected.write_bytes(b"audio")
+    resolved = resolve_yt_dlp_output(
+        "",
+        music_dir,
+        artist="Đen, JustaTee",
+        title="Lối Nhỏ",
+        album="Show Của Đen",
+        album_artist="Đen",
+        track_number=3,
+        audio_format="m4a",
+        output_template=tpl,
+    )
+    assert resolved == expected
+
+

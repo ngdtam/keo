@@ -127,19 +127,37 @@ def format_output_template(
     artist: str,
     title: str,
     *,
+    album: str = "",
+    album_artist: str = "",
+    track_number: int | None = None,
+    disc_number: int | None = None,
     max_length: int = 0,
 ) -> str:
     safe_artist = sanitize_filename(artist)
     safe_title = sanitize_filename(title)
     if not (safe_artist and safe_title):
         return "%(artist,uploader)s - %(title)s.%(ext)s"
+    safe_album_artist = sanitize_filename(album_artist).strip(" .") or safe_artist
+    safe_album = sanitize_filename(album).strip(" .") or "Singles"
+    track_str = f"{track_number:02d}" if track_number is not None and track_number > 0 else ""
+    disc_str = str(disc_number) if disc_number is not None and disc_number > 0 else ""
     rendered = (
-        template.replace("{artists}", safe_artist)
+        template.replace("{album-artist}", safe_album_artist)
+        .replace("{album}", safe_album)
+        .replace("{artists}", safe_artist)
         .replace("{artist}", safe_artist)
         .replace("{title}", safe_title)
         .replace(".{output-ext}", "")
         .replace("{output-ext}", "")
     )
+    if disc_str:
+        rendered = rendered.replace("{disc-number}", disc_str)
+    else:
+        rendered = re.sub(r"\{disc-number\}\s*[-.]?\s*", "", rendered)
+    if track_str:
+        rendered = rendered.replace("{track-number}", track_str)
+    else:
+        rendered = re.sub(r"\{track-number\}\s*[-.]?\s*", "", rendered)
     parts = [
         part.strip(" .")
         for part in rendered.replace("\\", "/").split("/")
@@ -199,6 +217,10 @@ def resolve_yt_dlp_output(
     *,
     artist: str,
     title: str,
+    album: str = "",
+    album_artist: str = "",
+    track_number: int | None = None,
+    disc_number: int | None = None,
     audio_format: str = "mp3",
     output_template: str = "{artists} - {title}.{output-ext}",
     max_filename_length: int = 0,
@@ -216,7 +238,14 @@ def resolve_yt_dlp_output(
         if (resolved == root or root in resolved.parents) and cand.is_file():
             return cand
     rel = format_output_template(
-        output_template, artist, title, max_length=max_filename_length
+        output_template,
+        artist,
+        title,
+        album=album,
+        album_artist=album_artist,
+        track_number=track_number,
+        disc_number=disc_number,
+        max_length=max_filename_length,
     )
     if rel.endswith(".%(ext)s") and "%(" not in rel[:-8]:
         expected = music_dir / (rel[:-8] + f".{audio_format}")
@@ -231,6 +260,10 @@ def build_yt_dlp_args(
     title: str,
     music_dir: Path,
     *,
+    album: str = "",
+    album_artist: str = "",
+    track_number: int | None = None,
+    disc_number: int | None = None,
     audio_format: str = "mp3",
     bitrate: str = "auto",
     cookie_file: str | None = None,
@@ -245,7 +278,14 @@ def build_yt_dlp_args(
     yt_dlp_args: str = "",
 ) -> list[str]:
     filename = format_output_template(
-        output_template, artist, title, max_length=max_filename_length
+        output_template,
+        artist,
+        title,
+        album=album,
+        album_artist=album_artist,
+        track_number=track_number,
+        disc_number=disc_number,
+        max_length=max_filename_length,
     )
     template_path = str(music_dir / filename)
 
@@ -309,6 +349,10 @@ def download_youtube_audio(
     title: str,
     music_dir: Path,
     *,
+    album: str = "",
+    album_artist: str = "",
+    track_number: int | None = None,
+    disc_number: int | None = None,
     audio_format: str = "mp3",
     bitrate: str = "auto",
     cookie_file: str | None = None,
@@ -328,6 +372,10 @@ def download_youtube_audio(
         artist,
         title,
         music_dir,
+        album=album,
+        album_artist=album_artist,
+        track_number=track_number,
+        disc_number=disc_number,
         audio_format=audio_format,
         bitrate=bitrate,
         cookie_file=cookie_file,

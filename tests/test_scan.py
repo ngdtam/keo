@@ -318,6 +318,54 @@ def test_scan_extracts_album_artist_track_and_disc_numbers(library, tmp_path, mo
     assert opens.count(True) == 1
 
 
+def test_plan_and_organize_use_album_track_tags_and_db_fallbacks(library, tmp_path, monkeypatch):
+    import types
+    import mutagen
+    from keo.scan import organize_library, plan_organize
+
+    music = tmp_path / "music"
+    music.mkdir()
+    tagged = music / "Artist - Track.m4a"
+    tagged.write_bytes(b"audio")
+    tagged.with_suffix(".lrc").write_text("[00:01.00] hi", encoding="utf-8")
+    library.mark_owned("vid_tagged", "Stale Artist", "Track", "sp1")
+    library.set_audio_path("vid_tagged", str(tagged))
+
+    untagged = music / "Solo - Loose.m4a"
+    untagged.write_bytes(b"audio")
+    library.add_to_library(
+        "Solo", "Loose", album=None, video_id="vid_loose", track_number=None,
+    )
+    library.mark_owned("vid_loose", "Solo", "Loose", None)
+    library.set_audio_path("vid_loose", str(untagged))
+
+    def fake_file(path, easy=False):
+        if path == tagged and easy:
+            return types.SimpleNamespace(
+                tags={
+                    "artist": ["Main, Guest"],
+                    "albumartist": ["Main"],
+                    "title": ["Track"],
+                    "album": ["Debut LP"],
+                    "tracknumber": ["2/10"],
+                }
+            )
+        return None
+
+    monkeypatch.setattr(mutagen, "File", fake_file)
+    tpl = "{album-artist}/{album}/{track-number} - {title}.{output-ext}"
+    planned = plan_organize(music, library, tpl)
+    targets = {src: dst for _, src, dst in planned}
+    assert targets[tagged] == music / "Main" / "Debut LP" / "02 - Track.m4a"
+    assert targets[untagged] == music / "Solo" / "Singles" / "Loose.m4a"
+
+    assert organize_library(music, library, tpl) == 2
+    assert (music / "Main" / "Debut LP" / "02 - Track.m4a").is_file()
+    assert (music / "Main" / "Debut LP" / "02 - Track.lrc").is_file()
+    assert (music / "Solo" / "Singles" / "Loose.m4a").is_file()
+
+
+
 
 
 

@@ -334,6 +334,23 @@ class Worker:
         enriched = match_deezer_track(self._deezer, job.artist, job.title) if can_enrich else None
         dl_artist = enriched.artist if enriched else job.artist
         dl_title = enriched.title if enriched else job.title
+        dl_album = (
+            (enriched.album if enriched and enriched.album else None)
+            or (existing_song.album if existing_song and existing_song.album else None)
+            or ""
+        )
+        dl_album_artist = (
+            (existing_song.album_artist if existing_song and existing_song.album_artist else None)
+            or dl_artist
+        )
+        dl_track_number = (
+            (enriched.track_number if enriched and enriched.track_number else None)
+            or (existing_song.track_number if existing_song else None)
+        )
+        dl_disc_number = (
+            (enriched.disc_number if enriched and enriched.disc_number else None)
+            or (existing_song.disc_number if existing_song else None)
+        )
         allow_swap = can_enrich and (
             is_mv_title(job.title, job.artist) or not (existing_song and existing_song.album)
         )
@@ -348,6 +365,10 @@ class Worker:
             artist=dl_artist,
             title=dl_title,
             music_dir=music_dir,
+            album=dl_album,
+            album_artist=dl_album_artist,
+            track_number=dl_track_number,
+            disc_number=dl_disc_number,
             audio_format=audio_format,
             bitrate=settings.bitrate,
             cookie_file=settings.cookie_file if settings.cookie_file else None,
@@ -370,6 +391,10 @@ class Worker:
                     music_dir,
                     artist=dl_artist,
                     title=dl_title,
+                    album=dl_album,
+                    album_artist=dl_album_artist,
+                    track_number=dl_track_number,
+                    disc_number=dl_disc_number,
                     audio_format=audio_format,
                     output_template=settings.output_template,
                     max_filename_length=settings.max_filename_length,

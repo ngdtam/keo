@@ -119,3 +119,35 @@ def test_recycle_updates_mtime_on_delete_and_restores_subfolder(tmp_path, librar
     assert restored == song
     assert song.is_file()
 
+
+def test_recycle_creates_and_preserves_scanner_ignore_markers(tmp_path):
+    music = tmp_path / "music"
+    music.mkdir()
+    a1 = music / "Artist - Track.m4a"
+    a1.write_bytes(b"audio1")
+    t1 = move_to_recycle(music, a1)
+
+    recycle_dir = music / ".recycle"
+    assert (recycle_dir / ".ndignore").is_file()
+    assert (recycle_dir / ".ignore").is_file()
+    assert (recycle_dir / ".plexignore").read_text(encoding="utf-8") == "*\n"
+    assert [item.name for item in list_recycle(music)] == [t1.name]
+
+    old_ts = time.time() - 30 * 86400
+    os.utime(t1, (old_ts, old_ts))
+    os.utime(recycle_dir / ".ndignore", (old_ts, old_ts))
+    assert cleanup_recycle(music, 7) == 1
+    assert not t1.exists()
+    assert (recycle_dir / ".ndignore").is_file()
+    assert (recycle_dir / ".ignore").is_file()
+    assert (recycle_dir / ".plexignore").is_file()
+
+    a2 = music / "Artist - Track2.m4a"
+    a2.write_bytes(b"audio2")
+    move_to_recycle(music, a2)
+    assert empty_recycle(music) == 1
+    assert (recycle_dir / ".ndignore").is_file()
+    assert (recycle_dir / ".ignore").is_file()
+    assert (recycle_dir / ".plexignore").is_file()
+
+
