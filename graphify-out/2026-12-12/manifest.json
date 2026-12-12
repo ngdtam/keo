@@ -420,8 +420,8 @@
     "semantic_hash": ""
   },
   "ui/src/assets/css/main.css": {
-    "mtime": 1797099825.5806868,
-    "seen": 1797099912.014159,
+    "mtime": 1797100044.3161263,
+    "seen": 1797105767.0603173,
     "ast_hash": "35b297e8293ac916f6f2c62a62cfb47a",
     "semantic_hash": ""
   },
@@ -480,9 +480,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
-    "mtime": 1797021101.0543442,
-    "seen": 1797021171.0402367,
-    "ast_hash": "c4f11a2a6da54a10e6457f626daf133e",
+    "mtime": 1797106608.8366008,
+    "seen": 1797106652.663257,
+    "ast_hash": "62cfa11dcc4446604048aeee4b70bbcd",
     "semantic_hash": ""
   },
   "ui/src/pages/OrganizePreviewPage.vue": {
@@ -558,14 +558,14 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797099825.672514,
-    "seen": 1797099912.0142062,
-    "ast_hash": "8b6db76b8b3542b82e090b719af6f0b3",
+    "mtime": 1797106611.7651682,
+    "seen": 1797106652.6632934,
+    "ast_hash": "9ca860e0aa625b2f7bb7cc7f0fbb77c0",
     "semantic_hash": ""
   },
   "ui/index.html": {
-    "mtime": 1797099825.4871795,
-    "seen": 1797099912.0142097,
+    "mtime": 1797100044.2564948,
+    "seen": 1797105767.0603678,
     "ast_hash": "4066c8cda238f07d966460503ea8c5b4",
     "semantic_hash": ""
   },
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "ui/src/components/KeoLogo.vue": {
-    "mtime": 1797021371.7254164,
-    "seen": 1797021814.3748791,
-    "ast_hash": "7959e2f2c7070d4b494f50b5bc877822",
+    "mtime": 1797106608.8205447,
+    "seen": 1797106652.6632476,
+    "ast_hash": "09c5a5ca6d0f6c7cc00e54fff9320dca",
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-sidebar-collapse-duplication-and-collapsed-header-overlap.md": {
@@ -954,9 +954,9 @@
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
-    "mtime": 1797024945.9861479,
-    "seen": 1797024962.659686,
-    "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
+    "mtime": 1797106431.290455,
+    "seen": 1797106652.663291,
+    "ast_hash": "6fee9015455f86d4f38da94ce3f6808e",
     "semantic_hash": ""
   },
   "docs/solutions/logic-errors/deezer-search-library-matching-gaps.md": {

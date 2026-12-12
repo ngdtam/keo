@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "ui/src/App.vue": {
-    "mtime": 1797021266.2603652,
-    "seen": 1797021814.3748722,
-    "ast_hash": "56943bf1b41fa0a17c8ef47872e0cdc5",
+    "mtime": 1797106994.204262,
+    "seen": 1797107020.216564,
+    "ast_hash": "d9d1a81849a9386a2cc5763410801588",
     "semantic_hash": ""
   },
   "ui/src/api.ts": {
@@ -480,9 +480,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
-    "mtime": 1797021101.0543442,
-    "seen": 1797021171.0402367,
-    "ast_hash": "c4f11a2a6da54a10e6457f626daf133e",
+    "mtime": 1797106608.8366008,
+    "seen": 1797106652.663257,
+    "ast_hash": "62cfa11dcc4446604048aeee4b70bbcd",
     "semantic_hash": ""
   },
   "ui/src/pages/OrganizePreviewPage.vue": {
@@ -558,9 +558,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797100044.157727,
-    "seen": 1797105767.0603642,
-    "ast_hash": "8b6db76b8b3542b82e090b719af6f0b3",
+    "mtime": 1797106994.2375593,
+    "seen": 1797107020.2166424,
+    "ast_hash": "0f9d48ec0b0b495aa6f042e650f689a6",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "ui/src/components/KeoLogo.vue": {
-    "mtime": 1797021371.7254164,
-    "seen": 1797021814.3748791,
-    "ast_hash": "7959e2f2c7070d4b494f50b5bc877822",
+    "mtime": 1797106608.8205447,
+    "seen": 1797106652.6632476,
+    "ast_hash": "09c5a5ca6d0f6c7cc00e54fff9320dca",
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-sidebar-collapse-duplication-and-collapsed-header-overlap.md": {
@@ -954,8 +954,8 @@
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-dashboard-navbar-toolbar-mobile-overflow-and-font-scope.md": {
-    "mtime": 1797105755.1746929,
-    "seen": 1797105767.0603611,
+    "mtime": 1797106431.290455,
+    "seen": 1797106652.663291,
     "ast_hash": "6fee9015455f86d4f38da94ce3f6808e",
     "semantic_hash": ""
   },

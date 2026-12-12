@@ -1,7 +1,7 @@
 # Graph Report - music_project  (2026-12-12)
 
 ## Corpus Check
-- 129 files · ~138,578 words
+- 129 files · ~137,557 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 4, .lock 3, .ico 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ed197ec3`
+- Built from commit: `78609e6f`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -482,7 +482,7 @@ Nodes (11): build_yt_dlp_args(), test_build_yt_dlp_args_default(), test_build_yt
 
 ### Community 92 - "Avoid duplicate UDashboardSidebarCollapse in pages and hide brand link when sidebar is collapsed"
 Cohesion: 0.07
-Nodes (24): Hyphenated Iconify collections like `material-symbols` require colon syntax in Nuxt UI, Prevention, Problem, Root Cause, Solution, 1. Mobile-Safe Navbar, Toolbar, and Floating FAB Clearance, 2. Strict 2-Font Scope (`Funnel Sans` vs `JetBrains Mono`), 3. Explicit `id` and `name` on Nuxt UI v4 Form Controls (+16 more)
+Nodes (24): Hyphenated Iconify collections like `material-symbols` require colon syntax in Nuxt UI, Prevention, Problem, Root Cause, Solution, 1. Mobile-Safe Navbar, Toolbar, and Floating FAB Clearance, 2. Strict 2-Font Scope (`Roboto Flex` vs `JetBrains Mono`) & Vietnamese Subset Requirement, 3. Explicit `id` and `name` on Nuxt UI v4 Form Controls (+16 more)
 
 ### Community 95 - "keo"
 Cohesion: 0.40
@@ -525,7 +525,7 @@ Nodes (3): Changes, Plan: Fix 4 Windows Path Failures in Baseline Pytest, Verifi
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Library` connect `Library` to `.add_to_library`, `.enqueue`, `Worker`, `youtube_dl.py`, `.list_songs`, `HistoryItem`, `.add_review`, `SpotdlSettings`, `Queue API Tests & Formatting`, `.get_review`, `json`, `conftest.py`, `History Pull Progress Tracker`, `routes_library.py`, `Background Scheduler Loop`, `test_web_auth_api.py`, `.create_initial_user`, `test_web_settings.py`, `.record_event`, `test_library.py`, `reset_password`, `apiPostJson`, `1. Knowledge base first: graphify`, `MBTrack`, `.audio_path`, `main.py`, `library.py`, `test_first_run_setup.py`?**
-  _High betweenness centrality (0.155) - this node is a cross-community bridge._
+  _High betweenness centrality (0.168) - this node is a cross-community bridge._
 - **Are the 55 inferred relationships involving `Library` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`Library` has 55 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `keo`, `Frontend SPA HTML Entry (ui/index.html)`, `Deezer Public API Client (deezer.py)` to the rest of the system?**
@@ -533,7 +533,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Library Page UI` be split into smaller, more focused modules?**
   _Cohesion score 0.01923858555751253 - nodes in this community are weakly interconnected._
 - **Why does `apiPostJson()` connect `showError` to `Library Page UI`, `BrowsePage.vue`, `SetupPage.vue`, `apiPostJson`, `Activity Page UI`, `Review Page UI`, `1. Knowledge base first: graphify`, `refreshSidebar`, `Settings & Setup UI Forms`, `Search Page & Album Slideover`, `Song Detail Page UI`, `SpotdlSettings`, `checkHistoryNow`, `GlobalSearchModal.vue`, `loadReview`, `SongList.vue`, `App.vue`?**
-  _High betweenness centrality (0.112) - this node is a cross-community bridge._
+  _High betweenness centrality (0.116) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `get_services()` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`get_services()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `.add_to_library` be split into smaller, more focused modules?**
