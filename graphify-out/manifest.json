@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "src/keo/deezer.py": {
-    "mtime": 1796928785.2583587,
-    "seen": 1796928977.1857598,
-    "ast_hash": "e5343ab1481cfa0425290bd89be8c95d",
+    "mtime": 1797046115.915987,
+    "seen": 1797046257.5634665,
+    "ast_hash": "d9496921f8b054d8c17384340aa84a01",
     "semantic_hash": ""
   },
   "src/keo/history.py": {
@@ -108,27 +108,27 @@
     "semantic_hash": ""
   },
   "src/keo/jobs.py": {
-    "mtime": 1797001165.9490347,
-    "seen": 1797001613.6370335,
-    "ast_hash": "a4b01da4d4eceb0fb5fcf69d30af9a9a",
+    "mtime": 1797047401.7811484,
+    "seen": 1797047482.6723278,
+    "ast_hash": "4004dbb4c7ca15722308ee7ea7f939cb",
     "semantic_hash": ""
   },
   "src/keo/library.py": {
-    "mtime": 1797042600.2590103,
-    "seen": 1797042763.084669,
-    "ast_hash": "f851f30015698e6cc13d11ab7f061c4a",
+    "mtime": 1797047401.7546153,
+    "seen": 1797047482.6723292,
+    "ast_hash": "ba2f8d9642871be3687ef62148a784bf",
     "semantic_hash": ""
   },
   "src/keo/main.py": {
-    "mtime": 1797001166.0696144,
-    "seen": 1797001613.637035,
-    "ast_hash": "81e3f2c66596cd78b8528ea3b7cbad3d",
+    "mtime": 1797046163.4863312,
+    "seen": 1797046257.5634706,
+    "ast_hash": "6b6505fe1249d0adf0676c4c87feb34c",
     "semantic_hash": ""
   },
   "src/keo/match.py": {
-    "mtime": 1797042552.820396,
-    "seen": 1797042763.0846717,
-    "ast_hash": "de1b4d2500e8274344ea4babaf9f53b3",
+    "mtime": 1797046075.2671435,
+    "seen": 1797046257.5634716,
+    "ast_hash": "0d355c137e4d489ee912fd48119e0ca1",
     "semantic_hash": ""
   },
   "src/keo/notify.py": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1797042609.813333,
-    "seen": 1797042763.084684,
-    "ast_hash": "7001ffaf5c5d3eb427b489151e44645e",
+    "mtime": 1797047401.834589,
+    "seen": 1797047482.6723442,
+    "ast_hash": "b019ff3a7c3e0a10ea32ccec62d7b39e",
     "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
@@ -294,9 +294,9 @@
     "semantic_hash": ""
   },
   "tests/test_jobs.py": {
-    "mtime": 1797001433.166592,
-    "seen": 1797001613.6370614,
-    "ast_hash": "6a409d6915aeb921a41f4213fe0fa6e3",
+    "mtime": 1797047412.6603107,
+    "seen": 1797047482.672359,
+    "ast_hash": "b94e21c68c15054985347ffddf2ddf09",
     "semantic_hash": ""
   },
   "tests/test_library.py": {
@@ -312,9 +312,9 @@
     "semantic_hash": "491bf39bbc85a5857f9dae47d9556f99"
   },
   "tests/test_match.py": {
-    "mtime": 1797042627.709665,
-    "seen": 1797042763.0846996,
-    "ast_hash": "dcac4ded5b1c74293f8830bc95f169c7",
+    "mtime": 1797046081.2647197,
+    "seen": 1797046257.5635,
+    "ast_hash": "fd8ae4c13f4ddc66e5c54c795973f269",
     "semantic_hash": ""
   },
   "tests/test_notify.py": {
@@ -366,9 +366,9 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1797042627.7375703,
-    "seen": 1797042763.0847075,
-    "ast_hash": "0bc0ae0a53d22d8f7c45c6ec6f3cfa26",
+    "mtime": 1797047412.6880372,
+    "seen": 1797047482.6723702,
+    "ast_hash": "65d086fef6ce290affd4c4c66a777540",
     "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
@@ -558,9 +558,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797042759.55838,
-    "seen": 1797042763.0847633,
-    "ast_hash": "84947874a84841e837a3e167df6f7f54",
+    "mtime": 1797047412.7477765,
+    "seen": 1797047482.6724353,
+    "ast_hash": "26a6946d8e7d4287632bdf084b79a965",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -959,10 +959,10 @@
     "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
     "semantic_hash": ""
   },
-  "docs/solutions/backend-bugs/2026-12-11-deezer-search-library-matching.md": {
-    "mtime": 1797042759.5706477,
-    "seen": 1797042763.0847452,
-    "ast_hash": "8e46fafa2059e99ba30f1122c47d1d29",
+  "docs/solutions/logic-errors/deezer-search-library-matching-gaps.md": {
+    "mtime": 1797043220.3846188,
+    "seen": 1797046257.5635552,
+    "ast_hash": "ec575baea062c95bc9f9b071b44a9c09",
     "semantic_hash": ""
   }
 }

@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "src/keo/deezer.py": {
-    "mtime": 1796928785.2583587,
-    "seen": 1796928977.1857598,
-    "ast_hash": "e5343ab1481cfa0425290bd89be8c95d",
+    "mtime": 1797046115.915987,
+    "seen": 1797046257.5634665,
+    "ast_hash": "d9496921f8b054d8c17384340aa84a01",
     "semantic_hash": ""
   },
   "src/keo/history.py": {
@@ -108,27 +108,27 @@
     "semantic_hash": ""
   },
   "src/keo/jobs.py": {
-    "mtime": 1797001165.9490347,
-    "seen": 1797001613.6370335,
-    "ast_hash": "a4b01da4d4eceb0fb5fcf69d30af9a9a",
+    "mtime": 1797046173.347005,
+    "seen": 1797046257.5634687,
+    "ast_hash": "78a1d937923244ffe11a36a50927ef1b",
     "semantic_hash": ""
   },
   "src/keo/library.py": {
-    "mtime": 1797001166.0076468,
-    "seen": 1797001613.6370342,
-    "ast_hash": "7cfd3a15a9ed7f0c47b29bc944924725",
+    "mtime": 1797042600.2590103,
+    "seen": 1797042763.084669,
+    "ast_hash": "f851f30015698e6cc13d11ab7f061c4a",
     "semantic_hash": ""
   },
   "src/keo/main.py": {
-    "mtime": 1797001166.0696144,
-    "seen": 1797001613.637035,
-    "ast_hash": "81e3f2c66596cd78b8528ea3b7cbad3d",
+    "mtime": 1797046163.4863312,
+    "seen": 1797046257.5634706,
+    "ast_hash": "6b6505fe1249d0adf0676c4c87feb34c",
     "semantic_hash": ""
   },
   "src/keo/match.py": {
-    "mtime": 1796963573.7875304,
-    "seen": 1796963639.418783,
-    "ast_hash": "f0a8d3968b5180349db2c394fc7114bb",
+    "mtime": 1797046075.2671435,
+    "seen": 1797046257.5634716,
+    "ast_hash": "0d355c137e4d489ee912fd48119e0ca1",
     "semantic_hash": ""
   },
   "src/keo/notify.py": {
@@ -186,9 +186,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/deps.py": {
-    "mtime": 1797014899.0387466,
-    "seen": 1797015105.9706793,
-    "ast_hash": "02f4f26e3fb931b311a4543dcdc1b81f",
+    "mtime": 1797042609.8050523,
+    "seen": 1797042763.0846813,
+    "ast_hash": "c4546651fc18a5c974c7631473609e70",
     "semantic_hash": ""
   },
   "src/keo/web/routes_api.py": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_library.py": {
-    "mtime": 1797023064.8514385,
-    "seen": 1797023395.8112009,
-    "ast_hash": "f6798aac857cc66b83ef22d287090f8e",
+    "mtime": 1797042609.813333,
+    "seen": 1797042763.084684,
+    "ast_hash": "7001ffaf5c5d3eb427b489151e44645e",
     "semantic_hash": ""
   },
   "src/keo/web/routes_queue.py": {
@@ -216,9 +216,9 @@
     "semantic_hash": ""
   },
   "src/keo/web/routes_search.py": {
-    "mtime": 1796963573.8277762,
-    "seen": 1796963639.418808,
-    "ast_hash": "c53418cee64a646f615f09d1031872ce",
+    "mtime": 1797042609.8242328,
+    "seen": 1797042763.0846856,
+    "ast_hash": "130643c1b335f1468c037a3095186998",
     "semantic_hash": ""
   },
   "src/keo/web/routes_settings.py": {
@@ -294,15 +294,15 @@
     "semantic_hash": ""
   },
   "tests/test_jobs.py": {
-    "mtime": 1797001433.166592,
-    "seen": 1797001613.6370614,
-    "ast_hash": "6a409d6915aeb921a41f4213fe0fa6e3",
+    "mtime": 1797046192.8091898,
+    "seen": 1797046257.5634975,
+    "ast_hash": "a9544d7fd13afbb44c424f00826d6efa",
     "semantic_hash": ""
   },
   "tests/test_library.py": {
-    "mtime": 1797001260.3269804,
-    "seen": 1797001613.637062,
-    "ast_hash": "9b9cf9d1384348f6297f6b5b740d6a0f",
+    "mtime": 1797042627.727407,
+    "seen": 1797042763.084698,
+    "ast_hash": "08ed41c2d5bd67d4f6c1058ddd76e258",
     "semantic_hash": ""
   },
   "tests/test_main.py": {
@@ -312,9 +312,9 @@
     "semantic_hash": "491bf39bbc85a5857f9dae47d9556f99"
   },
   "tests/test_match.py": {
-    "mtime": 1796849454.1205468,
-    "seen": 1796849532.7724745,
-    "ast_hash": "454ff5233dfb4b2fe8775175a6d59291",
+    "mtime": 1797046081.2647197,
+    "seen": 1797046257.5635,
+    "ast_hash": "fd8ae4c13f4ddc66e5c54c795973f269",
     "semantic_hash": ""
   },
   "tests/test_notify.py": {
@@ -366,9 +366,9 @@
     "semantic_hash": "212f45deee9edd92b74bcb455cbb8c6f"
   },
   "tests/test_web_library.py": {
-    "mtime": 1797023060.3115737,
-    "seen": 1797023395.8112254,
-    "ast_hash": "ccc13f782b11c10c5a75f680fb80b6b0",
+    "mtime": 1797042627.7375703,
+    "seen": 1797042763.0847075,
+    "ast_hash": "0bc0ae0a53d22d8f7c45c6ec6f3cfa26",
     "semantic_hash": ""
   },
   "tests/test_web_queue.py": {
@@ -378,10 +378,10 @@
     "semantic_hash": ""
   },
   "tests/test_web_search.py": {
-    "mtime": 1796159089.765456,
-    "seen": 1796504555.216249,
-    "ast_hash": "261fad52d872378404b5bb6ea530db95",
-    "semantic_hash": "261fad52d872378404b5bb6ea530db95"
+    "mtime": 1797042627.7185335,
+    "seen": 1797042763.0847096,
+    "ast_hash": "3fa9163160245feb221ee77c3d6c65f8",
+    "semantic_hash": ""
   },
   "tests/test_web_settings.py": {
     "mtime": 1797001260.1203854,
@@ -558,9 +558,9 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797023392.237987,
-    "seen": 1797023395.811282,
-    "ast_hash": "36d765499754be52948da180a4faca0d",
+    "mtime": 1797046192.842473,
+    "seen": 1797046257.5635648,
+    "ast_hash": "41c316dd1ae1fddfac4ae4cc92763738",
     "semantic_hash": ""
   },
   "ui/index.html": {
@@ -957,6 +957,12 @@
     "mtime": 1797024945.9861479,
     "seen": 1797024962.659686,
     "ast_hash": "2884026a889a0ab3862d3ecdcda582c8",
+    "semantic_hash": ""
+  },
+  "docs/solutions/logic-errors/deezer-search-library-matching-gaps.md": {
+    "mtime": 1797043220.3846188,
+    "seen": 1797046257.5635552,
+    "ast_hash": "ec575baea062c95bc9f9b071b44a9c09",
     "semantic_hash": ""
   }
 }
