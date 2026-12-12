@@ -53,8 +53,9 @@ A live Deezer API audit across all 465 rows in `data/keo.db` (422 tracks found o
   - Added a `title_variants()` + `artists_overlap()` fallback in `Library.add_to_library()` that deduplicates single releases (`album_type == "single"` or `want_album in want_variants`) onto owned tracks while preserving distinct album editions (`"1989"` vs `"1989 (Deluxe)"`).
 - **Unified web annotation (`src/keo/web/deps.py`, `src/keo/web/routes_library.py`, `src/keo/web/routes_search.py`):**
   - Updated `annotate_songs()` to index by `title_variants()` + `fold_diacritics(title_key)` and match via `artists_overlap()` (including `album_artist`), replaced the duplicate matcher in `release_group_tracks_route()` with `annotate_songs()`, and upgraded album matching in `_annotate_search_results()`.
+  - Updated `check_artist_releases()` (`GET /api/library/artist-check`) to annotate Deezer `release_groups` with `in_library` (matching `mb_release_group_id`, normalized album title + `artists_overlap()`, and song title + `artists_overlap()` for singles whose `album` tag is blank) so `LibraryPage.vue` renders `In library` / `Owned` badges instead of `Add album`/`Add EP`/`Add single`.
 
 ## Prevention / Guardrail
 
-- Keep all song-vs-library annotation routed through `annotate_songs()` and `keo.match.{artists_overlap,title_variants}` instead of duplicating `(artist_key, title_key)` tuple lookups in route handlers.
+- Keep all song-vs-library annotation routed through `annotate_songs()` and `keo.match.{artists_overlap,title_variants}` instead of duplicating `(artist_key, title_key)` tuple lookups in route handlers, and keep all Deezer release-group endpoints (`_annotate_search_results()` and `check_artist_releases()`) annotating `in_library` consistently.
 - Regression tests in `tests/test_match.py`, `tests/test_library.py`, `tests/test_web_search.py`, and `tests/test_web_library.py` verify all five positive cases alongside negative controls (remixes, different artists, `RAP VIỆT REMIX`, distinct deluxe editions).
