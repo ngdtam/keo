@@ -2,7 +2,7 @@
 
 from keo.catalog import CatalogError
 from keo.config import SpotdlSettings
-from keo.deezer import DeezerError, MBTrack, ReleaseGroup
+from keo.deezer import DeezerArtist, DeezerError, MBTrack, ReleaseGroup
 from keo.records import MoodRef, PlaylistRef, SongRow
 
 TOKEN = "test-token"
@@ -88,6 +88,7 @@ class FakeSpotdl:
 class FakeMusicBrainz:
     def __init__(self):
         self.artists: dict[str, tuple[str, str, list[ReleaseGroup]]] = {}
+        self.artist_results: list[DeezerArtist] = []
         self.artist_pictures: dict[str, str] = {}
         self.release_tracks: dict[str, list[MBTrack]] = {}
         self.albums: list[ReleaseGroup] = []
@@ -119,6 +120,10 @@ class FakeMusicBrainz:
     ) -> list[MBTrack]:
         self._check()
         return list(self.release_tracks.get(rg_id, []))
+
+    def search_artists(self, query: str, limit: int = 6) -> list[DeezerArtist]:
+        self._check()
+        return list(self.artist_results)
 
     def search_albums(self, query: str, limit: int = 10) -> list[ReleaseGroup]:
         self._check()

@@ -19,7 +19,7 @@ from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError, synthetic_mb_id
 from keo.library import Job, Song, inside_music
-from keo.match import Name, fold_diacritics, is_close, normalize, title_variants
+from keo.match import Name, artists_overlap, fold_diacritics, is_close, normalize, title_variants
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -1372,17 +1372,45 @@ def check_artist_releases(request: Request, artist: str = ""):
         mbid, mb_artist_name, groups = None, "", []
 
     if mbid is not None:
-        release_groups = [
-            {
-                "rg_id": rg.rg_id,
-                "title": rg.title,
-                "artist": rg.artist,
-                "primary_type": rg.primary_type,
-                "first_release_date": rg.first_release_date,
-                "cover_url": rg.cover_url,
-            }
-            for rg in groups
-        ]
+        all_songs = services.library.list_songs()
+        library_rgs = {s.mb_release_group_id for s in all_songs if s.mb_release_group_id}
+        album_artists: dict[str, list[tuple[str, str]]] = {}
+        title_artists: dict[str, list[tuple[str, str]]] = {}
+        for s in all_songs:
+            pair = (s.artist, s.album_artist or "")
+            if s.album:
+                alb_key = fold_diacritics(normalize(s.album))
+                if alb_key:
+                    album_artists.setdefault(alb_key, []).append(pair)
+            if s.title:
+                title_key = fold_diacritics(normalize(s.title))
+                if title_key:
+                    title_artists.setdefault(title_key, []).append(pair)
+
+        release_groups = []
+        for rg in groups:
+            rg_key = fold_diacritics(normalize(rg.title or ""))
+            rg_artist = rg.artist or mb_artist_name or query
+            in_lib = (bool(rg.rg_id) and rg.rg_id in library_rgs) or any(
+                artists_overlap(rg_artist, s_a) or (s_aa and artists_overlap(rg_artist, s_aa))
+                for s_a, s_aa in album_artists.get(rg_key, ())
+            )
+            if not in_lib and (rg.primary_type or "").lower() == "single":
+                in_lib = any(
+                    artists_overlap(rg_artist, s_a) or (s_aa and artists_overlap(rg_artist, s_aa))
+                    for s_a, s_aa in title_artists.get(rg_key, ())
+                )
+            release_groups.append(
+                {
+                    "rg_id": rg.rg_id,
+                    "title": rg.title,
+                    "artist": rg.artist,
+                    "primary_type": rg.primary_type,
+                    "first_release_date": rg.first_release_date,
+                    "cover_url": rg.cover_url,
+                    "in_library": in_lib,
+                }
+            )
         return {
             "found": True,
             "source": "deezer",

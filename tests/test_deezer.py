@@ -173,3 +173,44 @@ def test_deezer_artist_picture_matches_and_filters_placeholders():
     assert dz.artist_picture("   ") == ""
     assert dz.artist_picture("Unknown Artist") == ""
 
+
+def test_deezer_search_artists_maps_fields_and_filters_placeholders():
+    def fake_fetch(url: str):
+        assert "/search/artist?" in url
+        return {
+            "data": [
+                {
+                    "id": 12246,
+                    "name": "Taylor Swift",
+                    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/ts/250x250.jpg",
+                    "nb_album": 42,
+                    "nb_fan": 12000000,
+                },
+                {
+                    "id": 99,
+                    "name": "Blank Portrait",
+                    "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist//250x250.jpg",
+                    "nb_album": "bad",
+                    "nb_fan": None,
+                },
+                {"id": 0, "name": "Missing Id"},
+            ]
+        }
+
+    dz = Deezer(fetcher=fake_fetch)
+    assert dz.search_artists("  ") == []
+    results = dz.search_artists("Taylor")
+    assert len(results) == 2
+    assert results[0].artist_id == "12246"
+    assert results[0].name == "Taylor Swift"
+    assert results[0].picture_url == "https://cdn-images.dzcdn.net/images/artist/ts/250x250.jpg"
+    assert results[0].nb_album == 42
+    assert results[0].nb_fan == 12000000
+    assert results[1].picture_url == ""
+    assert results[1].nb_album == 0
+    assert results[1].nb_fan == 0
+
+    err_dz = Deezer(fetcher=lambda _u: {"error": {"message": "Quota limit"}})
+    with pytest.raises(DeezerError, match="Quota limit"):
+        err_dz.search_artists("Taylor")
+

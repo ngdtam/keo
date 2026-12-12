@@ -34,6 +34,15 @@ class DeezerError(Exception):
 
 
 @dataclass(frozen=True)
+class DeezerArtist:
+    artist_id: str
+    name: str
+    picture_url: str
+    nb_album: int = 0
+    nb_fan: int = 0
+
+
+@dataclass(frozen=True)
 class ReleaseGroup:
     rg_id: str
     title: str
@@ -202,6 +211,39 @@ class Deezer:
                 )
             )
         return tracks
+
+    def search_artists(self, query: str, limit: int = 6) -> list[DeezerArtist]:
+        q = query.strip()
+        if not q:
+            return []
+        data = self._get("search/artist", {"q": q, "limit": limit})
+        artists: list[DeezerArtist] = []
+        for item in (data.get("data") or []):
+            aid = str(item.get("id") or "")
+            name = str(item.get("name") or "")
+            if not aid or not name:
+                continue
+            pic = str(item.get("picture_medium") or item.get("picture_big") or item.get("picture") or "")
+            if "/images/artist//" in pic:
+                pic = ""
+            try:
+                nb_album = int(item.get("nb_album") or 0)
+            except (TypeError, ValueError):
+                nb_album = 0
+            try:
+                nb_fan = int(item.get("nb_fan") or 0)
+            except (TypeError, ValueError):
+                nb_fan = 0
+            artists.append(
+                DeezerArtist(
+                    artist_id=aid,
+                    name=name,
+                    picture_url=pic,
+                    nb_album=nb_album,
+                    nb_fan=nb_fan,
+                )
+            )
+        return artists
 
     def search_albums(self, query: str, limit: int = 10) -> list[ReleaseGroup]:
         q = query.strip()

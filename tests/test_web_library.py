@@ -1077,6 +1077,24 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
     assert art_data["artist"] == "Taylor Swift"
     assert len(art_data["release_groups"]) == 1
     assert art_data["release_groups"][0]["rg_id"] == "rg_1989"
+    assert art_data["release_groups"][0]["in_library"] is True
+
+    # Verify in_library matching by album name, single title, and non-match
+    musicbrainz.artists["hieuthuhai"] = (
+        "art_hth",
+        "HIEUTHUHAI",
+        [
+            ReleaseGroup("rg_alb", "Ai Cũng Phải Bắt Đầu Từ Đâu Đó", "HIEUTHUHAI", "Album", "2023-10-16", ""),
+            ReleaseGroup("rg_single", "Ngủ Một Mình", "HIEUTHUHAI", "Single", "2022-11-18", ""),
+            ReleaseGroup("rg_missing", "Chưa Có Trong Thư Viện", "HIEUTHUHAI", "Single", "2024-01-01", ""),
+        ],
+    )
+    library.add_to_library("HIEUTHUHAI", "Exit Sign", album="Ai Cũng Phải Bắt Đầu Từ Đâu Đó")
+    library.add_to_library("HIEUTHUHAI, Negav", "Ngủ Một Mình", album=None)
+    hth_res = logged_in.get("/api/library/artist-check?artist=HIEUTHUHAI")
+    assert hth_res.status_code == 200
+    by_rg = {rg["rg_id"]: rg["in_library"] for rg in hth_res.json()["release_groups"]}
+    assert by_rg == {"rg_alb": True, "rg_single": True, "rg_missing": False}
 
     # Bookmarked-only track (audio_path=None) must report owned=False
     rg_res = logged_in.get("/api/library/release-group/rg_1989/tracks")

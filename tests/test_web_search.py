@@ -103,9 +103,10 @@ def test_search_ytm_source_and_musicbrainz_fallback(client, auth, musicbrainz, c
     expected_song = {**SONG_JSON, "in_library": False, "owned": False, "active": False}
     ytm_res = client.get("/api/search", params={"q": "lac", "source": "ytm"}, headers=auth)
     assert ytm_res.status_code == 200
-    assert ytm_res.json() == {"source": "ytm", "songs": [expected_song], "albums": []}
+    assert ytm_res.json() == {"source": "ytm", "songs": [expected_song], "albums": [], "artists": []}
 
     # When MusicBrainz has no match, fall back to YTM if configured
+    musicbrainz.artist_results = []
     musicbrainz.albums = []
     musicbrainz.tracks = []
     fb_res = client.get("/api/search", params={"q": "lac", "source": "musicbrainz"}, headers=auth)
@@ -113,6 +114,7 @@ def test_search_ytm_source_and_musicbrainz_fallback(client, auth, musicbrainz, c
     assert fb_res.json()["source"] == "ytm"
     assert fb_res.json()["songs"] == [expected_song]
     assert fb_res.json()["albums"] == []
+    assert fb_res.json()["artists"] == []
 
 
 def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, library):
@@ -201,3 +203,27 @@ def test_search_matches_multi_artist_diacritics_and_bilingual_without_false_posi
     for rec in ("dz_other", "dz_remix", "dz_rv_remix"):
         assert by_rec[rec]["in_library"] is False
         assert by_rec[rec]["owned"] is False
+
+
+def test_search_returns_annotated_artists_without_ytm_fallback(client, auth, musicbrainz, library):
+    from keo.deezer import DeezerArtist
+
+    library.add_to_library("Sơn Tùng M-TP, Onionn", "Chạy Ngay Đi", album="Chạy Ngay Đi", video_id="vid_st")
+    musicbrainz.artist_results = [
+        DeezerArtist("art_1", "Son Tung M-TP", "https://dz/st.jpg", nb_album=12, nb_fan=5000),
+        DeezerArtist("art_2", "Other Artist", "", nb_album=3, nb_fan=100),
+    ]
+    musicbrainz.albums = []
+    musicbrainz.tracks = []
+
+    res = client.get("/api/search", params={"q": "Son Tung", "source": "deezer"}, headers=auth)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["source"] == "deezer"
+    assert body["albums"] == []
+    assert body["songs"] == []
+    assert len(body["artists"]) == 2
+    assert body["artists"][0]["name"] == "Son Tung M-TP"
+    assert body["artists"][0]["in_library"] is True
+    assert body["artists"][1]["name"] == "Other Artist"
+    assert body["artists"][1]["in_library"] is False
