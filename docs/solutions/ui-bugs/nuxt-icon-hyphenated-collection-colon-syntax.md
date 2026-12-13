@@ -20,7 +20,7 @@ tags: [nuxt-ui, nuxt-icon, iconify, material-symbols, icons]
 When referencing `@iconify-json/material-symbols` icons as `i-material-symbols-home-outline-rounded`, almost every icon across the UI rendered blank while throwing zero JS errors. Chrome DevTools Network showed requests going to `https://api.iconify.design/material.json?icons=symbols-home-outline-rounded` (HTTP `200`, response body `"404"`) instead of `material-symbols.json`.
 
 ## Root Cause
-`@nuxt/ui` derives `trustedCollections` in its Vite plugin from its default `lucide` icon set (`node_modules/@nuxt/ui/dist/shared/ui.*.mjs`), and `@nuxt/icon`'s `resolveName()` (`node_modules/@nuxt/icon/dist/runtime/components/resolve-name.js`) only preserves a hyphenated collection prefix when it is in `collections` or already contains `:`. Without a `:`, Iconify splits at the first hyphen (`material` + `symbols-...`).
+`@nuxt/ui` derives `trustedCollections` in its Vite plugin from its default `lucide` icon set (`ui/node_modules/@nuxt/ui/dist/shared/ui.*.mjs`), and `@nuxt/icon`'s `resolveName()` (`ui/node_modules/@nuxt/icon/dist/runtime/components/resolve-name.js`) only preserves a hyphenated collection prefix when it is in `collections` or already contains `:`. Without a `:`, Iconify splits at the first hyphen (`material` + `symbols-...`).
 
 ## Solution
 Use colon separator syntax (`i-material-symbols:<icon-name>`) in both `ui/vite.config.ts` (`ui.icons`) and all Vue/TS templates, e.g.:
@@ -30,8 +30,8 @@ Use colon separator syntax (`i-material-symbols:<icon-name>`) in both `ui/vite.c
 ui({
   ui: {
     icons: {
+      reload: 'i-material-symbols:refresh-rounded',
       search: 'i-material-symbols:search-rounded',
-      home: 'i-material-symbols:home-outline-rounded',
     },
   },
 })
@@ -40,5 +40,5 @@ ui({
 Also uninstalled `@iconify-json/lucide` and migrated all remaining `i-lucide-*` icons so the app uses a single icon source.
 
 ## Prevention
-- Guarded automatically by [test_web_ui_icons.py](file:///f:/Projects/music_project/tests/test_web_ui_icons.py), which fails `pytest` if any `i-material-symbols-*` (hyphen) or `i-lucide-*` class appears in `ui/vite.config.ts` or `ui/src/**/*.{vue,ts}`.
+- Guarded automatically by [test_web_ui_icons.py](../../../tests/test_web_ui_icons.py), which fails `pytest` if any `i-material-symbols-*` (hyphen) or `i-lucide-*` class appears in `ui/vite.config.ts` or `ui/src/**/*.{vue,ts}`.
 - When switching to any hyphenated Iconify collection, always verify `material-symbols.json?...` (not `<first-word>.json?...`) in DevTools Network.

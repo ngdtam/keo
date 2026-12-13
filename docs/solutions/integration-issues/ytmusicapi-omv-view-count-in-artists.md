@@ -7,7 +7,7 @@ problem_type: integration_issue
 component: service_layer
 symptoms:
   - "Review queue rows from YouTube Music history displayed view counts in heard_artist (e.g. \"Wxrdie, 30M views\")"
-  - "Spotify lookup queries and is_close() comparisons included \"30M views\" as part of the artist string"
+  - "Catalog search queries and is_close() comparisons included \"30M views\" as part of the artist string"
   - "YouTube fallback ID3 tags and LRCLIB lyrics lookups received polluted artist strings"
 root_cause: integration_issue
 resolution_type: code_fix
@@ -30,8 +30,8 @@ For music videos (`MUSIC_VIDEO_TYPE_OMV` and `MUSIC_VIDEO_TYPE_UGC`) returned by
 
 ## Symptoms
 - Review items ingested from `Catalog.history()` showed view counts appended to `heard_artist` (e.g. `Wxrdie, 30M views`).
-- `Worker._process()` (`src/keo/jobs.py`) passed the polluted `job.artist` to `Spotdl.lookup(f"{job.artist} - {job.title}")` and `is_close(...)`, weakening Spotify match accuracy.
-- On YouTube fallback (`Worker._process_youtube()`), `write_tags()` and `fetch_lrclib_lrc()` received `"<artist>, 30M views"`.
+- `Worker._process_youtube()` / `_resolve_youtube_video_id()` (`src/keo/jobs.py`) passed the polluted `job.artist` to `Catalog.search()`, `is_close(...)`, and `match_deezer_track()`, weakening match accuracy.
+- On download finalization (`Worker._finalize_audio_file()`), `write_tags()` and `fetch_lrclib_lyrics()` received `"<artist>, 30M views"`.
 - `Library.is_owned()` (`src/keo/library.py`) normalized `artist_key` with `"30M views"` included, preventing `(artist_key, title_key)` deduplication against clean owned tracks.
 
 ## What Didn't Work

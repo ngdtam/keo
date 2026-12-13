@@ -7,7 +7,7 @@ module: Packaging & CookieGate
 problem_type: integration_issue
 component: packaging
 symptoms:
-  - CookieGate.live_probe() failed with "Cookie check failed" and "Remote components challenge solver script (deno) ... were skipped"
+  - live_probe() in src/keo/cookies.py failed with "Cookie check failed" and "Remote components challenge solver script (deno) ... were skipped"
   - yt-dlp logged "Signature solving failed" and "Only images are available for download" inside the container even though Deno was installed
 root_cause: dependency_omission
 resolution_type: config_fix
@@ -19,7 +19,7 @@ tags: [yt-dlp, yt-dlp-ejs, deno, cookies, docker, pyproject]
 
 ## Problem / Symptom
 
-After removing `spotdl` from `pyproject.toml` and replacing it with `"yt-dlp>=2025.1"`, live `CookieGate.live_probe()` and YouTube downloads inside the Docker container failed with:
+After removing `spotdl` from `pyproject.toml` and replacing it with `"yt-dlp>=2025.1"`, live `live_probe()` (`src/keo/cookies.py`) and YouTube downloads inside the Docker container failed with:
 
 ```
 [youtube] [jsc] Remote components challenge solver script (deno) and NPM package (deno) were skipped.
@@ -37,5 +37,5 @@ Specify `"yt-dlp[default]>=2025.1"` in `pyproject.toml` so `yt-dlp-ejs` is insta
 
 ## Prevention / Guardrail
 
-- Enforced by `tests/test_config.py::test_pyproject_declares_yt_dlp_default_extra_for_ejs` (`pyproject.toml` must declare `yt-dlp[default]`, never bare `yt-dlp`).
+- Enforced by `test_pyproject_declares_yt_dlp_default_extra_for_ejs` in `tests/test_config.py` (`pyproject.toml` must declare `yt-dlp[default]`, never bare `yt-dlp`).
 - Verify `POST /api/settings/cookie/check` and a real download inside the rebuilt Docker container whenever changing `pyproject.toml` or `Dockerfile`.

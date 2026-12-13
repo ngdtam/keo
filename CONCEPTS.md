@@ -30,9 +30,9 @@ The library section holding standalone singles and short multi-track singles rat
 A **Release Group** tagged upstream as a single stays in Non-Albums only while it looks like a true single or maxi-single; full multi-track albums mistagged as singles by upstream catalogs are promoted out of Non-Albums into Albums.
 
 ### Synthetic ID
-A non-YouTube track identifier assigned to songs imported from external metadata catalogs (such as MusicBrainz or Deezer) rather than YouTube Music.
+A non-YouTube track identifier assigned to songs imported from external metadata catalogs (such as Deezer) rather than YouTube Music.
 
-A Synthetic ID uniquely identifies a library entry (including a **Bookmarked Track**) but does not resolve directly to a YouTube Music stream, so downloaders resolve it via YouTube Music search + title/artist matching (falling back to `ytsearch1:`) while keeping the original Synthetic ID on the library record.
+A Synthetic ID uniquely identifies a library entry (including a **Bookmarked Track**) but does not resolve directly to a YouTube Music stream, so downloaders resolve it via YouTube Music search + title/artist matching (falling back to a general YouTube search) while keeping the original Synthetic ID on the library record.
 
 ## Discovery & Downloads
 

@@ -38,7 +38,7 @@ Two Unicode / SQLite FTS5 behaviors interact on Vietnamese text:
        return unicodedata.normalize("NFC", stripped).replace("đ", "d").replace("Đ", "d").casefold()
    ```
 2. Updated `songs_fts` in `src/keo/library.py` (`SCHEMA` and v19 → v20 migration in `Library._migrate()`) to use `tokenize='unicode61 remove_diacritics 2'`, dropping and rebuilding `songs_fts` from `songs`.
-3. Updated `_library_payload()` in `src/keo/web/routes_library.py` to match folded queries and tokens against `fold_diacritics(f"{r.artist} {r.title} {r.album}")`.
+3. Updated `_library_page_data()` (inner `_matches_scope()`) in `src/keo/web/routes_library.py` to match folded queries and tokens against `fold_diacritics(f"{r.artist} {r.title} {r.album}")`.
 
 Verified by:
 - `test_migrate_v19_to_v20_rebuilds_fts_remove_diacritics_2` in `tests/test_library.py`

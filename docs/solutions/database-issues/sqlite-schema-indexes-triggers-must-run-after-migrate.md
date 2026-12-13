@@ -40,8 +40,9 @@ class Library:
                 "CREATE INDEX IF NOT EXISTS idx_songs_audio_path ON songs (audio_path) WHERE audio_path IS NOT NULL"
             )
             self._db.execute(
-                "CREATE INDEX IF NOT EXISTS idx_songs_rg_id ON songs (mb_release_group_id) WHERE mb_release_group_id IS NOT NULL"
+                "CREATE INDEX IF NOT EXISTS idx_songs_deezer_album_id ON songs (deezer_album_id) WHERE deezer_album_id IS NOT NULL"
             )
+            # (Originally idx_songs_rg_id on mb_release_group_id; renamed to deezer_album_id in schema v22)
             ...
             # songs_fts_ai / songs_fts_ad / songs_fts_au triggers created after migrations complete
 ```

@@ -19,7 +19,7 @@ tags: [deezer, album_type, single, grouping, library]
 
 ## Problem / Symptom
 
-All 14 tracks of *Từng Ngày Như Mãi Mãi* by `buitruonglinh` (Deezer album `675589651`) were grouped into **Non-albums** and labeled **Single** in the Library table despite sharing `mb_release_group_id = '675589651'`, `album = 'Từng Ngày Như Mãi Mãi'`, `track_number` `1..14`, and identical cover art.
+All 14 tracks of *Từng Ngày Như Mãi Mãi* by `buitruonglinh` (Deezer album `675589651`) were grouped into **Non-albums** and labeled **Single** in the Library table despite sharing `deezer_album_id = '675589651'`, `album = 'Từng Ngày Như Mãi Mãi'`, `track_number` `1..14`, and identical cover art.
 
 ## Root Cause
 

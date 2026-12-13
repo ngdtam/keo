@@ -36,13 +36,10 @@ tags: [nuxt-ui, udashboardsidebar, udashboardnavbar, sidebar, layout, vue]
   <RouterLink
     v-if="!collapsed"
     to="/"
-    class="flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
+    class="group flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
     aria-label="Kéo"
   >
-    <span class="size-6 shrink-0 rounded bg-primary/15 text-primary flex items-center justify-center">
-      <UIcon name="i-material-symbols:album-outline" class="size-4" />
-    </span>
-    <span class="truncate">Kéo</span>
+    <KeoLogo variant="lockup" :size="28" :active="activeJobsCount > 0" class="text-highlighted" />
   </RouterLink>
   <UDashboardSidebarCollapse :class="collapsed ? 'mx-auto' : 'ms-auto'" />
 </template>

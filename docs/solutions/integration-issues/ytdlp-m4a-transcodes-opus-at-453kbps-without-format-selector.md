@@ -17,7 +17,7 @@ tags: [yt-dlp, ffmpeg, aac, m4a, bitrate, opus, youtube-premium]
 # yt-dlp transcodes Opus to ~453 kbps AAC without native format selector and bitrate cap
 
 ## Problem
-Direct YouTube downloads and spotDL fallbacks via `yt-dlp` (`build_yt_dlp_args()` in `src/keo/youtube_dl.py` and `Worker._process_youtube()` in `src/keo/jobs.py`) produced ~400–457 kbps AAC `.m4a` files at 48 kHz instead of YouTube Premium's native 256 kbps AAC at 44.1 kHz, bloating file sizes (~2× larger) and causing unnecessary lossy-to-lossy transcoding.
+Direct YouTube downloads via `yt-dlp` (`build_yt_dlp_args()` in `src/keo/youtube_dl.py` and `Worker._process_youtube()` in `src/keo/jobs.py`) produced ~400–457 kbps AAC `.m4a` files at 48 kHz instead of YouTube Premium's native 256 kbps AAC at 44.1 kHz, bloating file sizes (~2× larger) and causing unnecessary lossy-to-lossy transcoding. Additionally, targeting `www.youtube.com` instead of `music.youtube.com` when cookies are present caps streams at 128 kbps (`itag 140`/`251`) instead of exposing 256 kbps (`itag 141`/`774`).
 
 ## Symptoms
 - `pymediainfo` and the Kéo UI reported `AAC · 453 kbps` (48.0 kHz, CBR, `writing_application: Lavf61.7.103`) on tracks downloaded from YouTube Music with `format = "m4a"` and `bitrate = "disable"` in `keo.toml`.
@@ -31,6 +31,8 @@ Direct YouTube downloads and spotDL fallbacks via `yt-dlp` (`build_yt_dlp_args()
    - `m4a`: `-f bestaudio[ext=m4a]/bestaudio`
    - `opus`: `-f bestaudio[acodec=opus]/bestaudio`
 2. Accept `bitrate: str = "auto"` in `build_yt_dlp_args()` and `download_youtube_audio()` (`src/keo/youtube_dl.py`), forwarding `self._spotdl.settings.bitrate` from `Worker._process_youtube()` (`src/keo/jobs.py`). Map `""`, `"auto"`, and `"disable"` to `"256K"` when `audio_format == "m4a"` (capping fallback transcodes) and `"0"` otherwise, or pass explicit bitrates/levels directly to `--audio-quality`.
+
+3. Target `https://music.youtube.com/watch?v=<video_id>` (not `www.youtube.com`) in `build_yt_dlp_args()` whenever `has_cookies` is `True` and `video_id` is not a synthetic ID, so `yt-dlp` receives YouTube Music Premium 256 kbps `m4a`/`opus` streams (`itag 141`/`774`) rather than 128 kbps (`itag 140`/`251`).
 
 ```python
 # src/keo/youtube_dl.py (build_yt_dlp_args)
@@ -58,5 +60,3 @@ elif audio_format == "opus":
 
 ## Related Issues
 - [yt-dlp `--print after_move:filepath` silently skips downloading without `--no-simulate`](ytdlp-print-requires-no-simulate.md)
-- [spotDL falls back to 128 kbps YouTube streams unless given YouTube Music pipe URL](spotdl-needs-ytm-pipe-url-for-premium-256k.md)
-- [Jobs marked succeeded with no song on disk due to stale archive.txt and unverified download output](../logic-errors/stale-archive-and-unverified-download-marked-succeeded.md)
