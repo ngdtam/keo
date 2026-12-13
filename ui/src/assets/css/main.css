@@ -17,10 +17,14 @@
   --ui-radius: 0.25rem;
 }
 
-:root, .light {
-  --ui-bg: var(--ui-color-neutral-50);
-  --ui-bg-muted: var(--ui-color-neutral-100);
-  --ui-text-inverted: var(--ui-color-neutral-50);
+:root:not(.dark), .light {
+  --ui-bg: #f3f1ec;
+  --ui-bg-muted: #eae7e0;
+  --ui-bg-elevated: #faf9f6;
+  --ui-bg-accented: #e2dfd7;
+  --ui-border: #dfdcd4;
+  --ui-border-muted: #e7e4dc;
+  --ui-text-inverted: #faf9f6;
 }
 
 .dark {
