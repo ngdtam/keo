@@ -53,7 +53,11 @@ A live Deezer API audit across all 465 rows in `data/keo.db` (422 tracks found o
   - Added a `title_variants()` + `artists_overlap()` fallback in `Library.add_to_library()` that deduplicates single releases (`album_type == "single"` or `want_album in want_variants`) onto owned tracks while preserving distinct album editions (`"1989"` vs `"1989 (Deluxe)"`).
 - **Unified web annotation (`src/keo/web/deps.py`, `src/keo/web/routes_library.py`, `src/keo/web/routes_search.py`):**
   - Updated `annotate_songs()` to index by `title_variants()` + `fold_diacritics(title_key)` and match via `artists_overlap()` (including `album_artist`), replaced the duplicate matcher in `release_group_tracks_route()` with `annotate_songs()`, and upgraded album matching in `_annotate_search_results()`.
-  - Updated `check_artist_releases()` (`GET /api/library/artist-check`) to annotate Deezer `release_groups` with `in_library` (matching `mb_release_group_id`, normalized album title + `artists_overlap()`, and song title + `artists_overlap()` for singles whose `album` tag is blank) so `LibraryPage.vue` renders `In library` / `Owned` badges instead of `Add album`/`Add EP`/`Add single`.
+  - Updated `check_artist_releases()` (`GET /api/library/artist-check`) to annotate Deezer `release_groups` with `in_library` (matching `deezer_album_id`, normalized album title + `artists_overlap()`, and song title + `artists_overlap()` for singles whose `album` tag is blank) so `LibraryPage.vue` renders `In library` / `Owned` badges instead of `Add album`/`Add EP`/`Add single`.
+  - **Follow-up (2026-12-12, schema v22):**
+    - Added `albums_match()` in `src/keo/match.py` (base-title subtitle matching, e.g. `Loi Choi` ↔ `LOI CHOI: The Neo Pop Punk`) used by `Library.add_to_library()`, `sync_album_from_deezer()`, and the v22 migration `_merge_unlinked_album_tracks()`.
+    - Added compilation/"Best Of" album-hint fallback to `match_deezer_track(..., album=...)` and post-download `_read_easy_tags()` enrichment + `sync_song_metadata()` in `Worker._process_youtube()`.
+    - Added `titles_subsequence_match()` (`>= 4` words, identical `edition_flags()`, `<= 2` non-sequel/non-numeric extra tokens in order) and compilation `album` artist-hint fallback (`_item_matches_song_artist()`) in `annotate_songs()`.
 
 ## Prevention / Guardrail
 
