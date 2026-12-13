@@ -216,7 +216,7 @@ async function addSong(song: SongItem) {
       artist: song.artist ?? '',
       album: song.album,
       album_type: song.album_type ?? null,
-      mb_release_group_id: song.rg_id ?? null,
+      deezer_album_id: song.rg_id ?? null,
       video_id: song.video_id ?? null,
       recording_id: song.recording_id ?? null,
       cover_url: song.cover_url ?? null,

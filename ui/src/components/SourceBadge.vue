@@ -8,7 +8,7 @@ const props = defineProps<{
 
 const sourceKind = computed<'deezer' | 'youtube' | 'local'>(() => {
   const vid = (props.videoId || '').trim()
-  if (vid.startsWith('mb:') || vid.startsWith('dz:')) return 'deezer'
+  if (vid.startsWith('dz:')) return 'deezer'
   if (props.kind === 'video' || (vid !== '' && props.kind === 'spotify')) return 'youtube'
   return 'local'
 })

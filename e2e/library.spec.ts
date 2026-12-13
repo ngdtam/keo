@@ -94,3 +94,46 @@ test('library management improvements: artists, scoped counts, sort, album bulk 
 
   expect(errors).toEqual([]);
 });
+
+test('slideover audio preview does not show Failed to play on pause and replay', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+
+  await signIn(page);
+  await page.goto('/library?view=albums&sort=completion&order=desc');
+  await expect(page.getByRole('button', { name: 'Rescan' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'List view' }).click();
+  const firstAlbumTitle = page.locator('table tbody tr').first().locator('td').nth(1);
+  await expect(firstAlbumTitle).toBeVisible();
+  await firstAlbumTitle.click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  const playBtn = dialog.getByRole('button', { name: /^Play / }).first();
+  await expect(playBtn).toBeVisible();
+  await playBtn.click();
+
+  const pauseBtn = dialog.getByRole('button', { name: /^Pause / }).first();
+  await expect(pauseBtn).toBeVisible();
+  await page.waitForTimeout(500);
+
+  await pauseBtn.click();
+  await expect(playBtn).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await page.getByText(/Failed to play/).count()).toBe(0);
+
+  await playBtn.click();
+  await page.waitForTimeout(500);
+  expect(await page.getByText(/Failed to play/).count()).toBe(0);
+
+  if ((await pauseBtn.count()) > 0) {
+    await pauseBtn.click();
+  }
+  expect(errors).toEqual([]);
+});

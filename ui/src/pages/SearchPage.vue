@@ -253,7 +253,7 @@ async function addTrackToLibrary(track: ReleaseGroupTrack) {
       recording_id: track.recording_id || undefined,
       album: track.album || modalAlbum.value?.title || null,
       album_type: track.album_type || modalAlbum.value?.primary_type || null,
-      mb_release_group_id: track.rg_id || modalAlbum.value?.rg_id || null,
+      deezer_album_id: track.rg_id || modalAlbum.value?.rg_id || null,
       cover_url: track.cover_url || modalAlbum.value?.cover_url || null,
       track_number: track.track_number ?? null,
       disc_number: track.disc_number ?? 1,

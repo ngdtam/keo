@@ -14,7 +14,7 @@ interface LibraryRow {
   title: string
   album: string
   album_artist?: string
-  mb_release_group_id: string
+  deezer_album_id: string
   cover_url: string
   album_type: string
   track_number?: number | null
@@ -36,7 +36,7 @@ interface LibraryAlbum {
   key: string
   album: string
   artist: string
-  mb_release_group_id: string
+  deezer_album_id: string
   album_type: string
   cover: string
   cover_url: string
@@ -553,8 +553,12 @@ let previewAudio: HTMLAudioElement | null = null
 
 function stopSlideoverAudio() {
   if (previewAudio) {
+    // Detach handlers before clearing src so teardown does not trigger onerror
+    previewAudio.onended = null
+    previewAudio.onerror = null
     previewAudio.pause()
-    previewAudio.src = ''
+    previewAudio.removeAttribute('src')
+    previewAudio.load()
     previewAudio = null
   }
   playingTrackKey.value = ''
@@ -569,16 +573,17 @@ function toggleSlideoverTrackPlay(row: LibraryRow) {
   stopSlideoverAudio()
   const audio = new Audio(`/api/library/${encodeURIComponent(row.kind)}/${encodeURIComponent(row.ident)}/stream`)
   audio.onended = () => {
-    if (playingTrackKey.value === key) playingTrackKey.value = ''
+    if (previewAudio === audio && playingTrackKey.value === key) playingTrackKey.value = ''
   }
   audio.onerror = () => {
+    if (previewAudio !== audio) return
     if (playingTrackKey.value === key) playingTrackKey.value = ''
     toast.add({ title: `Failed to play ${row.title}`, color: 'error' })
   }
   previewAudio = audio
   playingTrackKey.value = key
   void audio.play().catch(() => {
-    if (playingTrackKey.value === key) playingTrackKey.value = ''
+    if (previewAudio === audio && playingTrackKey.value === key) playingTrackKey.value = ''
   })
 }
 
@@ -951,7 +956,7 @@ async function addRgTrackToLibrary(rg: ReleaseGroupItem, track: ReleaseGroupTrac
       recording_id: track.recording_id || undefined,
       album: track.album || rg.title,
       album_type: track.album_type || rg.primary_type,
-      mb_release_group_id: track.rg_id || rg.rg_id,
+      deezer_album_id: track.rg_id || rg.rg_id,
       cover_url: track.cover_url || rg.cover_url,
       track_number: track.track_number ?? null,
       disc_number: track.disc_number ?? 1,
@@ -1082,7 +1087,7 @@ async function syncAlbumFromDeezer(album: LibraryAlbum) {
       {
         album: album.album,
         artist: album.artist,
-        rg_id: album.mb_release_group_id || undefined,
+        rg_id: album.deezer_album_id || undefined,
       },
     )
     if (!res.found) {
@@ -1207,7 +1212,7 @@ async function runBulkAlbums(action: 'redownload' | 'sync' | 'delete') {
           const res = await apiPostJson<{ found: boolean }>('/api/library/albums/sync', {
             album: album.album,
             artist: album.artist,
-            rg_id: album.mb_release_group_id || undefined,
+            rg_id: album.deezer_album_id || undefined,
           })
           if (res.found) synced += 1
         } catch {

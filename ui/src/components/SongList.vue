@@ -40,8 +40,11 @@ let previewAudio: HTMLAudioElement | null = null
 
 function stopPreview() {
   if (previewAudio) {
+    previewAudio.onended = null
+    previewAudio.onerror = null
     previewAudio.pause()
-    previewAudio.src = ''
+    previewAudio.removeAttribute('src')
+    previewAudio.load()
     previewAudio = null
   }
   playingKey.value = ''
@@ -58,14 +61,14 @@ function togglePreview(song: SongItem) {
   const audio = new Audio(song.preview_url)
   previewAudio = audio
   playingKey.value = key
-  audio.addEventListener('ended', () => {
-    if (playingKey.value === key) playingKey.value = ''
-  })
-  audio.addEventListener('error', () => {
-    if (playingKey.value === key) playingKey.value = ''
-  })
+  audio.onended = () => {
+    if (previewAudio === audio && playingKey.value === key) playingKey.value = ''
+  }
+  audio.onerror = () => {
+    if (previewAudio === audio && playingKey.value === key) playingKey.value = ''
+  }
   void audio.play().catch(() => {
-    if (playingKey.value === key) playingKey.value = ''
+    if (previewAudio === audio && playingKey.value === key) playingKey.value = ''
   })
 }
 
@@ -107,7 +110,7 @@ async function addToLibrary(song: SongItem) {
       artist: song.artist ?? '',
       album: song.album,
       album_type: song.album_type ?? null,
-      mb_release_group_id: song.rg_id ?? null,
+      deezer_album_id: song.rg_id ?? null,
       video_id: song.video_id ?? null,
       recording_id: song.recording_id ?? null,
       cover_url: song.cover_url ?? null,
