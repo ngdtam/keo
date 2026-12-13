@@ -228,8 +228,8 @@
     "semantic_hash": ""
   },
   "src/keo/youtube_dl.py": {
-    "mtime": 1797113982.5986884,
-    "seen": 1797114056.473674,
+    "mtime": 1797114227.908139,
+    "seen": 1797115151.7103298,
     "ast_hash": "138c24c0028ee994ff6c60a4835e90c0",
     "semantic_hash": ""
   },
@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   "tests/test_scan.py": {
-    "mtime": 1797114015.6822014,
-    "seen": 1797114056.473703,
-    "ast_hash": "a58c28979f7bf6777f6215b5afa1a7cd",
+    "mtime": 1797114085.4767761,
+    "seen": 1797115151.7103558,
+    "ast_hash": "03f4efcb77677bc9e2bc29e169b9a241",
     "semantic_hash": ""
   },
   "tests/test_settings.py": {
@@ -408,9 +408,9 @@
     "semantic_hash": ""
   },
   "ui/src/App.vue": {
-    "mtime": 1797106994.204262,
-    "seen": 1797107020.216564,
-    "ast_hash": "d9d1a81849a9386a2cc5763410801588",
+    "mtime": 1797115123.8867266,
+    "seen": 1797115151.7103767,
+    "ast_hash": "6e150f478b5d2617a3dd2d5a1edf331b",
     "semantic_hash": ""
   },
   "ui/src/api.ts": {
@@ -420,9 +420,9 @@
     "semantic_hash": ""
   },
   "ui/src/assets/css/main.css": {
-    "mtime": 1797100044.3161263,
-    "seen": 1797105767.0603173,
-    "ast_hash": "35b297e8293ac916f6f2c62a62cfb47a",
+    "mtime": 1797119165.808492,
+    "seen": 1797119789.305439,
+    "ast_hash": "4ac6aa2d62452aef75199fb4772c60c1",
     "semantic_hash": ""
   },
   "ui/src/components/AlbumDetailSlideover.vue": {
@@ -432,15 +432,15 @@
     "semantic_hash": ""
   },
   "ui/src/components/SongList.vue": {
-    "mtime": 1797018944.9438314,
-    "seen": 1797021171.0402277,
-    "ast_hash": "32eae13c5cfbfb7a69aeec55907f9081",
+    "mtime": 1797119758.7580404,
+    "seen": 1797119789.3054488,
+    "ast_hash": "a5532d806e82b11829253224cd13d7c0",
     "semantic_hash": ""
   },
   "ui/src/components/SourceBadge.vue": {
-    "mtime": 1797018944.9536107,
-    "seen": 1797021171.0402288,
-    "ast_hash": "6846b3d50db5a9b404d9c4f70daa3112",
+    "mtime": 1797119758.772687,
+    "seen": 1797119789.3054504,
+    "ast_hash": "ef8e61fe2c3ec96cfa6cbaac248a715f",
     "semantic_hash": ""
   },
   "ui/src/composables/useSidebarState.ts": {
@@ -456,9 +456,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/ActivityPage.vue": {
-    "mtime": 1797018944.9659138,
-    "seen": 1797021171.0402327,
-    "ast_hash": "6eeedf720d3171feaf38a946762d9a97",
+    "mtime": 1797119752.9785237,
+    "seen": 1797119789.3054547,
+    "ast_hash": "e4f76be506d76a27a300ceffc6b686a9",
     "semantic_hash": ""
   },
   "ui/src/pages/BrowsePage.vue": {
@@ -468,15 +468,15 @@
     "semantic_hash": ""
   },
   "ui/src/pages/HomePage.vue": {
-    "mtime": 1797083656.9228384,
-    "seen": 1797083741.3497844,
-    "ast_hash": "31fa0868e864b26846200bde45840b92",
+    "mtime": 1797119752.9347577,
+    "seen": 1797119789.3054574,
+    "ast_hash": "36748fc48f835118843249cf0f19e802",
     "semantic_hash": ""
   },
   "ui/src/pages/LibraryPage.vue": {
-    "mtime": 1797085809.8056145,
-    "seen": 1797098709.9137428,
-    "ast_hash": "c4e60aae65b9e45d1ef785d4f9a9f72a",
+    "mtime": 1797119752.9489605,
+    "seen": 1797119789.3054588,
+    "ast_hash": "3c99f4055a51d0ee62f85fe45b071686",
     "semantic_hash": ""
   },
   "ui/src/pages/LoginPage.vue": {
@@ -492,15 +492,15 @@
     "semantic_hash": ""
   },
   "ui/src/pages/ReviewPage.vue": {
-    "mtime": 1797018945.0318239,
-    "seen": 1797021171.0402386,
-    "ast_hash": "ee53a4ba901a1b0d7dcd8cac1a58224c",
+    "mtime": 1797119753.0063121,
+    "seen": 1797119789.3054638,
+    "ast_hash": "c827f7b62d024a786d4d59d2a55b6989",
     "semantic_hash": ""
   },
   "ui/src/pages/SearchPage.vue": {
-    "mtime": 1797083713.7433884,
-    "seen": 1797083741.3497887,
-    "ast_hash": "c0b39fbac84e2c559198a0e4f85db57a",
+    "mtime": 1797119758.7149215,
+    "seen": 1797119789.3054657,
+    "ast_hash": "226bb71416a0e9a747dc9544c486d254",
     "semantic_hash": ""
   },
   "ui/src/pages/SettingsPage.vue": {
@@ -516,9 +516,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/SongDetailPage.vue": {
-    "mtime": 1797018945.084464,
-    "seen": 1797021171.0402422,
-    "ast_hash": "bcb561cb945fc097ece3348e0f39700f",
+    "mtime": 1797119758.7301328,
+    "seen": 1797119789.3054717,
+    "ast_hash": "d19c1487b26e75cdaa73c43e69da053e",
     "semantic_hash": ""
   },
   "ui/src/pages/TrashPage.vue": {
@@ -534,9 +534,9 @@
     "semantic_hash": "af55df53c9d6b48d621d9184cfb281a1"
   },
   "ui/vite.config.ts": {
-    "mtime": 1797020677.380607,
-    "seen": 1797021171.0402448,
-    "ast_hash": "347234bdb408ac7030e4c41c1a8d77d1",
+    "mtime": 1797119745.9795282,
+    "seen": 1797119789.3054774,
+    "ast_hash": "c54e7dd16d4aeb5e3f72674ac7e9837b",
     "semantic_hash": ""
   },
   ".agents/skills/keo-features/SKILL.md": {
@@ -558,15 +558,15 @@
     "semantic_hash": "88b57629c37a81d7a349edf89cf8fa91"
   },
   "docs/superpowers/features.md": {
-    "mtime": 1797114005.3065946,
-    "seen": 1797114056.473861,
-    "ast_hash": "568686fd66b7a0b6970bfeb696c741a3",
+    "mtime": 1797116698.762158,
+    "seen": 1797119789.3055308,
+    "ast_hash": "d95c9fef1551d6dceadba8b3e4b84912",
     "semantic_hash": ""
   },
   "ui/index.html": {
-    "mtime": 1797100044.2564948,
-    "seen": 1797105767.0603678,
-    "ast_hash": "4066c8cda238f07d966460503ea8c5b4",
+    "mtime": 1797115966.7811327,
+    "seen": 1797115990.0852852,
+    "ast_hash": "5c9cd7ce8d5f7ddc06f0dd6e82904e7c",
     "semantic_hash": ""
   },
   "AGENTS.md": {
@@ -690,9 +690,9 @@
     "semantic_hash": ""
   },
   "ui/src/components/GlobalSearchModal.vue": {
-    "mtime": 1797084026.6840205,
-    "seen": 1797085371.757815,
-    "ast_hash": "34cf64bd9469506c608ea989a3aabae9",
+    "mtime": 1797119758.7438407,
+    "seen": 1797119789.305444,
+    "ast_hash": "44207d4dac1cda984bad7a282b8a85c2",
     "semantic_hash": ""
   },
   "docs/keo-app-details-and-logo-ideas.md": {
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "ui/src/components/KeoLogo.vue": {
-    "mtime": 1797106608.8205447,
-    "seen": 1797106652.6632476,
-    "ast_hash": "09c5a5ca6d0f6c7cc00e54fff9320dca",
+    "mtime": 1797115123.8778968,
+    "seen": 1797115151.7103844,
+    "ast_hash": "557abeefaf3972343d23445213207cc7",
     "semantic_hash": ""
   },
   "docs/solutions/ui-bugs/nuxt-ui-sidebar-collapse-duplication-and-collapsed-header-overlap.md": {

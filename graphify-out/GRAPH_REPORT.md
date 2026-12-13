@@ -1,17 +1,17 @@
 # Graph Report - music_project  (2026-12-12)
 
 ## Corpus Check
-- 129 files · ~138,311 words
+- 129 files · ~138,317 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 4, .lock 3, .ico 2)
 
 ## Summary
-- 2405 nodes · 6116 edges · 111 communities (98 shown, 13 thin omitted)
-- Extraction: 76% EXTRACTED · 24% INFERRED · 0% AMBIGUOUS · INFERRED: 1440 edges (avg confidence: 0.89)
+- 2405 nodes · 6116 edges · 112 communities (96 shown, 16 thin omitted)
+- Extraction: 76% EXTRACTED · 24% INFERRED · 0% AMBIGUOUS · INFERRED: 1457 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `616c6787`
+- Built from commit: `9ffc3875`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -23,7 +23,7 @@
 - SetupPage.vue
 - .enqueue
 - FakeCatalog
-- create_app
+- system.py
 - Worker
 - youtube_dl.py
 - Review Page UI
@@ -34,7 +34,7 @@
 - Settings & Setup UI Forms
 - Search Page & Album Slideover
 - Song Detail Page UI
-- config.py
+- ._migrate
 - download_youtube_audio
 - GitHub Publish Workflow
 - Queue & History API Routes
@@ -72,32 +72,32 @@
 - routes_browse.py
 - Playwright E2E Tests
 - test_web_auth_api.py
-- .create_initial_user
+- SetupAlreadyCompleteError
 - test_web_settings.py
 - Library & Catalog
 - is_close
 - App.vue
-- AuthUser
+- .create_initial_user
 - FakeMusicBrainz
-- test_library.py
-- syncQueryAndReload
+- .mark_owned
+- test_web_home.py
 - test_main.py
 - test_trigger_media_refresh_gets_url_and_swallows_errors
 - Viewbox
 - Atomic temp-file writes fail on single-file Docker bind mounts (`keo.toml`)
-- BrowsePage.vue
+- loadReview
 - reset_password
 - Python Package Manifest
-- apiPostJson
+- api.ts
 - _song
-- test_artist_check_unconfigured_ytm_when_musicbrainz_misses
-- 1. Knowledge base first: graphify
+- useSidebarState
+- CookieGate
 - routes_settings.py
-- OrganizePreviewPage.vue
+- .audio_path
 - deezer.py
 - routes_api.py
 - FakeYTMusic
-- test_web_search.py
+- MBTrack
 - Deezer
 - notify.py
 - ensure_services_auth_user
@@ -111,15 +111,16 @@
 - resolve_yt_dlp_output
 - write_tags
 - keo
-- findScrollParent
+- test_migrate_v20_to_v21_creates_artist_covers_and_upserts
 - library.py
-- test_web_browse.py
+- _album_to_rg
 - test_first_run_setup.py
 - test_embed_cover_art_supports_containers_and_guards_invalid_inputs
 - require_page
 - yt-dlp transcodes Opus to ~453 kbps AAC without native format selector and bitrate cap
 - _Logger
 - _json_safe
+- checkHistoryNow
 - test_fetch_lrclib_lrc_queries_synced_lyrics_and_handles_misses
 - KeoLogo.tsx
 - Kéo — Vector Brand Assets (Concept 03: The Split-Blade Groove)
@@ -140,16 +141,16 @@
 10. `CookieGate` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Why This Works` --references--> `resolve_yt_dlp_output()`  [INFERRED]
-  docs/solutions/integration-issues/ytdlp-print-requires-no-simulate.md → src/keo/youtube_dl.py
-- `Solution` --references--> `build_yt_dlp_args()`  [INFERRED]
-  docs/solutions/integration-issues/ytdlp-print-requires-no-simulate.md → src/keo/youtube_dl.py
 - `E. Lịch Tự Động, Tích Hợp & Bảo Mật` --references--> `Scheduler`  [INFERRED]
   docs/keo-app-details-and-logo-ideas.md → src/keo/history.py
-- `Prevention` --references--> `atomic_write_bytes()`  [INFERRED]
-  docs/solutions/runtime-errors/atomic-write-single-file-docker-bind-mount.md → src/keo/config.py
-- `What Didn't Work` --references--> `atomic_write_bytes()`  [INFERRED]
-  docs/solutions/runtime-errors/atomic-write-single-file-docker-bind-mount.md → src/keo/config.py
+- `Why This Works` --references--> `resolve_yt_dlp_output()`  [INFERRED]
+  docs/solutions/integration-issues/ytdlp-print-requires-no-simulate.md → src/keo/youtube_dl.py
+- `Prevention` --references--> `fold_diacritics()`  [INFERRED]
+  docs/solutions/database-issues/sqlite-fts5-vietnamese-diacritics-and-d-stroke.md → src/keo/match.py
+- `What Didn't Work` --references--> `normalize()`  [INFERRED]
+  docs/solutions/logic-errors/mv-title-cleaning-without-breaking-editions-or-db-keys.md → src/keo/match.py
+- `Solution` --references--> `is_synthetic_id()`  [INFERRED]
+  docs/solutions/integration-issues/spotdl-needs-ytm-pipe-url-for-premium-256k.md → src/keo/match.py
 
 ## Import Cycles
 - None detected.
@@ -158,19 +159,19 @@
 - **Daily Scheduled Maintenance & Sync Pipeline** — docs_superpowers_features_history_scheduler, docs_superpowers_features_filesystem_scanner, docs_superpowers_features_recycle_bin, docs_superpowers_features_system_health, docs_superpowers_features_ytm_catalog [EXTRACTED 1.00]
 - **Download Pipeline & Fallback Flow** — docs_superpowers_features_download_worker, docs_superpowers_features_cookie_gate, docs_superpowers_features_track_matching, docs_superpowers_features_spotdl_cmd, docs_superpowers_features_youtube_dl_fallback [EXTRACTED 1.00]
 
-## Communities (111 total, 13 thin omitted)
+## Communities (112 total, 16 thin omitted)
 
 ### Community 0 - "Library Page UI"
 Cohesion: 0.02
-Nodes (91): addedRg, addedRgTracks, addingRg, addingRgTrack, albumColumns, albumCoverSrc(), albumDetailOpen, albumSections (+83 more)
+Nodes (108): Solution, addedRg, addedRgTracks, addingRg, addingRgTrack, albumColumns, albumCoverSrc(), albumDetailOpen (+100 more)
 
 ### Community 1 - ".add_to_library"
-Cohesion: 0.08
-Nodes (38): Prevention / Guardrail, Prevention / Guardrail, MBTrack, _row_to_song(), test_add_to_library_deduplicates_by_release_group_even_with_drifted_album(), test_add_to_library_deduplicates_deezer_single_onto_owned_album_track(), test_scanned_song_cache_and_missing_cleanup(), test_set_audio_cache_preserves_release_group_album_and_track() (+30 more)
+Cohesion: 0.07
+Nodes (36): Solution, Prevention / Guardrail, Prevention / Guardrail, _row_to_song(), test_add_to_library_deduplicates_by_release_group_even_with_drifted_album(), test_add_to_library_inserts_and_deduplicates(), test_migrate_v16_to_v17_deduplicates_and_restores_album(), test_migrate_v17_to_v18_backfills_file_state_indexes_and_fts_triggers() (+28 more)
 
 ### Community 2 - "vue"
-Cohesion: 0.07
-Nodes (26): vue, accentFill, cssHeight, grooveWidth, isTextVariant, markTransform, numericSize, Props (+18 more)
+Cohesion: 0.05
+Nodes (40): vue, meta, props, sourceKind, app, router, error, loading (+32 more)
 
 ### Community 3 - "SongRow"
 Cohesion: 0.25
@@ -178,23 +179,23 @@ Nodes (4): _add(), CatalogError, _songs(), test_unconfigured_catalog_raises_and_
 
 ### Community 4 - "SetupPage.vue"
 Cohesion: 0.09
-Nodes (28): 3. Project map, 10. Frontend SPA (`ui/src/`), Settings, apiGet(), apiPostForm(), handleResponse(), parseErrorDetail(), authFile (+20 more)
+Nodes (20): authFile, AuthStatusResponse, checking, confirmPassword, cookieFile, createAccount(), hasPremium, headersRaw (+12 more)
 
 ### Community 5 - ".enqueue"
-Cohesion: 0.09
-Nodes (53): 4. Invariants (do not break), test_claim_next_takes_the_oldest_queued_job(), test_enqueue_after_finish_creates_a_new_job(), test_enqueue_reuses_the_active_job(), test_housekeep_trims_old_history_and_finished_jobs(), test_plan_organize_prefers_embedded_tags_over_stale_db_artist(), test_refresh_and_scan_sync_spotify_song_metadata_from_embedded_tags(), test_dashboard_counts_review_and_jobs() (+45 more)
+Cohesion: 0.08
+Nodes (48): _now(), test_claim_next_takes_the_oldest_queued_job(), test_enqueue_after_finish_creates_a_new_job(), test_enqueue_reuses_the_active_job(), test_finish_records_the_outcome(), test_housekeep_trims_old_history_and_finished_jobs(), test_requeue_running_after_a_restart(), test_retry_requeues_a_failed_job() (+40 more)
 
 ### Community 6 - "FakeCatalog"
 Cohesion: 0.22
 Nodes (3): MoodRef, PlaylistRef, FakeCatalog
 
-### Community 7 - "create_app"
-Cohesion: 0.22
-Nodes (3): create_app(), _make_icon_route(), spa_index()
+### Community 7 - "system.py"
+Cohesion: 0.13
+Nodes (11): backup_data(), check_package_updates(), last_backup_date(), _run_backup(), _run_scheduled_task(), test_fresh_db_sets_user_version_and_columns(), test_jobs_supports_youtube_source_and_migrates_old_table(), test_migrates_v0_db_preserving_rows() (+3 more)
 
 ### Community 8 - "Worker"
-Cohesion: 0.06
-Nodes (45): Why This Works, Worker, submit(), test_a_premium_job_fails_before_download_when_the_cookie_is_missing(), test_bitrate_disable_with_a_cookie_file_is_stored_as_premium(), test_crash_fails_the_job_instead_of_the_worker(), test_edition_flagged_and_direct_youtube_skip_ytm_swap_and_deezer_enrichment(), test_finished_download_marks_the_song_owned() (+37 more)
+Cohesion: 0.07
+Nodes (38): Worker, submit(), test_a_premium_job_fails_before_download_when_the_cookie_is_missing(), test_bitrate_disable_with_a_cookie_file_is_stored_as_premium(), test_crash_fails_the_job_instead_of_the_worker(), test_edition_flagged_and_direct_youtube_skip_ytm_swap_and_deezer_enrichment(), test_finished_download_marks_the_song_owned(), test_owned_song_is_not_queued() (+30 more)
 
 ### Community 9 - "youtube_dl.py"
 Cohesion: 0.09
@@ -202,27 +203,27 @@ Nodes (10): 6. Download Pipeline & Fallback Strategy, embed_cover_art(), embed_l
 
 ### Community 10 - "Review Page UI"
 Cohesion: 0.04
-Nodes (70): apiDelete(), syncSidebar(), refreshSidebar(), setReviewCount(), activeJobs, allFilteredSelected, applyReviewResponse(), artistAutoQueue (+62 more)
+Nodes (42): activeJobs, allFilteredSelected, artistAutoQueue, artistInput, brokenThumbs, busy, CandidatesResponse, dismissed (+34 more)
 
 ### Community 11 - "Catalog"
 Cohesion: 0.19
 Nodes (12): Catalog, test_catalog_serializes_concurrent_calls(), test_charts_are_vietnam_playlists(), test_history_keeps_each_play_with_its_label(), test_history_preserves_multiple_artists(), test_mood_playlists(), test_moods(), test_playlist() (+4 more)
 
 ### Community 12 - ".list_songs"
-Cohesion: 0.06
-Nodes (57): Filesystem, Media Info, Recycle Bin & System, AudioView, cover_bytes(), cover_from_audio(), _library_missing(), load(), _number(), _Overall (+49 more)
+Cohesion: 0.05
+Nodes (59): Filesystem, Media Info, Recycle Bin & System, AudioView, cover_bytes(), cover_from_audio(), _library_missing(), load(), _number(), _Overall (+51 more)
 
 ### Community 13 - "HistoryItem"
-Cohesion: 0.19
-Nodes (12): Architecture Health & Open Questions, is_due(), HeardCount, HistoryItem, test_due_at_the_hour_and_as_a_catch_up_later_that_night(), test_not_due_after_an_ok_pull_today(), test_not_due_before_the_hour(), test_not_retried_the_same_day_after_an_attempt() (+4 more)
+Cohesion: 0.17
+Nodes (13): Architecture Health & Open Questions, is_due(), HeardCount, HistoryItem, test_due_at_the_hour_and_as_a_catch_up_later_that_night(), test_failed_history_call_changes_nothing(), test_not_due_after_an_ok_pull_today(), test_not_due_before_the_hour() (+5 more)
 
 ### Community 14 - ".add_review"
-Cohesion: 0.18
-Nodes (15): Prevention, DismissedRow, ReviewRow, test_close_match_review_downloads_and_clears_review(), test_add_review_keeps_or_replaces(), test_add_review_supports_close_match_reason_and_migrates_old_table(), test_add_review_supports_pending_reason(), test_dismiss_removes_from_review_and_does_not_blacklist() (+7 more)
+Cohesion: 0.16
+Nodes (12): ReviewRow, test_add_review_keeps_or_replaces(), test_add_review_supports_close_match_reason_and_migrates_old_table(), test_add_review_supports_pending_reason(), test_mark_owned_clears_the_review_row(), test_migrate_v13_to_v15_adds_dismissed_and_review_columns(), test_dismiss_review_removes_item(), test_review_bulk_download_and_dismiss() (+4 more)
 
 ### Community 15 - "Settings & Setup UI Forms"
 Cohesion: 0.07
-Nodes (38): accountUsername, activeSection, busy, confirmPassword, confirmResetKey, cookieFile, copyApiKey(), copyWithTextarea() (+30 more)
+Nodes (40): apiPostForm(), accountUsername, activeSection, busy, confirmPassword, confirmResetKey, cookieFile, copyApiKey() (+32 more)
 
 ### Community 16 - "Search Page & Album Slideover"
 Cohesion: 0.05
@@ -230,11 +231,11 @@ Nodes (35): AlbumSlideoverTrack, coverBroken, emit, props, activeSource, addedAl
 
 ### Community 17 - "Song Detail Page UI"
 Cohesion: 0.06
-Nodes (32): breadcrumbs, busy, Candidate, candidateQuery, confirmDeleteOpen, coverBroken, data, downloadSong() (+24 more)
+Nodes (31): breadcrumbs, busy, Candidate, candidateQuery, confirmDeleteOpen, coverBroken, data, downloadSong() (+23 more)
 
-### Community 18 - "config.py"
-Cohesion: 0.15
-Nodes (7): _blank(), _check_spotdl(), _coerce(), DownloadConfig, _load_file(), _one_of(), _validate_charts_country()
+### Community 18 - "._migrate"
+Cohesion: 0.14
+Nodes (8): Prevention, Problem, Related Issues, Solution, SQLite schema indexes and FTS5 triggers must run after `_migrate()`, Symptoms, What Didn't Work, Why This Works
 
 ### Community 19 - "download_youtube_audio"
 Cohesion: 0.16
@@ -253,44 +254,44 @@ Cohesion: 0.11
 Nodes (24): Kéo Feature Inventory Skill, Docker Compose Setup, First-Run Browser Onboarding (/setup), Kéo Install & Deployment Guide, keo.toml Runtime Configuration, Password Reset CLI (keo-reset-password), Audio Metadata & Cover Extractor (audio_info.py), Configuration & Settings Loader (config.py) (+16 more)
 
 ### Community 23 - "GlobalSearchModal.vue"
-Cohesion: 0.06
-Nodes (34): added, adding, addSong(), brokenCovers, catalogAlbums, catalogArtists, CatalogSearchResponse, catalogSongs (+26 more)
+Cohesion: 0.07
+Nodes (33): added, adding, addSong(), brokenCovers, catalogAlbums, catalogArtists, CatalogSearchResponse, catalogSongs (+25 more)
 
 ### Community 24 - "Library"
-Cohesion: 0.04
-Nodes (21): Solution, Prevention, Problem, Related Issues, Solution, SQLite schema indexes and FTS5 triggers must run after `_migrate()`, Symptoms, What Didn't Work (+13 more)
+Cohesion: 0.07
+Nodes (5): DismissedRow, HistoryPull, Library, test_migrate_v18_to_v19_sessions_retries_and_list_audio_ignores_tmp(), test_old_jobs_table_can_queue_a_library_download()
 
 ### Community 25 - "Queue API Tests & Formatting"
-Cohesion: 0.10
-Nodes (16): format_job_time(), add_weak_row(), test_a_free_download_queues_without_a_probe(), test_a_missing_cookie_is_409(), test_api_downloads_batch_queues_missing_skips_owned_and_caps_size(), test_job_time_uses_the_configured_zone(), test_jobs_api_hides_pull_facts_when_they_were_not_stored(), test_jobs_api_lists_newest_first() (+8 more)
+Cohesion: 0.11
+Nodes (14): format_job_time(), add_weak_row(), test_a_free_download_queues_without_a_probe(), test_a_missing_cookie_is_409(), test_api_downloads_batch_queues_missing_skips_owned_and_caps_size(), test_job_time_uses_the_configured_zone(), test_jobs_api_hides_pull_facts_when_they_were_not_stored(), test_jobs_api_lists_newest_first() (+6 more)
 
 ### Community 26 - "sync_followed_artists"
-Cohesion: 0.13
-Nodes (16): sync_followed_artists(), sync_watched_playlists(), FollowedArtist, WatchedPlaylist, SongRow, test_sync_followed_artists_adds_new_releases_to_review(), test_sync_followed_artists_supports_auto_queue(), test_sync_watched_playlists_adds_to_review_or_auto_queues() (+8 more)
+Cohesion: 0.12
+Nodes (18): sync_followed_artists(), sync_watched_playlists(), FollowedArtist, WatchedPlaylist, SongRow, test_scheduler_skips_ytm_syncs_when_catalog_unconfigured(), test_sync_followed_artists_adds_new_releases_to_review(), test_sync_followed_artists_supports_auto_queue() (+10 more)
 
 ### Community 27 - "SongList.vue"
 Cohesion: 0.21
 Nodes (12): added, adding, addToLibrary(), brokenCovers, download(), loading, playingKey, queued (+4 more)
 
 ### Community 28 - "SpotdlSettings"
-Cohesion: 0.13
-Nodes (30): 3. Knowledge Graph Structural Insights, Hyperedges (Cross-Cutting Pipelines), Top 10 God Nodes (Most Connected Abstractions), SpotdlSettings, _cookie_mtime(), CookieGate, ProbeResult, Clock (+22 more)
+Cohesion: 0.14
+Nodes (26): DownloadConfig, SpotdlSettings, ProbeResult, Clock, cookie(), gate(), premium_info(), Script (+18 more)
 
 ### Community 29 - "._process_youtube"
-Cohesion: 0.12
-Nodes (12): 2. Worker Staging, Retries & Process Lifecycle (Wave 2 — Schema v19), Jobs marked succeeded with no song on disk due to stale archive.txt and unverified download output, Prevention, Problem, Related Issues, Solution, Symptoms, What Didn't Work (+4 more)
+Cohesion: 0.10
+Nodes (14): 2. Worker Staging, Retries & Process Lifecycle (Wave 2 — Schema v19), Jobs marked succeeded with no song on disk due to stale archive.txt and unverified download output, Prevention, Problem, Related Issues, Solution, Symptoms, What Didn't Work (+6 more)
 
 ### Community 30 - "Frontend Vite & Build Tooling"
 Cohesion: 0.09
 Nodes (27): @iconify-json/material-symbols, @nuxt/ui, tailwindcss, typescript, vite, @vitejs/plugin-vue, vue-router, vue-tsc (+19 more)
 
 ### Community 31 - "test_history.py"
-Cohesion: 0.33
-Nodes (14): plays(), pull(), test_dismiss_permanent_skips_future_history_pulls(), test_dismissed_song_can_be_checked_again(), test_existing_review_row_is_kept_on_another_weak_match(), test_failed_history_call_changes_nothing(), test_multiple_unowned_songs_are_all_added_to_review(), test_owned_song_is_skipped() (+6 more)
+Cohesion: 0.31
+Nodes (16): Prevention, plays(), pull(), test_close_match_review_downloads_and_clears_review(), test_dismiss_permanent_skips_future_history_pulls(), test_dismissed_song_can_be_checked_again(), test_existing_review_row_is_kept_on_another_weak_match(), test_multiple_unowned_songs_are_all_added_to_review() (+8 more)
 
 ### Community 32 - "recycle.py"
-Cohesion: 0.12
-Nodes (24): cleanup_recycle(), delete_from_recycle(), empty_recycle(), _ensure_ignore_markers(), list_recycle(), move_to_recycle(), recycle_root(), RecycleItem (+16 more)
+Cohesion: 0.24
+Nodes (17): cleanup_recycle(), delete_from_recycle(), empty_recycle(), _ensure_ignore_markers(), list_recycle(), move_to_recycle(), recycle_root(), RecycleItem (+9 more)
 
 ### Community 33 - "3. Sáu Concept Logo Cây Kéo Hướng Xuống Chuyên Sâu"
 Cohesion: 0.07
@@ -305,8 +306,8 @@ Cohesion: 0.17
 Nodes (9): classify(), live_probe(), _probe_one(), _youtube_dl(), test_a_broken_probe_is_unknown(), test_any_other_format_list_is_free(), test_format_141_or_774_is_premium(), test_live_probe_falls_back_across_probe_urls() (+1 more)
 
 ### Community 36 - "is_authorized"
-Cohesion: 0.35
-Nodes (7): 3. Security Controls (Wave 2 — Schema v19), _app_services(), extract_api_key(), is_authorized(), session_value(), require_api(), test_auth_helpers_api_key_sources_rotation_and_session_isolation()
+Cohesion: 0.16
+Nodes (10): 3. Security Controls (Wave 2 — Schema v19), create_app(), _make_icon_route(), spa_index(), _app_services(), extract_api_key(), is_authorized(), session_value() (+2 more)
 
 ### Community 37 - "on"
 Cohesion: 0.11
@@ -317,16 +318,16 @@ Cohesion: 0.29
 Nodes (7): 11. Deployment, Testing & CI/CD, 1. Executive Overview & Tech Stack, 2. System Architecture, 5. Data Model & SQLite Schema (`src/keo/library.py`), 8. Authentication, Onboarding & Security, 9. Complete HTTP / REST API Surface (`src/keo/web/`), Kéo (`music_project`) — Complete Project Overview
 
 ### Community 39 - "showError"
-Cohesion: 0.13
-Nodes (29): apiPostJson(), addAlbum(), addReleaseGroupToLibrary(), addRgTrackToLibrary(), allVisibleSelected, checkRowAlbum(), deleteSlideoverTrack(), downloadAlbumMissing() (+21 more)
+Cohesion: 0.12
+Nodes (31): apiPostJson(), addAlbum(), addReleaseGroupToLibrary(), addRgTrackToLibrary(), allVisibleSelected, checkRowAlbum(), deleteSlideoverTrack(), downloadAlbumMissing() (+23 more)
 
 ### Community 40 - "Docker Compose Runtime Config"
 Cohesion: 0.13
 Nodes (15): KEO_API_KEY, KEO_RESET_PASSWORD, KEO_TOKEN, KEO_USERNAME, KEO_YTM_AUTH, KEO_YTM_CLIENT_ID, KEO_YTM_CLIENT_SECRET, TZ (+7 more)
 
 ### Community 41 - "conftest.py"
-Cohesion: 0.07
-Nodes (21): Event, auth(), catalog(), client(), cookies(), fake_youtube_runner(), library(), logged_in() (+13 more)
+Cohesion: 0.18
+Nodes (12): auth(), catalog(), client(), cookies(), fake_youtube_runner(), library(), logged_in(), musicbrainz() (+4 more)
 
 ### Community 42 - "Activity Page UI"
 Cohesion: 0.13
@@ -337,8 +338,8 @@ Cohesion: 0.24
 Nodes (5): 7. Background Automation & Scheduling (`src/keo/history.py`), HistoryProgress, run_pull(), test_history_progress_transitions(), test_run_pull_updates_progress()
 
 ### Community 44 - "json"
-Cohesion: 0.18
-Nodes (17): apply_choice(), auth_gaps(), _latest_pypi_version(), test_a_normal_format_works_without_a_cookie_file(), test_blank_browser_header_counts_as_missing(), test_browser_auth_names_a_missing_header(), test_browser_auth_with_the_three_headers_is_complete(), test_generate_lrc_can_be_toggled_directly() (+9 more)
+Cohesion: 0.20
+Nodes (15): auth_gaps(), _latest_pypi_version(), test_blank_browser_header_counts_as_missing(), test_browser_auth_names_a_missing_header(), test_browser_auth_with_the_three_headers_is_complete(), test_generate_lrc_can_be_toggled_directly(), test_m4a_and_disable_need_a_cookie_file_that_exists(), test_oauth_auth_is_complete_when_the_client_is_set() (+7 more)
 
 ### Community 45 - "routes_library.py"
 Cohesion: 0.07
@@ -365,8 +366,8 @@ Cohesion: 0.20
 Nodes (13): Prevention / Guardrail, Problem, Root Cause, Solution, Unifying Deezer search, tracklist, and ownership matching across multi-artist, diacritic, and bilingual metadata, artists_overlap(), fold_diacritics(), normalize() (+5 more)
 
 ### Community 51 - "Background Scheduler Loop"
-Cohesion: 0.14
-Nodes (8): Scheduler, HistoryPull, test_scheduler_dynamic_recycle_days_and_persistent_task_guard(), test_scheduler_runs_daily_scan_once_per_day(), test_scheduler_runs_once_per_day(), test_scheduler_skips_ytm_syncs_when_catalog_unconfigured(), test_scheduler_sweeps_expired_recycle_files(), test_scheduler_waits_for_the_next_day_after_a_failed_pull()
+Cohesion: 0.12
+Nodes (10): Scheduler, ScheduledTask, test_scheduler_dynamic_recycle_days_and_persistent_task_guard(), test_scheduler_runs_daily_scan_once_per_day(), test_scheduler_runs_once_per_day(), test_scheduler_sweeps_expired_recycle_files(), test_scheduler_waits_for_the_next_day_after_a_failed_pull(), test_history_pull_triggers_background_pull() (+2 more)
 
 ### Community 52 - "code/KeoLogo.vue"
 Cohesion: 0.22
@@ -384,13 +385,9 @@ Nodes (8): readToken(), signIn(), readToken(), signIn(), dependencies, devDepend
 Cohesion: 0.17
 Nodes (4): FakeSpotdl, _make_request(), test_library_migrates_v6_to_v7_with_auth_user(), test_run_health_checks_api_key_length()
 
-### Community 56 - ".create_initial_user"
-Cohesion: 0.25
-Nodes (4): SetupAlreadyCompleteError, _validate_credentials(), test_login_rate_limit_and_https_secure_cookie(), test_logout_revokes_session_spray_limit_query_toggle_and_origin_csrf()
-
 ### Community 57 - "test_web_settings.py"
-Cohesion: 0.09
-Nodes (10): ScheduledTask, test_history_pull_triggers_background_pull(), auth_file(), config_file(), page(), test_cookie_upload_writes_the_file_and_hides_the_bytes(), test_current_premium_choice_without_a_cookie_file_is_shown(), test_opus_is_saved_when_the_cookie_file_exists() (+2 more)
+Cohesion: 0.12
+Nodes (6): auth_file(), config_file(), page(), test_cookie_upload_writes_the_file_and_hides_the_bytes(), test_current_premium_choice_without_a_cookie_file_is_shown(), test_opus_is_saved_when_the_cookie_file_exists()
 
 ### Community 58 - "Library & Catalog"
 Cohesion: 0.15
@@ -402,7 +399,7 @@ Nodes (18): Cleaning YouTube MV titles for matching without altering `songs.titl
 
 ### Community 60 - "App.vue"
 Cohesion: 0.09
-Nodes (25): appearance, AppearanceMode, applyAppearance(), displayUsername, footerNavItems, isAuthScreen, navItems, {
+Nodes (21): appearance, AppearanceMode, applyAppearance(), displayUsername, footerNavItems, isAuthScreen, navItems, {
   reviewCount,
   activeJobsCount,
   settingsWarn,
@@ -411,23 +408,23 @@ Nodes (25): appearance, AppearanceMode, applyAppearance(), displayUsername, foot
   openSearch,
   refreshSidebar,
   disconnectEvents,
-} (+17 more)
+} (+13 more)
 
-### Community 61 - "AuthUser"
-Cohesion: 0.30
-Nodes (6): AuthUser, hash_password(), _row_to_auth_user(), test_v7_migrated_user_login_without_token_backfills_session_secret(), test_create_app_reset_password_env_preserves_api_key(), test_library_auth_user_seed_verify_update_and_rotate()
+### Community 61 - ".create_initial_user"
+Cohesion: 0.17
+Nodes (13): AuthUser, hash_password(), _row_to_auth_user(), _validate_credentials(), test_create_initial_user_and_verify(), test_fresh_library_needs_setup(), test_reset_auth_password_preserves_api_key_and_allows_re_setup(), test_reset_password_cli_helper() (+5 more)
 
 ### Community 62 - "FakeMusicBrainz"
 Cohesion: 0.25
 Nodes (4): DeezerArtist, DeezerError, ReleaseGroup, FakeMusicBrainz
 
-### Community 63 - "test_library.py"
+### Community 63 - ".mark_owned"
 Cohesion: 0.12
-Nodes (23): test_add_to_library_inserts_and_deduplicates(), test_artists_overlap_avoids_false_positives(), test_enqueue_stores_the_pull_and_keeps_it_on_the_active_job(), test_finish_records_the_outcome(), test_fresh_db_sets_user_version_and_columns(), test_is_owned_matches_diacritics_bilingual_and_stage_names(), test_is_owned_matches_mv_title_against_clean_song(), test_jobs_supports_youtube_source_and_migrates_old_table() (+15 more)
+Nodes (25): Why This Works, test_artists_overlap_avoids_false_positives(), test_enqueue_stores_the_pull_and_keeps_it_on_the_active_job(), test_is_owned_matches_diacritics_bilingual_and_stage_names(), test_is_owned_matches_mv_title_against_clean_song(), test_mark_owned_matches_by_video_id_when_artist_differs(), test_mark_owned_updates_bookmarked_song_in_place(), test_old_database_leaves_pull_facts_null() (+17 more)
 
-### Community 64 - "syncQueryAndReload"
-Cohesion: 0.15
-Nodes (14): clearArtistFilter(), clearSearchFilter(), defaultSortOrder(), filterByArtist(), onArtistRowSelect(), onSortChange(), openArtistCheck(), openArtistFromList() (+6 more)
+### Community 64 - "test_web_home.py"
+Cohesion: 0.16
+Nodes (5): _open(), test_auth_gap_shows_the_settings_sentence(), test_missing_cookie_alone_hides_the_warning(), test_premium_format_without_a_cookie_shows_the_warning(), test_api_library_detail_handles_spotify_and_404()
 
 ### Community 66 - "test_trigger_media_refresh_gets_url_and_swallows_errors"
 Cohesion: 0.15
@@ -441,33 +438,33 @@ Nodes (10): OuterGrooveLoop, ScissorBladeLeft, ScissorBladeRight, SpindleCore, V
 Cohesion: 0.15
 Nodes (9): services, Atomic temp-file writes fail on single-file Docker bind mounts (`keo.toml`), Prevention, Related Issues, Solution, Symptoms, What Didn't Work, Why This Works (+1 more)
 
-### Community 69 - "BrowsePage.vue"
-Cohesion: 0.15
-Nodes (11): error, loading, Mode, mode, MoodRef, moodSections, PlaylistRef, playlists (+3 more)
+### Community 69 - "loadReview"
+Cohesion: 0.21
+Nodes (15): applyReviewResponse(), followArtist(), hasPendingReviewJobs(), loadReview(), openIgnored(), pickCandidate(), restoreDismissed(), showError() (+7 more)
 
-### Community 70 - "reset_password"
-Cohesion: 0.25
-Nodes (3): reset_password(), test_reset_auth_password_preserves_api_key_and_allows_re_setup(), test_reset_password_cli_helper()
-
-### Community 73 - "apiPostJson"
-Cohesion: 0.15
-Nodes (14): busy, columns, confirmDestructiveAction(), confirmOpen, error, items, loading, loadTrash() (+6 more)
+### Community 73 - "api.ts"
+Cohesion: 0.08
+Nodes (31): 3. Project map, 10. Frontend SPA (`ui/src/`), Settings, apiDelete(), apiGet(), handleResponse(), parseErrorDetail(), runUnifiedSearch() (+23 more)
 
 ### Community 74 - "_song"
 Cohesion: 0.19
 Nodes (10): Prevention, Problem, Solution, Symptoms, What Didn't Work, Why This Works, `ytmusicapi` injects OMV/UGC view counts into item `artists`, _parse_duration() (+2 more)
 
-### Community 76 - "1. Knowledge base first: graphify"
-Cohesion: 0.25
-Nodes (7): 1. Knowledge base first: graphify, 2. Ponytail mode (always on, level: full), 5. Skills & MCP (load when relevant), 6. Capture problems, decisions, and feature specs, 7. Verify before you say "done", 8. Git commits, AGENTS.md — Kéo (Music Discovery, Library & Automated Downloader)
+### Community 75 - "useSidebarState"
+Cohesion: 0.21
+Nodes (12): syncSidebar(), connectEvents(), disconnectEvents(), useSidebarState(), openSearch(), refreshSidebar(), setReviewCount(), bulkDismiss() (+4 more)
+
+### Community 76 - "CookieGate"
+Cohesion: 0.15
+Nodes (12): 1. Knowledge base first: graphify, 2. Ponytail mode (always on, level: full), 5. Skills & MCP (load when relevant), 6. Capture problems, decisions, and feature specs, 7. Verify before you say "done", 8. Git commits, AGENTS.md — Kéo (Music Discovery, Library & Automated Downloader), 3. Knowledge Graph Structural Insights (+4 more)
 
 ### Community 77 - "routes_settings.py"
-Cohesion: 0.20
-Nodes (21): Configuration & Cookie Gate, Problem, atomic_write_bytes(), cookie_ready(), is_premium(), _render(), _replace_assignment(), save_charts_country() (+13 more)
+Cohesion: 0.12
+Nodes (29): Configuration & Cookie Gate, Problem, apply_choice(), atomic_write_bytes(), _blank(), _check_spotdl(), _coerce(), cookie_ready() (+21 more)
 
-### Community 78 - "OrganizePreviewPage.vue"
-Cohesion: 0.15
-Nodes (11): applying, applyRenames(), columns, error, loading, moves, OrganizeMove, OrganizePreviewResponse (+3 more)
+### Community 78 - ".audio_path"
+Cohesion: 0.40
+Nodes (3): 4. Invariants (do not break), test_download_stores_nothing_when_no_file_appears(), test_download_stores_one_new_file()
 
 ### Community 79 - "deezer.py"
 Cohesion: 0.20
@@ -477,13 +474,13 @@ Nodes (11): _deezer_artist_matches(), _looks_like_album_track(), match_deezer_tr
 Cohesion: 0.07
 Nodes (78): get_services(), _sidebar_status(), api_activity(), api_auth_status(), api_check_cookie(), api_check_updates(), api_dashboard(), api_events() (+70 more)
 
-### Community 82 - "test_web_search.py"
-Cohesion: 0.17
-Nodes (3): test_download_api_reports_an_owned_song(), test_search_musicbrainz_returns_albums_and_songs(), test_search_returns_annotated_artists_without_ytm_fallback()
+### Community 82 - "MBTrack"
+Cohesion: 0.05
+Nodes (21): MBTrack, test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_bookmarked(), release_group_tracks(), search_tracks(), test_mv_download_falls_back_to_original_video_id_when_ytm_has_no_match(), release_group_tracks(), search_tracks(), test_add_to_library_deduplicates_deezer_single_onto_owned_album_track() (+13 more)
 
 ### Community 83 - "Deezer"
-Cohesion: 0.14
-Nodes (11): _album_to_rg(), Deezer, _default_fetch(), test_deezer_artist_picture_matches_and_filters_placeholders(), test_deezer_artist_release_groups_and_tracks(), fake_fetch(), test_deezer_captures_preview_urls_on_tracks(), test_deezer_rate_limits_bursts() (+3 more)
+Cohesion: 0.16
+Nodes (9): Deezer, test_deezer_artist_picture_matches_and_filters_placeholders(), test_deezer_artist_release_groups_and_tracks(), fake_fetch(), test_deezer_captures_preview_urls_on_tracks(), test_deezer_rate_limits_bursts(), test_deezer_search_and_error_wrapping(), test_deezer_search_artists_maps_fields_and_filters_placeholders() (+1 more)
 
 ### Community 84 - "notify.py"
 Cohesion: 0.36
@@ -533,25 +530,21 @@ Nodes (3): write_tags(), test_write_tags_is_noop_when_all_fields_empty(), test_w
 Cohesion: 0.40
 Nodes (4): build, image, services, keo
 
-### Community 96 - "findScrollParent"
-Cohesion: 0.50
-Nodes (4): Solution, findScrollParent(), measureVirtualViewport(), scheduleMeasure()
-
 ### Community 97 - "library.py"
 Cohesion: 0.10
 Nodes (4): _artist_in_filename(), LoginRequired, Services, _start_thread()
 
-### Community 98 - "test_web_browse.py"
-Cohesion: 0.20
-Nodes (3): test_browse_api_needs_the_token(), test_radio_and_playlist_annotate_library_ownership_and_active_jobs(), test_radio_api_resolves_mb_synthetic_id()
-
 ### Community 99 - "test_first_run_setup.py"
-Cohesion: 0.21
-Nodes (10): Surprising Connections, _make_request(), test_create_initial_user_and_verify(), test_first_run_setup_api_and_ytm_hot_reload(), test_fresh_library_needs_setup(), test_library_migrates_v7_to_v8_adds_session_secret(), test_setup_remember_false_omits_max_age(), test_setup_spa_redirects() (+2 more)
+Cohesion: 0.27
+Nodes (8): Surprising Connections, _make_request(), test_first_run_setup_api_and_ytm_hot_reload(), test_library_migrates_v7_to_v8_adds_session_secret(), test_setup_remember_false_omits_max_age(), test_setup_spa_redirects(), test_v7_migrated_user_login_without_token_backfills_session_secret(), test_ytm_oauth_requires_client_credentials_and_unconfigured_search_returns_502()
 
 ### Community 102 - "yt-dlp transcodes Opus to ~453 kbps AAC without native format selector and bitrate cap"
 Cohesion: 0.33
 Nodes (6): Prevention, Problem, Related Issues, Symptoms, What Didn't Work, yt-dlp transcodes Opus to ~453 kbps AAC without native format selector and bitrate cap
+
+### Community 105 - "checkHistoryNow"
+Cohesion: 0.67
+Nodes (3): checkHistoryNow(), startPolling(), stopPolling()
 
 ### Community 108 - "Kéo — Vector Brand Assets (Concept 03: The Split-Blade Groove)"
 Cohesion: 0.50
@@ -564,22 +557,22 @@ Nodes (3): Changes, Plan: Fix 4 Windows Path Failures in Baseline Pytest, Verifi
 ## Knowledge Gaps
 - **6 isolated node(s):** `keo`, `Frontend SPA HTML Entry (ui/index.html)`, `Deezer Public API Client (deezer.py)`, `System Backup & Health Checks (system.py)`, `Kéo` (+1 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 887 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **13 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **16 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Library` connect `Library` to `.add_to_library`, `SetupPage.vue`, `.enqueue`, `Worker`, `.list_songs`, `HistoryItem`, `.add_review`, `sync_followed_artists`, `SpotdlSettings`, `._process_youtube`, `recycle.py`, `_collect_rows`, `is_authorized`, `conftest.py`, `History Pull Progress Tracker`, `Background Scheduler Loop`, `test_web_auth_api.py`, `.create_initial_user`, `test_web_settings.py`, `AuthUser`, `test_library.py`, `reset_password`, `1. Knowledge base first: graphify`, `build_app`, `library.py`, `test_first_run_setup.py`?**
-  _High betweenness centrality (0.161) - this node is a cross-community bridge._
+- **Why does `Library` connect `Library` to `.add_to_library`, `.enqueue`, `system.py`, `Worker`, `.list_songs`, `HistoryItem`, `.add_review`, `._migrate`, `sync_followed_artists`, `._process_youtube`, `test_history.py`, `recycle.py`, `_collect_rows`, `is_authorized`, `conftest.py`, `History Pull Progress Tracker`, `Background Scheduler Loop`, `test_web_auth_api.py`, `.create_initial_user`, `.mark_owned`, `reset_password`, `api.ts`, `CookieGate`, `.audio_path`, `MBTrack`, `build_app`, `test_migrate_v20_to_v21_creates_artist_covers_and_upserts`, `library.py`, `test_first_run_setup.py`?**
+  _High betweenness centrality (0.146) - this node is a cross-community bridge._
 - **Are the 42 inferred relationships involving `Library` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`Library` has 42 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `keo`, `Frontend SPA HTML Entry (ui/index.html)`, `Deezer Public API Client (deezer.py)` to the rest of the system?**
   _6 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Library Page UI` be split into smaller, more focused modules?**
-  _Cohesion score 0.020146520146520148 - nodes in this community are weakly interconnected._
-- **Why does `apiPostJson()` connect `showError` to `Library Page UI`, `vue`, `SetupPage.vue`, `apiPostJson`, `Activity Page UI`, `Review Page UI`, `1. Knowledge base first: graphify`, `App.vue`, `OrganizePreviewPage.vue`, `Search Page & Album Slideover`, `Settings & Setup UI Forms`, `Song Detail Page UI`, `GlobalSearchModal.vue`, `SongList.vue`, `SpotdlSettings`?**
-  _High betweenness centrality (0.123) - this node is a cross-community bridge._
+  _Cohesion score 0.01923858555751253 - nodes in this community are weakly interconnected._
+- **Why does `apiPostJson()` connect `showError` to `Library Page UI`, `vue`, `SetupPage.vue`, `loadReview`, `api.ts`, `Activity Page UI`, `Review Page UI`, `CookieGate`, `checkHistoryNow`, `useSidebarState`, `Settings & Setup UI Forms`, `Search Page & Album Slideover`, `Song Detail Page UI`, `GlobalSearchModal.vue`, `SongList.vue`, `App.vue`?**
+  _High betweenness centrality (0.109) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `get_services()` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`get_services()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `.add_to_library` be split into smaller, more focused modules?**
-  _Cohesion score 0.0797872340425532 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.07358156028368794 - nodes in this community are weakly interconnected._
