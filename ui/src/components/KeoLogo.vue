@@ -6,6 +6,7 @@ export interface Props {
   size?: number | string
   monochrome?: boolean
   opticalSmall?: boolean
+  active?: boolean
   label?: string
 }
 
@@ -14,6 +15,7 @@ const props = withDefaults(defineProps<Props>(), {
   size: 24,
   monochrome: false,
   opticalSmall: true,
+  active: false,
   label: 'Kéo',
 })
 
@@ -55,7 +57,8 @@ const markTransform = computed(() =>
       :role="!isTextVariant && label ? 'img' : undefined"
       :aria-label="!isTextVariant && label ? label : undefined"
       :aria-hidden="isTextVariant || !label ? 'true' : undefined"
-      class="shrink-0"
+      class="shrink-0 origin-center transition-transform duration-500 ease-out"
+      :class="active ? 'motion-safe:animate-[spin_8s_linear_infinite]' : 'motion-safe:group-hover:rotate-[18deg]'"
     >
       <rect v-if="variant === 'tile'" width="512" height="512" rx="112" class="fill-stone-900" />
       <g :transform="markTransform">
@@ -80,8 +83,11 @@ const markTransform = computed(() =>
     </svg>
     <span
       v-if="isTextVariant"
-      class="font-sans font-bold tracking-tight leading-none"
-      :style="{ fontSize: `${Math.round(numericSize * 0.72)}px` }"
+      class="font-sans font-bold tracking-[-0.03em] leading-none"
+      :style="{
+        fontSize: `${Math.round(numericSize * 0.72)}px`,
+        fontVariationSettings: `'opsz' 48, 'wght' 700`,
+      }"
     >
       {{ label || 'Kéo' }}
     </span>

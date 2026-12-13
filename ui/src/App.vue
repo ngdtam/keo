@@ -175,10 +175,10 @@ async function signOut() {
           <RouterLink
             v-if="!collapsed"
             to="/"
-            class="flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
+            class="group flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
             aria-label="Kéo"
           >
-            <KeoLogo variant="lockup" :size="28" class="text-highlighted transition-opacity hover:opacity-85" />
+            <KeoLogo variant="lockup" :size="28" :active="activeJobsCount > 0" class="text-highlighted" />
           </RouterLink>
           <UDashboardSidebarCollapse :class="collapsed ? 'mx-auto' : 'ms-auto'" />
         </template>
