@@ -554,7 +554,7 @@ onMounted(() => {
 
           <UTable v-else :data="data.jobs" :columns="jobColumns">
             <template #status-cell="{ row }">
-              <UBadge :color="jobBadgeColor(row.original.status)" variant="subtle" size="md">
+              <UBadge :color="jobBadgeColor(row.original.status)" variant="subtle">
                 {{ row.original.status }}
               </UBadge>
             </template>

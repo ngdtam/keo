@@ -825,7 +825,6 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                         <UBadge
                           v-for="flag in c.edition_flags || []"
                           :key="flag"
-                          size="sm"
                           color="warning"
                           variant="subtle"
                         >
@@ -989,7 +988,6 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       <span class="truncate">{{ item.heard_artist }} — {{ item.heard_title }}</span>
                       <UBadge
                         v-if="activeJobs[item.video_id]"
-                        size="sm"
                         color="warning"
                         variant="subtle"
                       >

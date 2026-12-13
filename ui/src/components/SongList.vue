@@ -196,10 +196,10 @@ async function addToLibrary(song: SongItem) {
           >
             {{ song.in_library || song.owned || added[songKey(song)] ? 'In library' : 'Add to library' }}
           </UButton>
-          <UBadge v-if="song.owned" color="success" variant="subtle" size="sm">
+          <UBadge v-if="song.owned" color="success" variant="subtle">
             Owned
           </UBadge>
-          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle" size="sm">
+          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle">
             Queued
           </UBadge>
           <UButton

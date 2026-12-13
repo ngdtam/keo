@@ -1593,7 +1593,7 @@ onMounted(() => {
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">
                   {{ section.label }}
                 </h3>
-                <UBadge color="neutral" variant="subtle" size="sm" class="tabular-nums">
+                <UBadge color="neutral" variant="subtle" class="tabular-nums">
                   {{ section.albums.length }}
                 </UBadge>
               </div>
@@ -1692,7 +1692,7 @@ onMounted(() => {
                 <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">
                   {{ section.label }}
                 </h3>
-                <UBadge color="neutral" variant="subtle" size="sm" class="tabular-nums">
+                <UBadge color="neutral" variant="subtle" class="tabular-nums">
                   {{ section.albums.length }}
                 </UBadge>
               </div>
@@ -2114,7 +2114,7 @@ onMounted(() => {
               >
                 {{ isSingleAlbum(row.original) ? 'Single' : row.original.album }}
               </span>
-              <UBadge v-else color="neutral" variant="subtle" size="sm">No album</UBadge>
+              <UBadge v-else color="neutral" variant="subtle">No album</UBadge>
             </template>
 
             <template #quality-cell="{ row }">
@@ -2134,7 +2134,7 @@ onMounted(() => {
             </template>
 
             <template #status-cell="{ row }">
-              <UBadge :color="statusBadgeColor(row.original.color)" variant="subtle" size="sm">
+              <UBadge :color="statusBadgeColor(row.original.color)" variant="subtle">
                 {{ row.original.label }}
               </UBadge>
             </template>
@@ -2353,7 +2353,6 @@ onMounted(() => {
             <UBadge
               :color="statusBadgeColor((track as typeof selectedAlbumTracks[number]).raw.color)"
               variant="subtle"
-              size="sm"
             >
               {{ (track as typeof selectedAlbumTracks[number]).raw.label }}
             </UBadge>
@@ -2446,7 +2445,6 @@ onMounted(() => {
                           v-if="rg.in_library || addedRg[rg.rg_id]"
                           color="success"
                           variant="subtle"
-                          size="sm"
                         >
                           {{ rgTracks[rg.rg_id]?.length && rgTracks[rg.rg_id].every((t) => t.owned) ? 'Owned' : 'In library' }}
                         </UBadge>
@@ -2497,10 +2495,10 @@ onMounted(() => {
                             </p>
                           </div>
                           <div class="flex items-center gap-1.5 shrink-0">
-                            <UBadge v-if="track.owned" color="success" variant="subtle" size="sm">
+                            <UBadge v-if="track.owned" color="success" variant="subtle">
                               Owned
                             </UBadge>
-                            <UBadge v-else-if="track.active" color="warning" variant="subtle" size="sm">
+                            <UBadge v-else-if="track.active" color="warning" variant="subtle">
                               Queued
                             </UBadge>
                             <template v-else>
@@ -2581,10 +2579,10 @@ onMounted(() => {
                         <span v-else class="italic">No album / single</span>
                       </p>
                     </div>
-                    <UBadge v-if="track.owned" color="success" variant="subtle" size="sm">
+                    <UBadge v-if="track.owned" color="success" variant="subtle">
                       Owned
                     </UBadge>
-                    <UBadge v-else-if="track.active" color="warning" variant="subtle" size="sm">
+                    <UBadge v-else-if="track.active" color="warning" variant="subtle">
                       Queued
                     </UBadge>
                     <UButton

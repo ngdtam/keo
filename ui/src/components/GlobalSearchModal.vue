@@ -395,7 +395,7 @@ async function downloadSong(song: SongItem) {
                     <p class="text-[11px] text-muted truncate">{{ art.track_count }} tracks</p>
                   </div>
                 </div>
-                <UBadge size="sm" color="neutral" variant="subtle" class="shrink-0">Artist</UBadge>
+                <UBadge color="neutral" variant="subtle" class="shrink-0">Artist</UBadge>
               </button>
             </div>
 
@@ -433,7 +433,6 @@ async function downloadSong(song: SongItem) {
                   </div>
                 </div>
                 <UBadge
-                  size="sm"
                   :color="row.color === 'green' ? 'success' : row.color === 'red' ? 'error' : row.color === 'yellow' ? 'warning' : 'info'"
                   variant="subtle"
                   class="shrink-0"
@@ -490,7 +489,7 @@ async function downloadSong(song: SongItem) {
                     </p>
                   </div>
                 </div>
-                <UBadge v-if="art.in_library" size="sm" color="success" variant="subtle" class="shrink-0">
+                <UBadge v-if="art.in_library" color="success" variant="subtle" class="shrink-0">
                   In library
                 </UBadge>
                 <UIcon v-else name="i-material-symbols:chevron-right-rounded" class="size-4 text-muted shrink-0" />
@@ -522,7 +521,7 @@ async function downloadSong(song: SongItem) {
                     <p class="text-[11px] text-muted truncate">{{ alb.artist }}</p>
                   </div>
                 </div>
-                <UBadge v-if="alb.in_library || added[`alb:${alb.rg_id}`]" size="sm" color="success" variant="subtle">
+                <UBadge v-if="alb.in_library || added[`alb:${alb.rg_id}`]" color="success" variant="subtle">
                   In library
                 </UBadge>
                 <UButton
@@ -576,10 +575,10 @@ async function downloadSong(song: SongItem) {
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <UBadge v-if="song.owned" size="sm" color="success" variant="subtle">
+                  <UBadge v-if="song.owned" color="success" variant="subtle">
                     Owned
                   </UBadge>
-                  <UBadge v-else-if="song.active || queued[songKey(song)]" size="sm" color="warning" variant="subtle">
+                  <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle">
                     Queued
                   </UBadge>
                   <template v-else>
@@ -593,7 +592,7 @@ async function downloadSong(song: SongItem) {
                     >
                       Add
                     </UButton>
-                    <UBadge v-else size="sm" color="neutral" variant="subtle">
+                    <UBadge v-else color="neutral" variant="subtle">
                       In library
                     </UBadge>
                     <UButton

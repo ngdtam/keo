@@ -172,7 +172,7 @@ onMounted(loadActivity)
           </p>
           <UTable v-else :data="jobs" :columns="jobColumns" :loading="loading">
             <template #status-cell="{ row }">
-              <UBadge :color="statusColor(row.original.status)" variant="subtle" size="sm">
+              <UBadge :color="statusColor(row.original.status)" variant="subtle">
                 {{ row.original.status }}
               </UBadge>
             </template>
@@ -223,7 +223,7 @@ onMounted(loadActivity)
           </p>
           <UTable v-else :data="history" :columns="historyColumns" :loading="loading">
             <template #kind-cell="{ row }">
-              <UBadge color="neutral" variant="subtle" size="sm">
+              <UBadge color="neutral" variant="subtle">
                 {{ row.original.kind }}
               </UBadge>
             </template>

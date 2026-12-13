@@ -393,7 +393,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                     {{ artist.nb_album > 0 ? `${artist.nb_album} releases` : 'Artist' }}
                   </p>
                 </div>
-                <UBadge v-if="artist.in_library" size="sm" color="success" variant="subtle">
+                <UBadge v-if="artist.in_library" color="success" variant="subtle">
                   In library
                 </UBadge>
               </button>
@@ -498,7 +498,6 @@ async function queueTrack(track: ReleaseGroupTrack) {
             v-if="(track as typeof slideoverTracks[number]).raw.owned"
             color="success"
             variant="subtle"
-            size="sm"
           >
             Owned
           </UBadge>
@@ -506,7 +505,6 @@ async function queueTrack(track: ReleaseGroupTrack) {
             v-else-if="(track as typeof slideoverTracks[number]).raw.active"
             color="warning"
             variant="subtle"
-            size="sm"
           >
             Queued
           </UBadge>

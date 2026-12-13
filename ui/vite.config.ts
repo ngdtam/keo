@@ -58,7 +58,7 @@ export default defineConfig({
           warning: 'i-material-symbols:warning-outline-rounded',
         },
         button: { defaultVariants: { variant: 'outline', size: 'lg' } },
-        badge: { defaultVariants: { variant: 'outline', size: 'lg' } },
+        badge: { defaultVariants: { variant: 'outline', size: 'md' } },
         input: { defaultVariants: { variant: 'subtle', size: 'lg' } },
         select: { defaultVariants: { variant: 'subtle', size: 'lg' } },
         textarea: { defaultVariants: { variant: 'subtle', size: 'lg' } },
