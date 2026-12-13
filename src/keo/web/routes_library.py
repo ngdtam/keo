@@ -17,9 +17,9 @@ from pydantic import BaseModel
 
 from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
-from keo.deezer import DeezerError, synthetic_mb_id
+from keo.deezer import DeezerError, synthetic_dz_id
 from keo.library import Job, Song, inside_music
-from keo.match import Name, artists_overlap, fold_diacritics, is_close, normalize, title_variants
+from keo.match import Name, albums_match, artists_overlap, fold_diacritics, is_close, normalize, title_variants
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -142,7 +142,7 @@ def _row(
 
     album = song.album or "" if song is not None else ""
     album_artist = (song.album_artist or "") if song is not None else ""
-    mb_release_group_id = (song.mb_release_group_id or "") if song is not None else ""
+    deezer_album_id = (song.deezer_album_id or "") if song is not None else ""
     cover_url = (song.cover_url or "") if song is not None else ""
     album_type = (song.album_type or "") if song is not None else ""
     track_number = song.track_number if song is not None else None
@@ -153,7 +153,7 @@ def _row(
     video_id = (song.video_id if song is not None else None) or (jobs[0].video_id if jobs else None) or ""
     return SimpleNamespace(
         href=href, color=color, label=label, artist=artist, title=title,
-        album=album, album_artist=album_artist, mb_release_group_id=mb_release_group_id,
+        album=album, album_artist=album_artist, deezer_album_id=deezer_album_id,
         cover_url=cover_url, album_type=album_type,
         track_number=track_number, disc_number=disc_number,
         path=str(path) if path else "", size=size,
@@ -418,15 +418,15 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
     rg_by_name: dict[tuple[str, str], str] = {}
     for row in all_rows:
         album_name = (row.album or "").strip()
-        if album_name and row.mb_release_group_id:
+        if album_name and row.deezer_album_id:
             group_artist = getattr(row, "album_artist", "") or _primary_artist(row.artist)
             rg_by_name.setdefault(
                 (album_name.casefold(), normalize(group_artist)),
-                row.mb_release_group_id,
+                row.deezer_album_id,
             )
             rg_by_name.setdefault(
                 (album_name.casefold(), normalize(_primary_artist(row.artist))),
-                row.mb_release_group_id,
+                row.deezer_album_id,
             )
 
     grouped: dict[tuple[str, str], list[SimpleNamespace]] = {}
@@ -436,7 +436,7 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
             continue
         group_artist = getattr(row, "album_artist", "") or _primary_artist(row.artist)
         rg_id = (
-            row.mb_release_group_id
+            row.deezer_album_id
             or rg_by_name.get((album_name.casefold(), normalize(group_artist)))
             or rg_by_name.get((album_name.casefold(), normalize(_primary_artist(row.artist))))
         )
@@ -475,13 +475,13 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
         local_cover = next((r.cover for r in ordered_rows if r.cover and r.cover.startswith("/")), "")
         cover_url = next((r.cover_url for r in ordered_rows if r.cover_url), "")
         cover = local_cover or cover_url or next((r.cover for r in ordered_rows if r.cover), "")
-        mb_rg_id = next((r.mb_release_group_id for r in ordered_rows if r.mb_release_group_id), "")
+        mb_rg_id = next((r.deezer_album_id for r in ordered_rows if r.deezer_album_id), "")
         albums.append(
             {
                 "key": f"{ident_part}::{artist_part}",
                 "album": album_title,
                 "artist": getattr(first, "album_artist", "") or _primary_artist(first.artist) or first.artist,
-                "mb_release_group_id": mb_rg_id,
+                "deezer_album_id": mb_rg_id,
                 "album_type": album_type or "album",
                 "cover": cover,
                 "cover_url": cover_url,
@@ -1013,7 +1013,7 @@ def _redownload(services, kind: str, ident: str, jobs: list[Job], *, allow_upgra
             else None
         )
         job = services.worker.submit(
-            song.video_id or synthetic_mb_id(song.artist, song.title),
+            song.video_id or synthetic_dz_id(song.artist, song.title),
             song.artist,
             song.title,
             source="library",
@@ -1121,7 +1121,7 @@ class AddTrackRequest(BaseModel):
     artist: str = ""
     album: str | None = None
     album_type: str | None = None
-    mb_release_group_id: str | None = None
+    deezer_album_id: str | None = None
     video_id: str | None = None
     recording_id: str | None = None
     cover_url: str | None = None
@@ -1167,13 +1167,13 @@ def _bookmark_deezer_tracks(
     added = []
     for tr in fetched:
         tr_artist = tr.artist or fallback_artist
-        tr_vid = synthetic_mb_id(tr_artist, tr.title, tr.recording_id)
+        tr_vid = synthetic_dz_id(tr_artist, tr.title, tr.recording_id)
         song = services.library.add_to_library(
             tr_artist,
             tr.title,
             album=tr.album or album_name or None,
             album_type=tr.album_type or album_type,
-            mb_release_group_id=tr.rg_id or rg_id or None,
+            deezer_album_id=tr.rg_id or rg_id or None,
             video_id=tr_vid,
             cover_url=tr.cover_url or cover_url,
             track_number=tr.track_number,
@@ -1204,13 +1204,13 @@ def add_library_track(request: Request, body: AddTrackRequest):
     if not artist or not title:
         raise HTTPException(status_code=400, detail="Artist and title are required")
     services = get_services(request)
-    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, title, body.recording_id)
+    video_id = (body.video_id or "").strip() or synthetic_dz_id(artist, title, body.recording_id)
     song = services.library.add_to_library(
         artist,
         title,
         album=body.album or None,
         album_type=body.album_type or None,
-        mb_release_group_id=body.mb_release_group_id or None,
+        deezer_album_id=body.deezer_album_id or None,
         video_id=video_id,
         cover_url=body.cover_url or None,
         track_number=body.track_number,
@@ -1247,14 +1247,14 @@ def add_library_album(request: Request, body: AddAlbumRequest):
             tr_title = tr.title.strip()
             if not tr_artist or not tr_title:
                 continue
-            tr_vid = (tr.video_id or "").strip() or synthetic_mb_id(tr_artist, tr_title, tr.recording_id)
+            tr_vid = (tr.video_id or "").strip() or synthetic_dz_id(tr_artist, tr_title, tr.recording_id)
             added.append(
                 services.library.add_to_library(
                     tr_artist,
                     tr_title,
                     album=album_name or None,
                     album_type=album_type,
-                    mb_release_group_id=body.rg_id or None,
+                    deezer_album_id=body.rg_id or None,
                     video_id=tr_vid,
                     cover_url=cover_url,
                     track_number=tr.track_number,
@@ -1289,10 +1289,9 @@ def sync_album_from_deezer(request: Request, body: SyncAlbumRequest):
             candidates = services.deezer.search_albums(f"{artist_query} {album_query}".strip(), limit=10)
         except DeezerError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        want_album = normalize(album_query)
         want_artist = normalize(artist_query)
         for cand in candidates:
-            if normalize(cand.title) != want_album:
+            if not albums_match(cand.title, album_query):
                 continue
             cand_artist = normalize(cand.artist)
             if not want_artist or cand_artist == want_artist or want_artist in cand_artist or cand_artist in want_artist:
@@ -1373,7 +1372,7 @@ def check_artist_releases(request: Request, artist: str = ""):
 
     if mbid is not None:
         all_songs = services.library.list_songs()
-        library_rgs = {s.mb_release_group_id for s in all_songs if s.mb_release_group_id}
+        library_rgs = {s.deezer_album_id for s in all_songs if s.deezer_album_id}
         album_artists: dict[str, list[tuple[str, str]]] = {}
         title_artists: dict[str, list[tuple[str, str]]] = {}
         for s in all_songs:

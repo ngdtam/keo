@@ -179,9 +179,9 @@ def test_build_yt_dlp_args_supports_artist_subfolder_template(tmp_path):
     assert out_arg == str(music_dir / "Low G" / "An Thần.%(ext)s")
 
 
-def test_build_yt_dlp_args_uses_ytsearch_for_synthetic_mb_id(tmp_path):
+def test_build_yt_dlp_args_uses_ytsearch_for_synthetic_dz_id(tmp_path):
     music_dir = tmp_path / "music"
-    assert build_yt_dlp_args("mb:rec1", "Artist", "Title", music_dir)[-1] == "ytsearch1:Artist - Title"
+    assert build_yt_dlp_args("dz:rec1", "Artist", "Title", music_dir)[-1] == "ytsearch1:Artist - Title"
     assert build_yt_dlp_args("dz:998877", "Artist", "Title", music_dir)[-1] == "ytsearch1:Artist - Title"
 
 

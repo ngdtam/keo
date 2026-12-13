@@ -713,7 +713,7 @@ def test_redownload_missing_queues_bookmarked_songs(logged_in, library, spotdl, 
         "Bookmarked Track",
         album="Bookmarked Album",
         album_type="Album",
-        mb_release_group_id="rg_bm",
+        deezer_album_id="rg_bm",
         cover_url="https://cover.example/bm.jpg",
     )
 
@@ -957,7 +957,7 @@ def test_library_routes_singles_to_non_albums_and_full_albums_to_albums(logged_i
             f"Single Track {i}",
             album="Two Track Single",
             album_type="single",
-            mb_release_group_id="rg_single",
+            deezer_album_id="rg_single",
         )
     for i in range(1, 5):
         library.add_to_library(
@@ -965,7 +965,7 @@ def test_library_routes_singles_to_non_albums_and_full_albums_to_albums(logged_i
             f"Album Track {i}",
             album="Full Album",
             album_type="album",
-            mb_release_group_id="rg_album",
+            deezer_album_id="rg_album",
         )
 
     res = logged_in.get("/api/library")
@@ -982,7 +982,7 @@ def test_library_routes_singles_to_non_albums_and_full_albums_to_albums(logged_i
 
 
 def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, library, musicbrainz):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
 
     track_res = logged_in.post(
         "/api/library/tracks",
@@ -991,7 +991,7 @@ def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, librar
             "artists": ["Artist One"],
             "album": "Single Release",
             "album_type": "single",
-            "mb_release_group_id": "rg_s1",
+            "deezer_album_id": "rg_s1",
             "cover_url": "https://coverartarchive.org/release-group/rg_s1/front-250",
         },
     )
@@ -1000,7 +1000,7 @@ def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, librar
     assert track_res.json()["song"]["audio_path"] is None
 
     musicbrainz.release_tracks["rg_1989"] = [
-        MBTrack(
+        DeezerTrack(
             recording_id=f"rec{i}",
             title=f"Track {i}",
             artist="Taylor Swift",
@@ -1026,13 +1026,13 @@ def test_add_to_library_tracks_and_albums_without_queuing_jobs(logged_in, librar
 
 
 def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, musicbrainz):
-    from keo.deezer import MBTrack, ReleaseGroup
+    from keo.deezer import DeezerTrack, DeezerAlbum
 
     musicbrainz.artists["taylor swift"] = (
         "mbid_ts",
         "Taylor Swift",
         [
-            ReleaseGroup(
+            DeezerAlbum(
                 rg_id="rg_1989",
                 title="1989",
                 artist="Taylor Swift",
@@ -1043,7 +1043,7 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
         ],
     )
     musicbrainz.release_tracks["rg_1989"] = [
-        MBTrack(
+        DeezerTrack(
             recording_id="rec1",
             title="Blank Space",
             artist="Taylor Swift",
@@ -1054,7 +1054,7 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
             track_count=2,
             cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
         ),
-        MBTrack(
+        DeezerTrack(
             recording_id="rec2",
             title="Style",
             artist="Taylor Swift",
@@ -1066,8 +1066,8 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
             cover_url="https://coverartarchive.org/release-group/rg_1989/front-250",
         ),
     ]
-    bookmarked = library.add_to_library("Taylor Swift", "Blank Space", album="1989", mb_release_group_id="rg_1989")
-    library.enqueue("mb:rec2", "Taylor Swift", "Style", source="manual")
+    bookmarked = library.add_to_library("Taylor Swift", "Blank Space", album="1989", deezer_album_id="rg_1989")
+    library.enqueue("dz:rec2", "Taylor Swift", "Style", source="manual")
 
     art_res = logged_in.get("/api/library/artist-check?artist=Taylor%20Swift")
     assert art_res.status_code == 200
@@ -1084,9 +1084,9 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
         "art_hth",
         "HIEUTHUHAI",
         [
-            ReleaseGroup("rg_alb", "Ai Cũng Phải Bắt Đầu Từ Đâu Đó", "HIEUTHUHAI", "Album", "2023-10-16", ""),
-            ReleaseGroup("rg_single", "Ngủ Một Mình", "HIEUTHUHAI", "Single", "2022-11-18", ""),
-            ReleaseGroup("rg_missing", "Chưa Có Trong Thư Viện", "HIEUTHUHAI", "Single", "2024-01-01", ""),
+            DeezerAlbum("rg_alb", "Ai Cũng Phải Bắt Đầu Từ Đâu Đó", "HIEUTHUHAI", "Album", "2023-10-16", ""),
+            DeezerAlbum("rg_single", "Ngủ Một Mình", "HIEUTHUHAI", "Single", "2022-11-18", ""),
+            DeezerAlbum("rg_missing", "Chưa Có Trong Thư Viện", "HIEUTHUHAI", "Single", "2024-01-01", ""),
         ],
     )
     library.add_to_library("HIEUTHUHAI", "Exit Sign", album="Ai Cũng Phải Bắt Đầu Từ Đâu Đó")
@@ -1123,10 +1123,10 @@ def test_artist_check_musicbrainz_and_release_group_tracks(logged_in, library, m
     assert rg_res_owned.json()["tracks"][0]["owned"] is True
 
 
-def test_bookmark_track_and_album_assign_synthetic_mb_id_and_download_bookmarked_video(logged_in, library, musicbrainz):
-    from keo.deezer import MBTrack, synthetic_mb_id
+def test_bookmark_track_and_album_assign_synthetic_dz_id_and_download_bookmarked_video(logged_in, library, musicbrainz):
+    from keo.deezer import DeezerTrack, synthetic_dz_id
 
-    # 1. Bookmarking a single track with recording_id stores mb:<recording_id>
+    # 1. Bookmarking a single track with recording_id stores dz:<recording_id>
     res = logged_in.post(
         "/api/library/tracks",
         json={
@@ -1135,30 +1135,30 @@ def test_bookmark_track_and_album_assign_synthetic_mb_id_and_download_bookmarked
             "recording_id": "rec-track-1",
             "album": "Album One",
             "album_type": "album",
-            "mb_release_group_id": "rg-one",
+            "deezer_album_id": "rg-one",
             "cover_url": "https://cover.example/one.jpg",
         },
     )
     assert res.status_code == 200
-    assert res.json()["song"]["video_id"] == "mb:rec-track-1"
+    assert res.json()["song"]["video_id"] == "dz:rec-track-1"
 
-    # 2. Bookmarking without recording_id stores deterministic synthetic_mb_id
+    # 2. Bookmarking without recording_id stores deterministic synthetic_dz_id
     res2 = logged_in.post(
         "/api/library/tracks",
         json={"title": "Track Two", "artist": "Artist One"},
     )
     assert res2.status_code == 200
-    assert res2.json()["song"]["video_id"] == synthetic_mb_id("Artist One", "Track Two")
+    assert res2.json()["song"]["video_id"] == synthetic_dz_id("Artist One", "Track Two")
 
     # 3. Downloading a bookmarked track by /api/library/video/{id}/download queues instead of 404
-    dl = logged_in.post("/api/library/video/mb:rec-track-1/download")
+    dl = logged_in.post("/api/library/video/dz:rec-track-1/download")
     assert dl.status_code == 200
-    assert dl.json()["job"]["video_id"] == "mb:rec-track-1"
+    assert dl.json()["job"]["video_id"] == "dz:rec-track-1"
     assert dl.json()["job"]["status"] == "queued"
 
-    # 4. Bookmarking an album via rg_id assigns mb:<recording_id> to each fetched track
+    # 4. Bookmarking an album via rg_id assigns dz:<recording_id> to each fetched track
     musicbrainz.release_tracks["rg-two"] = [
-        MBTrack(
+        DeezerTrack(
             recording_id="rec-a1",
             title="Song A",
             artist="Artist Two",
@@ -1175,7 +1175,7 @@ def test_bookmark_track_and_album_assign_synthetic_mb_id_and_download_bookmarked
         json={"rg_id": "rg-two", "album": "Album Two", "artist": "Artist Two"},
     )
     assert alb.status_code == 200
-    assert alb.json()["tracks"][0]["video_id"] == "mb:rec-a1"
+    assert alb.json()["tracks"][0]["video_id"] == "dz:rec-a1"
 
 
 def test_redownload_preserves_v10_album_metadata(logged_in, library, tmp_path):
@@ -1184,15 +1184,15 @@ def test_redownload_preserves_v10_album_metadata(logged_in, library, tmp_path):
         "Style",
         album="1989",
         album_type="album",
-        mb_release_group_id="rg_1989",
-        video_id="mb:rec-style",
+        deezer_album_id="rg_1989",
+        video_id="dz:rec-style",
         cover_url="https://cover.example/1989.jpg",
     )
-    library.mark_owned("mb:rec-style", "Taylor Swift", "Style", "sp-style")
+    library.mark_owned("dz:rec-style", "Taylor Swift", "Style", "sp-style")
     audio = tmp_path / "music" / "Taylor Swift - Style.opus"
     audio.write_bytes(b"old-audio")
     library.set_audio_path("sp-style", str(audio))
-    job = library.enqueue("mb:rec-style", "Taylor Swift", "Style", source="library", spotify_id="sp-style")
+    job = library.enqueue("dz:rec-style", "Taylor Swift", "Style", source="library", spotify_id="sp-style")
     library.finish(job.id, ok=True)
 
     # Bulk redownload (upgrade) moves file to recycle, clears audio_path, and preserves album metadata
@@ -1206,7 +1206,7 @@ def test_redownload_preserves_v10_album_metadata(logged_in, library, tmp_path):
     assert preserved.audio_path is None
     assert preserved.album == "1989"
     assert preserved.album_type == "album"
-    assert preserved.mb_release_group_id == "rg_1989"
+    assert preserved.deezer_album_id == "rg_1989"
     assert preserved.cover_url == "https://cover.example/1989.jpg"
 
 
@@ -1217,15 +1217,15 @@ def test_group_albums_groups_multi_artist_release_group_together(logged_in, libr
             f"Track {i}",
             album="Various Compilation",
             album_type="album",
-            mb_release_group_id="rg-multi",
-            video_id=f"mb:rec-multi-{i}",
+            deezer_album_id="rg-multi",
+            video_id=f"dz:rec-multi-{i}",
             cover_url="https://cover.example/multi.jpg",
         )
     res = logged_in.get("/api/library")
     assert res.status_code == 200
     data = res.json()
     assert len(data["albums"]) == 1
-    assert data["albums"][0]["mb_release_group_id"] == "rg-multi"
+    assert data["albums"][0]["deezer_album_id"] == "rg-multi"
     assert data["albums"][0]["track_count"] == 4
     assert data["non_album_count"] == 0
 
@@ -1259,8 +1259,8 @@ def test_album_type_routing_bookmarked_badge_and_track_order(logged_in, library)
         "Track Two",
         album="Tron EP",
         album_type="ep",
-        mb_release_group_id="rg-ep",
-        video_id="mb:ep-2",
+        deezer_album_id="rg-ep",
+        video_id="dz:ep-2",
         track_number=2,
         disc_number=1,
     )
@@ -1269,8 +1269,8 @@ def test_album_type_routing_bookmarked_badge_and_track_order(logged_in, library)
         "Track One",
         album="Tron EP",
         album_type="ep",
-        mb_release_group_id="rg-ep",
-        video_id="mb:ep-1",
+        deezer_album_id="rg-ep",
+        video_id="dz:ep-1",
         track_number=1,
         disc_number=1,
     )
@@ -1281,12 +1281,12 @@ def test_album_type_routing_bookmarked_badge_and_track_order(logged_in, library)
             f"Remix {i}",
             album="Maxi Single",
             album_type="single",
-            mb_release_group_id="rg-single",
-            video_id=f"mb:s-{i}",
+            deezer_album_id="rg-single",
+            video_id=f"dz:s-{i}",
             track_number=i,
         )
     # Failed job row -> red "Missing", while bookmarked-only -> blue "Bookmarked"
-    job = library.enqueue("mb:s-1", "Single Artist", "Remix 1", source="library")
+    job = library.enqueue("dz:s-1", "Single Artist", "Remix 1", source="library")
     library.finish(job.id, ok=False, error="boom")
 
     res = logged_in.get("/api/library")
@@ -1313,9 +1313,9 @@ def test_collect_rows_merges_mid_download_spotify_candidate_with_bookmarked_song
         "Tim Em",
         album="Tim Em",
         album_type="single",
-        video_id="mb:dz-1",
+        video_id="dz:dz-1",
     )
-    job = library.enqueue("mb:dz-1", "Hngle", "Tim Em", source="manual")
+    job = library.enqueue("dz:dz-1", "Hngle", "Tim Em", source="manual")
     library.set_candidate(job.id, "https://open.spotify.com/track/sp-hngle", "sp-hngle")
 
     res = logged_in.get("/api/library")
@@ -1334,9 +1334,9 @@ def test_queued_and_running_jobs_not_counted_as_missing_and_detail_keeps_jobs(lo
         "Tim Em",
         album="Tim Em",
         album_type="single",
-        video_id="mb:dz-1",
+        video_id="dz:dz-1",
     )
-    job = library.enqueue("mb:dz-1", "Hngle", "Tim Em", source="library")
+    job = library.enqueue("dz:dz-1", "Hngle", "Tim Em", source="library")
     library.set_candidate(job.id, "https://open.spotify.com/track/sp-hngle", "sp-hngle")
 
     lib_data = logged_in.get("/api/library").json()
@@ -1346,7 +1346,7 @@ def test_queued_and_running_jobs_not_counted_as_missing_and_detail_keeps_jobs(lo
     dash_data = logged_in.get("/api/dashboard").json()
     assert dash_data["missing_count"] == 0
 
-    detail = logged_in.get("/api/library/video/mb:dz-1")
+    detail = logged_in.get("/api/library/video/dz:dz-1")
     assert detail.status_code == 200
     assert len(detail.json()["jobs"]) == 1
     assert detail.json()["song"]["label"] == "queued"
@@ -1360,7 +1360,7 @@ def test_group_albums_merges_local_tracks_into_bookmarked_release_group_and_keep
     f2 = music / "Dương Domic - Tràn Bộ Nhớ.m4a"
     f2.write_bytes(b"b")
 
-    # 2 local scanned files without mb_release_group_id or album_type
+    # 2 local scanned files without deezer_album_id or album_type
     s1 = library.upsert_scanned_song("Dương Domic", "Mất Kết Nối", str(f1))
     library.set_audio_cache(s1.id, audio_path=str(f1), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="Dữ Liệu Quý")
     s2 = library.upsert_scanned_song("Dương Domic", "Tràn Bộ Nhớ", str(f2))
@@ -1372,16 +1372,16 @@ def test_group_albums_merges_local_tracks_into_bookmarked_release_group_and_keep
         "Pin Dự Phòng",
         album="Dữ Liệu Quý",
         album_type="ep",
-        mb_release_group_id="971756071",
-        video_id="mb:3991289901",
+        deezer_album_id="971756071",
+        video_id="dz:3991289901",
     )
     library.add_to_library(
         "Dương Domic",
         "Chập Chờn",
         album="Dữ Liệu Quý",
         album_type="ep",
-        mb_release_group_id="971756071",
-        video_id="mb:3991289881",
+        deezer_album_id="971756071",
+        video_id="dz:3991289881",
     )
 
     # Plus a separate 2-track local EP without album_type or rg_id
@@ -1407,7 +1407,7 @@ def test_group_albums_merges_local_tracks_into_bookmarked_release_group_and_keep
 
 
 def test_sync_album_from_deezer_matches_local_album_and_avoids_featured_artist_dupes(logged_in, library, musicbrainz, tmp_path):
-    from keo.deezer import MBTrack, ReleaseGroup
+    from keo.deezer import DeezerTrack, DeezerAlbum
 
     music = tmp_path / "music"
     music.mkdir(parents=True, exist_ok=True)
@@ -1422,7 +1422,7 @@ def test_sync_album_from_deezer_matches_local_album_and_avoids_featured_artist_d
     library.set_audio_cache(s2.id, audio_path=str(f2), mtime=1.0, size=1, card="M4A", details=(), has_cover=False, album="BẬT NÓ LÊN")
 
     musicbrainz.albums = [
-        ReleaseGroup(
+        DeezerAlbum(
             rg_id="dz-bat-no-len",
             title="Bật Nó Lên",
             artist="SOOBIN",
@@ -1432,10 +1432,10 @@ def test_sync_album_from_deezer_matches_local_album_and_avoids_featured_artist_d
         )
     ]
     musicbrainz.release_tracks["dz-bat-no-len"] = [
-        MBTrack("t1", "Intro", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 1, 4, "https://cover.example/bnl.jpg"),
-        MBTrack("t2", "giá như", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 2, 4, "https://cover.example/bnl.jpg"),
-        MBTrack("t3", "Ai Mà Biết Được (feat. tlinh)", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 3, 4, "https://cover.example/bnl.jpg"),
-        MBTrack("t4", "Bật Nó Lên", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 4, 4, "https://cover.example/bnl.jpg"),
+        DeezerTrack("t1", "Intro", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 1, 4, "https://cover.example/bnl.jpg"),
+        DeezerTrack("t2", "giá như", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 2, 4, "https://cover.example/bnl.jpg"),
+        DeezerTrack("t3", "Ai Mà Biết Được (feat. tlinh)", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 3, 4, "https://cover.example/bnl.jpg"),
+        DeezerTrack("t4", "Bật Nó Lên", "SOOBIN", "Bật Nó Lên", "dz-bat-no-len", "album", 4, 4, "https://cover.example/bnl.jpg"),
     ]
 
     res = logged_in.post("/api/library/albums/sync", json={"album": "BẬT NÓ LÊN", "artist": "SOOBIN"})
@@ -1562,17 +1562,17 @@ def test_album_grouping_uses_album_artist_and_trims_payload_with_fts(logged_in, 
 
 
 def test_release_group_tracks_disc_number_and_json_library_actions(logged_in, library, musicbrainz, tmp_path):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
 
     musicbrainz.release_tracks["rg_disc"] = [
-        MBTrack("r1", "Disc 2 Opener", "Artist", "Double LP", "rg_disc", "Album", 1, 2, "https://c/1.jpg", disc_number=2),
+        DeezerTrack("r1", "Disc 2 Opener", "Artist", "Double LP", "rg_disc", "Album", 1, 2, "https://c/1.jpg", disc_number=2),
     ]
     rg_res = logged_in.get("/api/library/release-group/rg_disc/tracks")
     assert rg_res.status_code == 200
     assert rg_res.json()["tracks"][0]["disc_number"] == 2
 
     # JSON redownload-missing & link endpoints
-    library.add_to_library("Bookmarked", "Song", video_id="mb:s1")
+    library.add_to_library("Bookmarked", "Song", video_id="dz:s1")
     miss = logged_in.post("/api/library/redownload-missing")
     assert miss.status_code == 200
     assert miss.json()["queued"] == 1
@@ -1592,13 +1592,13 @@ def test_release_group_tracks_disc_number_and_json_library_actions(logged_in, li
 def test_sync_album_by_rg_id_prefers_deezer_title_and_avoids_dupes_on_drifted_album(
     logged_in, library, musicbrainz, tmp_path
 ):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
 
     music = tmp_path / "music"
     music.mkdir(parents=True, exist_ok=True)
     for idx, (artist, title, alb, trk, vid) in enumerate(
         (
-            ("SOOBIN", "Heyyy", "Heyyy", 1, "mb:t1"),
+            ("SOOBIN", "Heyyy", "Heyyy", 1, "dz:t1"),
             ("SOOBIN", "giá như", "BẬT NÓ LÊN", 5, "Kx4dmjbOaSU"),
             ("SOOBIN, tlinh", "Ai Mà Biết Được (feat. tlinh)", "BẬT NÓ LÊN", 6, "I6rzjkFVtqM"),
         ),
@@ -1607,14 +1607,14 @@ def test_sync_album_by_rg_id_prefers_deezer_title_and_avoids_dupes_on_drifted_al
         f = music / f"s{idx}.m4a"
         f.write_bytes(b"a")
         s = library.add_to_library(
-            artist, title, album=alb, album_type="album", mb_release_group_id="847776962", video_id=vid, track_number=trk
+            artist, title, album=alb, album_type="album", deezer_album_id="847776962", video_id=vid, track_number=trk
         )
         library.set_audio_cache(s.id, audio_path=str(f), mtime=1.0, size=1, card="AAC", details=(), has_cover=False)
 
     musicbrainz.release_tracks["847776962"] = [
-        MBTrack("t1", "Heyyy", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 8, 9, ""),
-        MBTrack("t5", "giá như", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 5, 9, ""),
-        MBTrack("t6", "Ai Mà Biết Được (feat. tlinh)", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 6, 9, ""),
+        DeezerTrack("t1", "Heyyy", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 8, 9, ""),
+        DeezerTrack("t5", "giá như", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 5, 9, ""),
+        DeezerTrack("t6", "Ai Mà Biết Được (feat. tlinh)", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 6, 9, ""),
     ]
 
     res = logged_in.post(
@@ -1644,8 +1644,8 @@ def test_collect_rows_merges_finished_job_under_different_video_id(logged_in, li
         "DANCING IN THE DARK",
         album="BẬT NÓ LÊN",
         album_type="album",
-        mb_release_group_id="847776962",
-        video_id="mb:3630989572",
+        deezer_album_id="847776962",
+        video_id="dz:3630989572",
         track_number=2,
     )
     library.set_audio_cache(song.id, audio_path=str(audio), mtime=1.0, size=1, card="AAC", details=(), has_cover=False)
@@ -1655,7 +1655,7 @@ def test_collect_rows_merges_finished_job_under_different_video_id(logged_in, li
 
     data = logged_in.get("/api/library?view=all").json()
     assert len(data["rows"]) == 1
-    assert data["rows"][0]["ident"] == "mb:3630989572"
+    assert data["rows"][0]["ident"] == "dz:3630989572"
     assert data["non_album_rows"] == []
 
 
@@ -1666,8 +1666,8 @@ def test_group_albums_promotes_mistagged_single_with_more_than_six_tracks(logged
             f"Track {i}",
             album="Từng Ngày Như Mãi Mãi",
             album_type="single",
-            mb_release_group_id="675589651",
-            video_id=f"mb:btl-{i}",
+            deezer_album_id="675589651",
+            video_id=f"dz:btl-{i}",
             track_number=i,
         )
 
@@ -1792,7 +1792,7 @@ def test_library_stream_supports_byte_ranges_and_sse_events(logged_in, library, 
 def test_sync_album_from_deezer_stamps_tags_on_existing_files_and_skips_bookmarked(
     logged_in, library, musicbrainz, tmp_path, monkeypatch
 ):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
 
     music = tmp_path / "music"
     music.mkdir(parents=True, exist_ok=True)
@@ -1804,8 +1804,8 @@ def test_sync_album_from_deezer_stamps_tags_on_existing_files_and_skips_bookmark
         "Heyyy",
         album="Heyyy",
         album_type="album",
-        mb_release_group_id="847776962",
-        video_id="mb:t1",
+        deezer_album_id="847776962",
+        video_id="dz:t1",
         track_number=1,
         disc_number=1,
     )
@@ -1818,8 +1818,8 @@ def test_sync_album_from_deezer_stamps_tags_on_existing_files_and_skips_bookmark
         )
 
     musicbrainz.release_tracks["847776962"] = [
-        MBTrack("t1", "Heyyy", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 8, 9, ""),
-        MBTrack("t2", "Luật Anh", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 9, 9, ""),
+        DeezerTrack("t1", "Heyyy", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 8, 9, ""),
+        DeezerTrack("t2", "Luật Anh", "SOOBIN", "BẬT NÓ LÊN", "847776962", "album", 9, 9, ""),
     ]
 
     stamped = []
@@ -1867,19 +1867,19 @@ def test_library_filtered_counts_scope_to_artist_and_query(logged_in, library, t
 
     # Artist A: 1 album (1 owned, 1 missing) + 1 non-album missing
     s1 = library.add_to_library(
-        "Artist A", "Track 1", album="Debut", album_type="album", video_id="mb:a1"
+        "Artist A", "Track 1", album="Debut", album_type="album", video_id="dz:a1"
     )
     library.set_audio_cache(
         s1.id, audio_path=str(f1), mtime=1.0, size=1024, card="MP3 · 320 kbps", details=(), has_cover=False, album="Debut"
     )
     library.add_to_library(
-        "Artist A", "Track 1b", album="Debut", album_type="album", video_id="mb:a2"
+        "Artist A", "Track 1b", album="Debut", album_type="album", video_id="dz:a2"
     )
-    library.add_to_library("Artist A", "Loose Single", video_id="mb:a3")
+    library.add_to_library("Artist A", "Loose Single", video_id="dz:a3")
 
     # Artist B: 1 album (1 owned)
     s2 = library.add_to_library(
-        "Artist B", "Track 2", album="Other LP", album_type="album", video_id="mb:b1"
+        "Artist B", "Track 2", album="Other LP", album_type="album", video_id="dz:b1"
     )
     library.set_audio_cache(
         s2.id, audio_path=str(f2), mtime=1.0, size=2048, card="AAC · 256 kbps", details=(), has_cover=False, album="Other LP"
@@ -1922,25 +1922,25 @@ def test_library_sort_order_and_completion_sort(logged_in, library, tmp_path):
 
     # Zero: 0/3 (0%)
     for i in range(1, 4):
-        library.add_to_library("Zeta", f"Z{i}", album="Zero Album", album_type="album", video_id=f"mb:z{i}")
+        library.add_to_library("Zeta", f"Z{i}", album="Zero Album", album_type="album", video_id=f"dz:z{i}")
 
     # Half: 1/2 (50%)
-    sh = library.add_to_library("Mid", "M1", album="Half Album", album_type="album", video_id="mb:m1")
+    sh = library.add_to_library("Mid", "M1", album="Half Album", album_type="album", video_id="dz:m1")
     library.set_audio_cache(sh.id, audio_path=str(f_half), mtime=1.0, size=2048, card="MP3", details=(), has_cover=False, album="Half Album")
-    library.add_to_library("Mid", "M2", album="Half Album", album_type="album", video_id="mb:m2")
+    library.add_to_library("Mid", "M2", album="Half Album", album_type="album", video_id="dz:m2")
 
     # Full: 2/2 (100%)
-    sf1 = library.add_to_library("Alpha", "A1", album="Full Album", album_type="album", video_id="mb:f1")
+    sf1 = library.add_to_library("Alpha", "A1", album="Full Album", album_type="album", video_id="dz:f1")
     library.set_audio_cache(sf1.id, audio_path=str(f_full1), mtime=1.0, size=1024, card="MP3", details=(), has_cover=False, album="Full Album")
-    sf2 = library.add_to_library("Alpha", "A2", album="Full Album", album_type="album", video_id="mb:f2")
+    sf2 = library.add_to_library("Alpha", "A2", album="Full Album", album_type="album", video_id="dz:f2")
     library.set_audio_cache(sf2.id, audio_path=str(f_full2), mtime=1.0, size=3072, card="MP3", details=(), has_cover=False, album="Full Album")
 
     # Non-album tracks for row sort tests
-    sn1 = library.add_to_library("Beta", "Small Song", video_id="mb:na1")
+    sn1 = library.add_to_library("Beta", "Small Song", video_id="dz:na1")
     library.set_audio_cache(sn1.id, audio_path=str(f_full1), mtime=1.0, size=1024, card="MP3", details=(), has_cover=False)
-    sn2 = library.add_to_library("Gamma", "Big Song", video_id="mb:na2")
+    sn2 = library.add_to_library("Gamma", "Big Song", video_id="dz:na2")
     library.set_audio_cache(sn2.id, audio_path=str(f_full2), mtime=1.0, size=3072, card="MP3", details=(), has_cover=False)
-    library.add_to_library("Delta", "Missing Song", video_id="mb:na3")
+    library.add_to_library("Delta", "Missing Song", video_id="dz:na3")
 
     comp_asc = logged_in.get("/api/library?view=albums&sort=completion&order=asc").json()
     assert comp_asc["order"] == "asc"
@@ -1978,18 +1978,18 @@ def test_library_artists_view_aggregates_and_trims_payload(logged_in, library, t
 
     # Alpha album with featured artist on track 2 (album_artist='Alpha')
     s1 = library.add_to_library(
-        "Alpha", "Intro", album="First LP", album_type="album", video_id="mb:al1", cover_url="https://img/alpha.jpg"
+        "Alpha", "Intro", album="First LP", album_type="album", video_id="dz:al1", cover_url="https://img/alpha.jpg"
     )
     library.set_audio_cache(s1.id, audio_path=str(f1), mtime=1.0, size=1500, card="MP3", details=(), has_cover=False, album="First LP", album_artist="Alpha")
     library.add_to_library(
-        "Alpha, Guest", "Collab", album="First LP", album_type="album", video_id="mb:al2"
+        "Alpha, Guest", "Collab", album="First LP", album_type="album", video_id="dz:al2"
     )
     # Alpha non-album track on disk
-    s3 = library.add_to_library("Alpha", "Standalone", video_id="mb:al3")
+    s3 = library.add_to_library("Alpha", "Standalone", video_id="dz:al3")
     library.set_audio_cache(s3.id, audio_path=str(f2), mtime=1.0, size=2500, card="MP3", details=(), has_cover=False)
 
     # Beta missing single
-    library.add_to_library("Beta", "Single", video_id="mb:be1")
+    library.add_to_library("Beta", "Single", video_id="dz:be1")
 
     res = logged_in.get("/api/library?view=artists")
     assert res.status_code == 200
@@ -2017,7 +2017,7 @@ def test_library_artists_view_aggregates_and_trims_payload(logged_in, library, t
 
 
 def test_release_group_tracks_matches_multi_artist_owned_song(logged_in, library, musicbrainz):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
 
     owned = library.add_to_library(
         "TeuYungBoy, BIG WIND, DONAL",
@@ -2028,7 +2028,7 @@ def test_release_group_tracks_matches_multi_artist_owned_song(logged_in, library
     library.set_song_audio_path(owned.id, "/music/TeuYungBoy, BIG WIND, DONAL - ĐOÁ HOA.m4a")
 
     musicbrainz.release_tracks["rg_dh"] = [
-        MBTrack("rec_dh", "ĐOÁ HOA", "TeuYungBoy", "ĐOÁ HOA", "rg_dh", "single", 1, 1, ""),
+        DeezerTrack("rec_dh", "ĐOÁ HOA", "TeuYungBoy", "ĐOÁ HOA", "rg_dh", "single", 1, 1, ""),
     ]
     res = logged_in.get("/api/library/release-group/rg_dh/tracks")
     assert res.status_code == 200
@@ -2050,7 +2050,7 @@ def test_collect_rows_does_not_surface_orphan_mv_job_when_song_swapped_to_offici
         "MỘNG YU",
         album="MỘNGMEE",
         album_type="ep",
-        mb_release_group_id="621845591",
+        deezer_album_id="621845591",
         video_id="iLVEfrRzPrk",
         track_number=1,
     )

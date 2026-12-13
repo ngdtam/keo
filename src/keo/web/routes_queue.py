@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from keo.catalog import CatalogError
-from keo.deezer import synthetic_mb_id
+from keo.deezer import synthetic_dz_id
 from keo.history import run_pull, sync_followed_artists, sync_watched_playlists
 from keo.library import Job
 from keo.match import clean_title
@@ -59,7 +59,7 @@ def queued(job: Job | None) -> dict:
 
 def _submit_download_item(services, body: DownloadRequest) -> Job | None:
     artist = ", ".join(a for a in body.artists if a)
-    video_id = (body.video_id or "").strip() or synthetic_mb_id(artist, body.title, body.recording_id)
+    video_id = (body.video_id or "").strip() or synthetic_dz_id(artist, body.title, body.recording_id)
     return services.worker.submit(
         video_id,
         artist,

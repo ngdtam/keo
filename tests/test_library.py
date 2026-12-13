@@ -263,7 +263,7 @@ def test_fresh_db_sets_user_version_and_columns(tmp_path):
     assert version == LATEST_VERSION
     assert {
         "audio_mtime", "audio_size", "audio_card", "audio_details", "has_cover",
-        "album", "mb_release_group_id", "cover_url", "album_type",
+        "album", "deezer_album_id", "cover_url", "album_type",
     } <= cols
 
 
@@ -365,7 +365,7 @@ def test_migrates_v9_db_to_v10_preserving_rows(tmp_path):
     songs = lib.list_songs()
     assert len(songs) == 1
     assert songs[0].album == "Old Album"
-    assert songs[0].mb_release_group_id is None
+    assert songs[0].deezer_album_id is None
     assert songs[0].cover_url is None
     assert songs[0].album_type is None
     assert songs[0].track_number is None
@@ -384,7 +384,7 @@ def test_add_to_library_inserts_and_deduplicates(library):
     assert first.audio_path is None
     assert first.album == "1989"
     assert first.album_type is None
-    assert first.mb_release_group_id is None
+    assert first.deezer_album_id is None
     assert first.cover_url is None
 
     # Set an audio_path to verify calling add_to_library again does not clear it
@@ -403,7 +403,7 @@ def test_add_to_library_inserts_and_deduplicates(library):
         "blank space",
         album="1989",
         album_type="Album",
-        mb_release_group_id="rg1",
+        deezer_album_id="rg1",
         video_id="v123",
         cover_url="https://cover.example/1.jpg",
     )
@@ -413,7 +413,7 @@ def test_add_to_library_inserts_and_deduplicates(library):
     assert second.audio_path == "/music/Taylor Swift - Blank Space.mp3"
     assert second.album == "1989"
     assert second.album_type == "Album"
-    assert second.mb_release_group_id == "rg1"
+    assert second.deezer_album_id == "rg1"
     assert second.video_id == "v123"
     assert second.cover_url == "https://cover.example/1.jpg"
 
@@ -448,18 +448,18 @@ def test_mark_owned_updates_bookmarked_song_in_place(library):
         "Title",
         album="1989",
         album_type="Album",
-        mb_release_group_id="rg1",
+        deezer_album_id="rg1",
         cover_url="https://cover.example/1.jpg",
     )
-    library.mark_owned("mb:rec1", "Artist", "Title", "sp123")
+    library.mark_owned("dz:rec1", "Artist", "Title", "sp123")
     songs = library.list_songs()
     assert len(songs) == 1
     song = songs[0]
     assert song.spotify_id == "sp123"
-    assert song.video_id == "mb:rec1"
+    assert song.video_id == "dz:rec1"
     assert song.album == "1989"
     assert song.album_type == "Album"
-    assert song.mb_release_group_id == "rg1"
+    assert song.deezer_album_id == "rg1"
     assert song.cover_url == "https://cover.example/1.jpg"
 
 
@@ -469,17 +469,17 @@ def test_mark_owned_matches_by_video_id_when_artist_differs(library):
         "Track 1",
         album="Compilation",
         album_type="album",
-        mb_release_group_id="rg-comp",
-        video_id="mb:rec-1",
+        deezer_album_id="rg-comp",
+        video_id="dz:rec-1",
         cover_url="https://cover.example/comp.jpg",
     )
-    library.mark_owned("mb:rec-1", "Artist A feat. Artist B", "Track 1", "sp-rec-1")
+    library.mark_owned("dz:rec-1", "Artist A feat. Artist B", "Track 1", "sp-rec-1")
     songs = library.list_songs()
     assert len(songs) == 1
     song = songs[0]
-    assert song.video_id == "mb:rec-1"
+    assert song.video_id == "dz:rec-1"
     assert song.spotify_id == "sp-rec-1"
-    assert song.mb_release_group_id == "rg-comp"
+    assert song.deezer_album_id == "rg-comp"
     assert song.cover_url == "https://cover.example/comp.jpg"
 
 
@@ -542,8 +542,8 @@ def test_set_audio_cache_preserves_release_group_album_and_track(library):
         "Heyyy",
         album="BẬT NÓ LÊN",
         album_type="album",
-        mb_release_group_id="847776962",
-        video_id="mb:3630989632",
+        deezer_album_id="847776962",
+        video_id="dz:3630989632",
         track_number=8,
         disc_number=1,
     )
@@ -612,7 +612,7 @@ def test_add_to_library_deduplicates_by_release_group_even_with_drifted_album(li
         "Ai Mà Biết Được (feat. tlinh)",
         album="BẬT NÓ LÊN",
         album_type="album",
-        mb_release_group_id="847776962",
+        deezer_album_id="847776962",
         video_id="I6rzjkFVtqM",
         track_number=6,
     )
@@ -631,8 +631,8 @@ def test_add_to_library_deduplicates_by_release_group_even_with_drifted_album(li
         "Ai Mà Biết Được (feat. tlinh)",
         album="Heyyy",
         album_type="album",
-        mb_release_group_id="847776962",
-        video_id="mb:3630989612",
+        deezer_album_id="847776962",
+        video_id="dz:3630989612",
         track_number=6,
     )
     assert synced.id == owned.id
@@ -646,20 +646,20 @@ def test_migrate_v16_to_v17_deduplicates_and_restores_album(tmp_path):
     conn = sqlite3.connect(db)
     conn.executescript(SCHEMA)
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
         " VALUES (1, 'yt1', 'soobin', 'giá như', 'bật nó lên', 'SOOBIN', 'giá như', 'BẬT NÓ LÊN', 'rg847', 5, '/music/1.m4a')"
     )
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
-        " VALUES (2, 'mb:82', 'soobin', 'heyyy', 'bật nó lên', 'SOOBIN', 'Heyyy', 'Heyyy', 'rg847', 1, '/music/2.m4a')"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
+        " VALUES (2, 'dz:82', 'soobin', 'heyyy', 'bật nó lên', 'SOOBIN', 'Heyyy', 'Heyyy', 'rg847', 1, '/music/2.m4a')"
     )
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
-        " VALUES (3, 'mb:77', 'soobin', 'intro', 'bật nó lên', 'SOOBIN', 'Intro', 'BẬT NÓ LÊN', 'rg847', 1, '/music/3.m4a')"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
+        " VALUES (3, 'dz:77', 'soobin', 'intro', 'bật nó lên', 'SOOBIN', 'Intro', 'BẬT NÓ LÊN', 'rg847', 1, '/music/3.m4a')"
     )
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, mb_release_group_id, track_number, audio_path)"
-        " VALUES (4, 'mb:428', 'soobin', 'giá như', 'heyyy', 'SOOBIN', 'giá như', 'Heyyy', 'rg847', 5, NULL)"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
+        " VALUES (4, 'dz:428', 'soobin', 'giá như', 'heyyy', 'SOOBIN', 'giá như', 'Heyyy', 'rg847', 5, NULL)"
     )
     conn.execute(
         "INSERT INTO songs_fts(rowid, artist, title, album) VALUES"
@@ -889,12 +889,12 @@ def test_is_owned_matches_diacritics_bilingual_and_stage_names(library):
     library.mark_owned("v2", "BLACKPINK", "뚜두뚜두(DDU-DU DDU-DU)", "sp2")
     library.mark_owned("v3", "SOOBIN", "Anh Đã Quen Với Cô Đơn", "sp3")
 
-    assert library.is_owned("mb:1", "Son Tung M-TP", "Âm Thầm Bên Em")
-    assert library.is_owned("mb:2", "BLACKPINK", "DDU-DU DDU-DU")
-    assert library.is_owned("mb:3", "Soobin Hoàng Sơn", "Anh Đã Quen Với Cô Đơn")
+    assert library.is_owned("dz:1", "Son Tung M-TP", "Âm Thầm Bên Em")
+    assert library.is_owned("dz:2", "BLACKPINK", "DDU-DU DDU-DU")
+    assert library.is_owned("dz:3", "Soobin Hoàng Sơn", "Anh Đã Quen Với Cô Đơn")
 
-    assert not library.is_owned("mb:4", "Son Tung M-TP", "Âm Thầm Bên Em (Remix)")
-    assert not library.is_owned("mb:5", "Other Artist", "DDU-DU DDU-DU")
+    assert not library.is_owned("dz:4", "Son Tung M-TP", "Âm Thầm Bên Em (Remix)")
+    assert not library.is_owned("dz:5", "Other Artist", "DDU-DU DDU-DU")
 
 
 def test_add_to_library_deduplicates_deezer_single_onto_owned_album_track(library):
@@ -911,7 +911,7 @@ def test_add_to_library_deduplicates_deezer_single_onto_owned_album_track(librar
         "Âm Thầm Bên Em",
         album="Âm Thầm Bên Em",
         album_type="single",
-        video_id="mb:2468310955",
+        video_id="dz:2468310955",
     )
     assert deduped.id == owned.id
     assert len(library.list_songs()) == 1
@@ -978,5 +978,152 @@ def test_migrate_v20_to_v21_creates_artist_covers_and_upserts(tmp_path):
 
     lib.set_artist_cover("amee", "AMEE", "https://cdn-images.dzcdn.net/images/artist/xyz/250x250.jpg")
     assert lib.get_artist_covers()["amee"][0] == "https://cdn-images.dzcdn.net/images/artist/xyz/250x250.jpg"
+
+
+def test_add_to_library_merges_subtitle_variant_album_and_replaces_bookmark(tmp_path):
+    lib = Library(tmp_path / "lib.db", tmp_path / "archive.txt")
+    owned = lib.upsert_scanned_song(
+        "Wren Evans (ft. itsnk)",
+        "Phóng Đổ Tim Em",
+        "/music/Wren Evans (ft. itsnk)/Loi Choi/Phóng Đổ Tim Em.m4a",
+        album="Loi Choi",
+    )
+    with lib._db:
+        lib._db.execute("UPDATE songs SET video_id = 'tSZOXnZzJEM' WHERE id = ?", (owned.id,))
+
+    merged = lib.add_to_library(
+        "Wren Evans",
+        "Phóng Đổ Tim Em",
+        album="LOI CHOI: The Neo Pop Punk",
+        album_type="album",
+        deezer_album_id="524085362",
+        video_id="dz:2586071822",
+        track_number=1,
+        disc_number=1,
+    )
+    songs = lib.list_songs()
+    assert len(songs) == 1
+    assert merged.id == owned.id
+    assert merged.video_id == "tSZOXnZzJEM"
+    assert merged.audio_path == "/music/Wren Evans (ft. itsnk)/Loi Choi/Phóng Đổ Tim Em.m4a"
+    assert merged.album == "LOI CHOI: The Neo Pop Punk"
+    assert merged.deezer_album_id == "524085362"
+    assert merged.track_number == 1
+
+    # Reverse order: bookmark exists first, then sync/add finds unlinked on-disk track
+    lib2 = Library(tmp_path / "lib2.db", tmp_path / "archive2.txt")
+    lib2.add_to_library(
+        "Wren Evans",
+        "Phóng Đổ Tim Em",
+        album="LOI CHOI: The Neo Pop Punk",
+        album_type="album",
+        deezer_album_id="524085362",
+        video_id="dz:2586071822",
+        track_number=1,
+        disc_number=1,
+    )
+    owned2 = lib2.upsert_scanned_song(
+        "Wren Evans (ft. itsnk)",
+        "Phóng Đổ Tim Em",
+        "/music/a.m4a",
+        album="Loi Choi",
+    )
+    with lib2._db:
+        lib2._db.execute("UPDATE songs SET video_id = 'tSZOXnZzJEM' WHERE id = ?", (owned2.id,))
+    merged2 = lib2.add_to_library(
+        "Wren Evans",
+        "Phóng Đổ Tim Em",
+        album="LOI CHOI: The Neo Pop Punk",
+        album_type="album",
+        deezer_album_id="524085362",
+        video_id="dz:2586071822",
+        track_number=1,
+        disc_number=1,
+    )
+    assert len(lib2.list_songs()) == 1
+    assert merged2.id == owned2.id
+    assert merged2.video_id == "tSZOXnZzJEM"
+    assert merged2.audio_path == "/music/a.m4a"
+    assert merged2.album == "LOI CHOI: The Neo Pop Punk"
+    assert merged2.deezer_album_id == "524085362"
+
+
+def test_migrate_v21_to_v22_renames_mb_to_deezer_and_merges_split_albums(tmp_path):
+    from keo.library import LATEST_VERSION
+
+    db = tmp_path / "legacy21.db"
+    conn = sqlite3.connect(db)
+    conn.executescript(
+        """
+        CREATE TABLE history_pulls (id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, status TEXT NOT NULL, error TEXT);
+        CREATE TABLE history_items (id INTEGER PRIMARY KEY, pull_id INTEGER NOT NULL, video_id TEXT NOT NULL, artist TEXT NOT NULL, title TEXT NOT NULL, played_label TEXT NOT NULL);
+        CREATE TABLE songs (
+            id INTEGER PRIMARY KEY, video_id TEXT UNIQUE, artist_key TEXT NOT NULL,
+            title_key TEXT NOT NULL, spotify_id TEXT UNIQUE, artist TEXT NOT NULL,
+            title TEXT NOT NULL, audio_path TEXT, audio_mtime REAL, audio_size INTEGER,
+            audio_card TEXT, audio_details TEXT, has_cover INTEGER, album TEXT,
+            album_key TEXT NOT NULL DEFAULT '', album_artist TEXT, mb_release_group_id TEXT,
+            cover_url TEXT, album_type TEXT, track_number INTEGER, disc_number INTEGER,
+            file_state TEXT NOT NULL DEFAULT 'bookmarked', tag_schema_version INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (artist_key, title_key, album_key)
+        );
+        CREATE VIRTUAL TABLE songs_fts USING fts5(artist, title, album, tokenize='unicode61 remove_diacritics 2');
+        CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY, video_id TEXT NOT NULL, artist TEXT NOT NULL,
+            title TEXT NOT NULL, spotify_url TEXT, spotify_id TEXT,
+            status TEXT NOT NULL, source TEXT NOT NULL, error TEXT,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, format TEXT, premium INTEGER,
+            retry_count INTEGER NOT NULL DEFAULT 0, next_retry_at TEXT
+        );
+        CREATE TABLE recycle_entries (recycle_name TEXT PRIMARY KEY, original_rel_path TEXT NOT NULL, deleted_at TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE review (
+            video_id TEXT PRIMARY KEY, heard_artist TEXT NOT NULL, heard_title TEXT NOT NULL,
+            candidate_artist TEXT, candidate_title TEXT, spotify_url TEXT, spotify_id TEXT,
+            reason TEXT NOT NULL, created_at TEXT NOT NULL, source_type TEXT, source_label TEXT,
+            played_label TEXT, thumbnail_url TEXT
+        );
+        CREATE TABLE dismissed (video_id TEXT PRIMARY KEY, artist TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+        CREATE TABLE watched_playlists (playlist_id TEXT PRIMARY KEY, title TEXT NOT NULL, auto_queue INTEGER NOT NULL DEFAULT 0, last_synced_at TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE followed_artists (channel_id TEXT PRIMARY KEY, name TEXT NOT NULL, auto_queue INTEGER NOT NULL DEFAULT 0, last_synced_at TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE events (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, song TEXT NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+        CREATE TABLE scheduled_tasks (name TEXT PRIMARY KEY, interval_hours INTEGER NOT NULL, last_run TEXT);
+        CREATE TABLE auth_user (id INTEGER PRIMARY KEY CHECK (id = 1), username TEXT NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL, api_key TEXT NOT NULL, api_key_rotated INTEGER NOT NULL DEFAULT 0, session_secret TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL);
+        CREATE TABLE auth_sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL);
+        CREATE TABLE artist_covers (artist_key TEXT PRIMARY KEY, artist_name TEXT NOT NULL, cover_url TEXT NOT NULL DEFAULT '', fetched_at TEXT NOT NULL);
+        INSERT INTO songs (id, video_id, artist_key, title_key, artist, title, album, album_key, mb_release_group_id, album_type, track_number, disc_number, file_state, audio_path)
+            VALUES
+            (190, 'tSZOXnZzJEM', 'wren evans (ft. itsnk)', 'phóng đổ tim em', 'Wren Evans (ft. itsnk)', 'Phóng Đổ Tim Em', 'Loi Choi', 'loi choi', NULL, NULL, NULL, NULL, 'on_disk', '/music/Wren Evans (ft. itsnk)/Loi Choi/Phóng Đổ Tim Em.m4a'),
+            (513, 'mb:2586071822', 'wren evans', 'phóng đổ tim em', 'Wren Evans', 'Phóng Đổ Tim Em', 'LOI CHOI: The Neo Pop Punk', 'loi choi the neo pop punk', '524085362', 'album', 1, 1, 'bookmarked', NULL),
+            (514, 'mb:2586071832', 'wren evans', 'call me', 'Wren Evans', 'Call Me', 'LOI CHOI: The Neo Pop Punk', 'loi choi the neo pop punk', '524085362', 'album', 2, 1, 'bookmarked', NULL);
+        INSERT INTO jobs (id, video_id, artist, title, status, source, created_at, updated_at)
+            VALUES (1, 'mb:2586071832', 'Wren Evans', 'Call Me', 'queued', 'library', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+        PRAGMA user_version = 21;
+        """
+    )
+    conn.close()
+
+    lib = Library(db, tmp_path / "archive.txt")
+    check = sqlite3.connect(db)
+    assert check.execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+    assert LATEST_VERSION >= 22
+    cols = {r[1] for r in check.execute("PRAGMA table_info(songs)").fetchall()}
+    assert "deezer_album_id" in cols
+    assert "mb_release_group_id" not in cols
+    assert check.execute("SELECT COUNT(*) FROM songs WHERE video_id LIKE 'mb:%'").fetchone()[0] == 0
+    assert check.execute("SELECT COUNT(*) FROM jobs WHERE video_id LIKE 'mb:%'").fetchone()[0] == 0
+    assert check.execute("SELECT video_id FROM jobs WHERE id = 1").fetchone()[0] == "dz:2586071832"
+
+    songs = lib.list_songs()
+    assert len(songs) == 2
+    by_vid = {s.video_id: s for s in songs}
+    assert "tSZOXnZzJEM" in by_vid
+    assert "dz:2586071832" in by_vid
+    merged = by_vid["tSZOXnZzJEM"]
+    assert merged.file_state == "on_disk"
+    assert merged.album == "LOI CHOI: The Neo Pop Punk"
+    assert merged.deezer_album_id == "524085362"
+    assert merged.track_number == 1
+    check.close()
+
 
 

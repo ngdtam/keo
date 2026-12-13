@@ -2,7 +2,7 @@
 
 from keo.catalog import CatalogError
 from keo.config import SpotdlSettings
-from keo.deezer import DeezerArtist, DeezerError, MBTrack, ReleaseGroup
+from keo.deezer import DeezerArtist, DeezerError, DeezerTrack, DeezerAlbum
 from keo.records import MoodRef, PlaylistRef, SongRow
 
 TOKEN = "test-token"
@@ -87,19 +87,19 @@ class FakeSpotdl:
 
 class FakeMusicBrainz:
     def __init__(self):
-        self.artists: dict[str, tuple[str, str, list[ReleaseGroup]]] = {}
+        self.artists: dict[str, tuple[str, str, list[DeezerAlbum]]] = {}
         self.artist_results: list[DeezerArtist] = []
         self.artist_pictures: dict[str, str] = {}
-        self.release_tracks: dict[str, list[MBTrack]] = {}
-        self.albums: list[ReleaseGroup] = []
-        self.tracks: list[MBTrack] = []
+        self.release_tracks: dict[str, list[DeezerTrack]] = {}
+        self.albums: list[DeezerAlbum] = []
+        self.tracks: list[DeezerTrack] = []
         self.fail = False
 
     def _check(self):
         if self.fail:
             raise DeezerError("Deezer request failed: offline")
 
-    def artist_release_groups(self, query: str, limit: int = 50) -> tuple[str | None, str, list[ReleaseGroup]]:
+    def artist_release_groups(self, query: str, limit: int = 50) -> tuple[str | None, str, list[DeezerAlbum]]:
         self._check()
         key = query.strip().casefold()
         if key in self.artists:
@@ -117,7 +117,7 @@ class FakeMusicBrainz:
         album_title: str = "",
         artist_name: str = "",
         album_type: str = "",
-    ) -> list[MBTrack]:
+    ) -> list[DeezerTrack]:
         self._check()
         return list(self.release_tracks.get(rg_id, []))
 
@@ -125,10 +125,10 @@ class FakeMusicBrainz:
         self._check()
         return list(self.artist_results)
 
-    def search_albums(self, query: str, limit: int = 10) -> list[ReleaseGroup]:
+    def search_albums(self, query: str, limit: int = 10) -> list[DeezerAlbum]:
         self._check()
         return list(self.albums)
 
-    def search_tracks(self, query: str, limit: int = 20) -> list[MBTrack]:
+    def search_tracks(self, query: str, limit: int = 20) -> list[DeezerTrack]:
         self._check()
         return list(self.tracks)

@@ -61,10 +61,10 @@ def test_youtube_music_failure_is_502(client, auth, catalog):
 
 
 def test_search_musicbrainz_returns_albums_and_songs(client, auth, musicbrainz):
-    from keo.deezer import MBTrack, ReleaseGroup
+    from keo.deezer import DeezerTrack, DeezerAlbum
 
     musicbrainz.albums = [
-        ReleaseGroup(
+        DeezerAlbum(
             rg_id="rg_1989",
             title="1989",
             artist="Taylor Swift",
@@ -74,7 +74,7 @@ def test_search_musicbrainz_returns_albums_and_songs(client, auth, musicbrainz):
         )
     ]
     musicbrainz.tracks = [
-        MBTrack(
+        DeezerTrack(
             recording_id="rec_1989",
             title="Shake It Off",
             artist="Taylor Swift",
@@ -118,10 +118,10 @@ def test_search_ytm_source_and_musicbrainz_fallback(client, auth, musicbrainz, c
 
 
 def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, library):
-    from keo.deezer import MBTrack, ReleaseGroup
+    from keo.deezer import DeezerTrack, DeezerAlbum
 
     musicbrainz.albums = [
-        ReleaseGroup(
+        DeezerAlbum(
             rg_id="rg_1989",
             title="1989",
             artist="Taylor Swift",
@@ -131,7 +131,7 @@ def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, li
         )
     ]
     musicbrainz.tracks = [
-        MBTrack(
+        DeezerTrack(
             recording_id="rec_1989",
             title="Shake It Off",
             artist="Taylor Swift",
@@ -148,8 +148,8 @@ def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, li
         "Taylor Swift",
         "Shake It Off",
         album="1989",
-        mb_release_group_id="rg_1989",
-        video_id="mb:rec_1989",
+        deezer_album_id="rg_1989",
+        video_id="dz:rec_1989",
     )
     res_bookmarked = client.get("/api/search", params={"q": "1989", "source": "musicbrainz"}, headers=auth).json()
     assert res_bookmarked["albums"][0]["in_library"] is True
@@ -165,7 +165,7 @@ def test_search_annotates_library_and_owned_status(client, auth, musicbrainz, li
 def test_search_matches_multi_artist_diacritics_and_bilingual_without_false_positives(
     client, auth, musicbrainz, library
 ):
-    from keo.deezer import MBTrack, ReleaseGroup
+    from keo.deezer import DeezerTrack, DeezerAlbum
 
     owned_rows = [
         ("3oRwmrm9br4", "TeuYungBoy, BIG WIND, DONAL", "ĐOÁ HOA", "ĐOÁ HOA", "/music/doa_hoa.m4a"),
@@ -178,17 +178,17 @@ def test_search_matches_multi_artist_diacritics_and_bilingual_without_false_posi
         library.set_song_audio_path(s.id, path)
 
     musicbrainz.albums = [
-        ReleaseGroup("rg_st", "Đừng Làm Trái Tim Anh Đau", "Son Tung M-TP", "Single", "2024-06-08", ""),
-        ReleaseGroup("rg_other", "ĐOÁ HOA", "Other Artist", "Single", "2024-01-01", ""),
+        DeezerAlbum("rg_st", "Đừng Làm Trái Tim Anh Đau", "Son Tung M-TP", "Single", "2024-06-08", ""),
+        DeezerAlbum("rg_other", "ĐOÁ HOA", "Other Artist", "Single", "2024-01-01", ""),
     ]
     musicbrainz.tracks = [
-        MBTrack("dz_dh", "ĐOÁ HOA", "TeuYungBoy", "ĐOÁ HOA", "rg_dh", "single", 1, 1, ""),
-        MBTrack("dz_st", "Đừng Làm Trái Tim Anh Đau", "Son Tung M-TP", "Đừng Làm Trái Tim Anh Đau", "rg_st", "single", 1, 1, ""),
-        MBTrack("dz_bp", "DDU-DU DDU-DU", "BLACKPINK", "SQUARE UP", "rg_bp", "ep", 1, 4, ""),
+        DeezerTrack("dz_dh", "ĐOÁ HOA", "TeuYungBoy", "ĐOÁ HOA", "rg_dh", "single", 1, 1, ""),
+        DeezerTrack("dz_st", "Đừng Làm Trái Tim Anh Đau", "Son Tung M-TP", "Đừng Làm Trái Tim Anh Đau", "rg_st", "single", 1, 1, ""),
+        DeezerTrack("dz_bp", "DDU-DU DDU-DU", "BLACKPINK", "SQUARE UP", "rg_bp", "ep", 1, 4, ""),
         # Negative controls: same title by different artist, remix by same artist, RAP VIỆT REMIX
-        MBTrack("dz_other", "ĐOÁ HOA", "Other Artist", "Other Album", "rg_o", "single", 1, 1, ""),
-        MBTrack("dz_remix", "ĐOÁ HOA (Remix)", "TeuYungBoy", "ĐOÁ HOA (Remix)", "rg_r", "single", 1, 1, ""),
-        MBTrack("dz_rv_remix", "Lướt Trên Con Sóng", "RAP VIỆT REMIX", "RAP VIỆT REMIX", "rg_rv", "album", 1, 5, ""),
+        DeezerTrack("dz_other", "ĐOÁ HOA", "Other Artist", "Other Album", "rg_o", "single", 1, 1, ""),
+        DeezerTrack("dz_remix", "ĐOÁ HOA (Remix)", "TeuYungBoy", "ĐOÁ HOA (Remix)", "rg_r", "single", 1, 1, ""),
+        DeezerTrack("dz_rv_remix", "Lướt Trên Con Sóng", "RAP VIỆT REMIX", "RAP VIỆT REMIX", "rg_rv", "album", 1, 5, ""),
     ]
 
     body = client.get("/api/search", params={"q": "test", "source": "deezer"}, headers=auth).json()
@@ -227,3 +227,74 @@ def test_search_returns_annotated_artists_without_ytm_fallback(client, auth, mus
     assert body["artists"][0]["in_library"] is True
     assert body["artists"][1]["name"] == "Other Artist"
     assert body["artists"][1]["in_library"] is False
+
+
+def test_search_annotates_subsequence_titles_and_compilation_album_hints_without_false_positives(
+    client, auth, musicbrainz, catalog, library
+):
+    from keo.deezer import DeezerTrack
+    from keo.records import SongRow
+
+    # Owned tracks in library
+    library.upsert_scanned_song(
+        "Bich Phuong",
+        "Nói Thương Nhau Đừng Làm Trái Tim Em Đau",
+        "/music/Bich Phuong/Dramatic/01 - Noi Thuong Nhau.m4a",
+        album="Dramatic",
+    )
+
+    library.upsert_scanned_song(
+        "Hương Tràm",
+        "Em Gái Mưa Của Ngày Hôm Qua",
+        "/music/Huong Tram/Em Gai Mua.m4a",
+        album="Single",
+    )
+
+    library.upsert_scanned_song(
+        "Whitney Houston",
+        "I Will Always Love You",
+        "/music/Whitney/Always.m4a",
+        album="The Bodyguard",
+    )
+
+    library.upsert_scanned_song(
+        "Pop Star",
+        "Love You",
+        "/music/Pop Star/Love You.m4a",
+        album="Love You",
+    )
+
+    # Deezer search results: 2 positive matches + 5 negative cases
+    musicbrainz.albums = []
+    musicbrainz.artists = []
+    musicbrainz.tracks = [
+        DeezerTrack("dz_bp_single", "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau", "Bich Phuong", "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau", "rg1", "single", 1, 1, ""),
+        DeezerTrack("dz_em_gai", "Em Gái Mưa Ngày Hôm Qua", "Hương Tràm", "Single", "rg2", "single", 1, 1, ""),
+        DeezerTrack("dz_bp_remix", "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau (Remix)", "Bich Phuong", "Remix", "rg3", "single", 1, 1, ""),
+        DeezerTrack("dz_sequel", "I Will Always Love You Part 2", "Whitney Houston", "Sequel", "rg4", "single", 1, 1, ""),
+        DeezerTrack("dz_short", "Love You More", "Pop Star", "Love You More", "rg5", "single", 1, 1, ""),
+        DeezerTrack("dz_unrelated", "Giá Ngày Đầu Đừng Nói Thương Nhau", "Bich Phuong", "Other", "rg6", "single", 1, 1, ""),
+        DeezerTrack("dz_other_artist", "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau", "Other Singer", "Random Album", "rg7", "album", 1, 5, ""),
+    ]
+
+    dz_body = client.get("/api/search", params={"q": "test", "source": "deezer"}, headers=auth).json()
+    by_rec = {s["recording_id"]: s for s in dz_body["songs"]}
+    assert by_rec["dz_bp_single"]["owned"] is True
+    assert by_rec["dz_bp_single"]["in_library"] is True
+    assert by_rec["dz_em_gai"]["owned"] is True
+    assert by_rec["dz_em_gai"]["in_library"] is True
+    for neg in ("dz_bp_remix", "dz_sequel", "dz_short", "dz_unrelated", "dz_other_artist"):
+        assert by_rec[neg]["owned"] is False
+        assert by_rec[neg]["in_library"] is False
+
+    # YouTube Music compilation result with miscredited artist + "THÌ" in title
+    catalog.songs = [
+        SongRow("eCT23Hsz3Ys", "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU", ("Phúc Du",), "THE BEST OF MUSIC - BÍCH PHƯƠNG", "4:39"),
+        SongRow("other_vid", "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU (Live)", ("Phúc Du",), "THE BEST OF MUSIC - BÍCH PHƯƠNG", "4:45"),
+    ]
+    ytm_body = client.get("/api/search", params={"q": "noi thuong nhau", "source": "ytm"}, headers=auth).json()
+    by_vid = {s["video_id"]: s for s in ytm_body["songs"]}
+    assert by_vid["eCT23Hsz3Ys"]["owned"] is True
+    assert by_vid["eCT23Hsz3Ys"]["in_library"] is True
+    assert by_vid["other_vid"]["owned"] is False
+    assert by_vid["other_vid"]["in_library"] is False

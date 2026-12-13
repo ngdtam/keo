@@ -25,7 +25,7 @@ def _annotate_search_results(
         return
     all_songs = services.library.list_songs()
     if albums:
-        library_rgs = {s.mb_release_group_id for s in all_songs if s.mb_release_group_id}
+        library_rgs = {s.deezer_album_id for s in all_songs if s.deezer_album_id}
         album_artists: dict[str, list[tuple[str, str]]] = {}
         for s in all_songs:
             if s.album:

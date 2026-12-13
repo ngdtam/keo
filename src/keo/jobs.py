@@ -16,7 +16,7 @@ from keo.cookies import CookieGate, settings_are_premium
 from keo.deezer import _deezer_artist_matches, match_deezer_track
 from keo.library import Job, Library
 from keo.match import Name, clean_title, edition_flags, is_close, is_mv_title, is_synthetic_id, normalize, title_variants
-from keo.scan import refresh_song_cache
+from keo.scan import _read_easy_tags, refresh_song_cache
 from keo.youtube_dl import (
     Runner,
     download_youtube_audio,
@@ -326,12 +326,17 @@ class Worker:
         settings = self._spotdl.settings
         audio_format = job.format or settings.format or "mp3"
         existing_song = self._library.get_song_by_identifier("video", job.video_id)
+        existing_album = (existing_song.album or "").strip() if existing_song else ""
         can_enrich = (
             job.source != "youtube"
             and not edition_flags(job.title)
-            and not (existing_song and existing_song.mb_release_group_id)
+            and not (existing_song and existing_song.deezer_album_id)
         )
-        enriched = match_deezer_track(self._deezer, job.artist, job.title) if can_enrich else None
+        enriched = (
+            match_deezer_track(self._deezer, job.artist, job.title, album=existing_album)
+            if can_enrich
+            else None
+        )
         dl_artist = enriched.artist if enriched else job.artist
         dl_title = enriched.title if enriched else job.title
         dl_album = (
@@ -411,6 +416,17 @@ class Worker:
                         self._on_failure(job, error)
                     return
 
+            if enriched is None and can_enrich and path is not None:
+                try:
+                    file_album = (_read_easy_tags(path).album or "").strip()
+                except Exception:
+                    file_album = ""
+                if file_album and file_album != existing_album:
+                    enriched = match_deezer_track(self._deezer, job.artist, job.title, album=file_album)
+                    if enriched is not None:
+                        dl_artist = enriched.artist
+                        dl_title = enriched.title
+
             final_video_id: str | None = None
             if enriched is not None:
                 row_video_id = (
@@ -423,12 +439,17 @@ class Worker:
                     enriched.title,
                     album=enriched.album or None,
                     album_type=(enriched.album_type or "").lower() or None,
-                    mb_release_group_id=enriched.rg_id or None,
+                    deezer_album_id=enriched.rg_id or None,
                     video_id=row_video_id,
                     cover_url=enriched.cover_url or None,
                     track_number=enriched.track_number or None,
                     disc_number=enriched.disc_number or None,
                 )
+                if song_meta.artist != enriched.artist or song_meta.title != enriched.title:
+                    self._library.sync_song_metadata(
+                        song_meta.id, artist=enriched.artist, title=enriched.title
+                    )
+                    song_meta = self._library.get_song(song_meta.id) or song_meta
                 owned_vid = song_meta.video_id or row_video_id
                 final_video_id = owned_vid
                 self._library.mark_owned(owned_vid, song_meta.artist, song_meta.title, None)
@@ -450,7 +471,7 @@ class Worker:
                 self._library.mark_owned(job.video_id, job.artist, job.title, None)
                 if path is not None:
                     song_meta = self._library.get_song_by_identifier("video", job.video_id) or existing_song
-                    use_meta_name = bool(song_meta and song_meta.mb_release_group_id)
+                    use_meta_name = bool(song_meta and song_meta.deezer_album_id)
                     self._finalize_audio_file(
                         path,
                         settings=settings,

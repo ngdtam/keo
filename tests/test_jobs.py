@@ -249,17 +249,17 @@ def test_worker_auto_retries_once_then_succeeds_on_second_attempt(library, spotd
 
 
 def test_submit_allow_missing_queues_bookmarked_song_but_skips_owned_with_audio(library, spotdl, cookies):
-    library.mark_owned("mb:rec1", "Artist", "Title", None)
+    library.mark_owned("dz:rec1", "Artist", "Title", None)
     w = Worker(library, spotdl, cookies=cookies)
 
-    assert w.submit("mb:rec1", "Artist", "Title") is None
-    job = w.submit("mb:rec1", "Artist", "Title", allow_missing=True)
+    assert w.submit("dz:rec1", "Artist", "Title") is None
+    job = w.submit("dz:rec1", "Artist", "Title", allow_missing=True)
     assert job is not None
-    assert job.video_id == "mb:rec1"
+    assert job.video_id == "dz:rec1"
 
-    library.mark_owned("mb:rec2", "Artist2", "Title2", None)
-    library.set_audio_path("mb:rec2", "/music/Artist2 - Title2.mp3")
-    assert w.submit("mb:rec2", "Artist2", "Title2", allow_missing=True) is None
+    library.mark_owned("dz:rec2", "Artist2", "Title2", None)
+    library.set_audio_path("dz:rec2", "/music/Artist2 - Title2.mp3")
+    assert w.submit("dz:rec2", "Artist2", "Title2", allow_missing=True) is None
 
 
 def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(library, spotdl, cookies, tmp_path, monkeypatch):
@@ -270,8 +270,8 @@ def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(l
         "Bookmarked Song",
         album="Some Album",
         album_type="album",
-        mb_release_group_id="rg-1",
-        video_id="mb:rec-bookmarked",
+        deezer_album_id="rg-1",
+        video_id="dz:rec-bookmarked",
         cover_url="https://cover.example/rg-1.jpg",
     )
 
@@ -283,16 +283,16 @@ def test_worker_run_once_on_bookmarked_track_preserves_metadata_and_sets_audio(l
     monkeypatch.setattr("keo.jobs.write_tags", lambda *a, **kw: None)
     monkeypatch.setattr("keo.jobs.embed_cover_art", lambda *a, **kw: True)
     w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_yt)
-    job = w.submit("mb:rec-bookmarked", "Artist A", "Bookmarked Song", allow_missing=True)
+    job = w.submit("dz:rec-bookmarked", "Artist A", "Bookmarked Song", allow_missing=True)
     assert job is not None
     assert w.run_once() is True
 
     songs = library.list_songs()
     assert len(songs) == 1
     song = songs[0]
-    assert song.video_id == "mb:rec-bookmarked"
+    assert song.video_id == "dz:rec-bookmarked"
     assert song.audio_path == str(music / "Artist A - Bookmarked Song.mp3")
-    assert song.mb_release_group_id == "rg-1"
+    assert song.deezer_album_id == "rg-1"
     assert song.cover_url == "https://cover.example/rg-1.jpg"
 
 
@@ -303,10 +303,10 @@ def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(lib
         "Artist A",
         "Redownload Song",
         album="Album X",
-        mb_release_group_id="rg-x",
-        video_id="mb:rec-x",
+        deezer_album_id="rg-x",
+        video_id="dz:rec-x",
     )
-    library.mark_owned("mb:rec-x", "Artist A", "Redownload Song", "sp-x")
+    library.mark_owned("dz:rec-x", "Artist A", "Redownload Song", "sp-x")
     assert library.get_song(song.id).audio_path is None
 
     def fake_yt(args, **kwargs):
@@ -317,7 +317,7 @@ def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(lib
     monkeypatch.setattr("keo.jobs.write_tags", lambda *a, **kw: None)
     w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_yt)
     job = w.submit(
-        "mb:rec-x",
+        "dz:rec-x",
         "Artist A",
         "Redownload Song",
         source="library",
@@ -328,7 +328,7 @@ def test_worker_run_once_downloads_missing_track_that_already_has_spotify_id(lib
     assert w.run_once() is True
     updated = library.get_song(song.id)
     assert updated.audio_path == str(music / "Artist A - Redownload Song.mp3")
-    assert updated.mb_release_group_id == "rg-x"
+    assert updated.deezer_album_id == "rg-x"
 
 
 def test_youtube_fallback_writes_bookmarked_album_tags_and_uses_printed_path(
@@ -549,8 +549,8 @@ def test_ytdlp_stamps_canonical_db_tags_before_refresh(
         "Heyyy",
         album="BẬT NÓ LÊN",
         album_type="album",
-        mb_release_group_id="847776962",
-        video_id="mb:3630989632",
+        deezer_album_id="847776962",
+        video_id="dz:3630989632",
         track_number=8,
         disc_number=1,
     )
@@ -574,7 +574,7 @@ def test_ytdlp_stamps_canonical_db_tags_before_refresh(
         return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
 
     w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=ok_yt)
-    job = w.submit("mb:3630989632", "SOOBIN", "Heyyy", allow_missing=True)
+    job = w.submit("dz:3630989632", "SOOBIN", "Heyyy", allow_missing=True)
     assert job is not None
     assert w.run_once() is True
 
@@ -638,12 +638,12 @@ def test_youtube_resolves_synthetic_id_via_catalog_and_falls_back_on_weak_or_err
         "SOOBIN",
         "Heyyy",
         album="BẬT NÓ LÊN",
-        mb_release_group_id="847776962",
-        video_id="mb:3630989632",
+        deezer_album_id="847776962",
+        video_id="dz:3630989632",
         track_number=8,
     )
-    library.add_to_library("Artist B", "Track B", video_id="mb:weak1")
-    library.add_to_library("Artist C", "Track C", video_id="mb:err1")
+    library.add_to_library("Artist B", "Track B", video_id="dz:weak1")
+    library.add_to_library("Artist C", "Track C", video_id="dz:err1")
 
     class FakeCatalog:
         def __init__(self):
@@ -677,9 +677,9 @@ def test_youtube_resolves_synthetic_id_via_catalog_and_falls_back_on_weak_or_err
     cat = FakeCatalog()
     w = Worker(library, spotdl, music_dir=music, cookies=cookies, catalog=cat, youtube_runner=fake_runner)
 
-    w.submit("mb:3630989632", "SOOBIN", "Heyyy", source="youtube", allow_missing=True)
-    w.submit("mb:weak1", "Artist B", "Track B", source="youtube", allow_missing=True)
-    w.submit("mb:err1", "Artist C", "Track C", source="youtube", allow_missing=True)
+    w.submit("dz:3630989632", "SOOBIN", "Heyyy", source="youtube", allow_missing=True)
+    w.submit("dz:weak1", "Artist B", "Track B", source="youtube", allow_missing=True)
+    w.submit("dz:err1", "Artist C", "Track C", source="youtube", allow_missing=True)
     assert w.run_once() is True
     assert w.run_once() is True
     assert w.run_once() is True
@@ -689,8 +689,8 @@ def test_youtube_resolves_synthetic_id_via_catalog_and_falls_back_on_weak_or_err
         "ytsearch1:Artist B - Track B",
         "ytsearch1:Artist C - Track C",
     ]
-    # Original mb: row updated in-place without creating a duplicate row under yt_heyyy
-    assert library.get_song_by_identifier("video", "mb:3630989632").audio_path is not None
+    # Original dz: row updated in-place without creating a duplicate row under yt_heyyy
+    assert library.get_song_by_identifier("video", "dz:3630989632").audio_path is not None
     assert library.get_song_by_identifier("video", "yt_heyyy") is None
 
 
@@ -705,14 +705,14 @@ def test_youtube_embeds_cover_art_before_refresh_unless_skip_album_art(
         "SOOBIN",
         "giá như",
         album="BẬT NÓ LÊN",
-        video_id="mb:cover1",
+        video_id="dz:cover1",
         cover_url="https://cdn.example/bnl.jpg",
     )
     library.add_to_library(
         "SOOBIN",
         "Luật Anh",
         album="BẬT NÓ LÊN",
-        video_id="mb:cover2",
+        video_id="dz:cover2",
         cover_url="https://cdn.example/bnl2.jpg",
     )
 
@@ -730,23 +730,23 @@ def test_youtube_embeds_cover_art_before_refresh_unless_skip_album_art(
     monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda lib, kind, ident, path, **kw: order.append(("refresh", ident)))
 
     w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_runner)
-    w.submit("mb:cover1", "SOOBIN", "giá như", source="youtube", allow_missing=True)
+    w.submit("dz:cover1", "SOOBIN", "giá như", source="youtube", allow_missing=True)
     assert w.run_once() is True
-    assert order == ["write_tags", ("embed_cover", "https://cdn.example/bnl.jpg"), ("refresh", "mb:cover1")]
+    assert order == ["write_tags", ("embed_cover", "https://cdn.example/bnl.jpg"), ("refresh", "dz:cover1")]
     assert "--embed-thumbnail" in seen_args[0]
 
     order.clear()
     spotdl.settings = replace(spotdl.settings, skip_album_art=True)
-    w.submit("mb:cover2", "SOOBIN", "Luật Anh", source="youtube", allow_missing=True)
+    w.submit("dz:cover2", "SOOBIN", "Luật Anh", source="youtube", allow_missing=True)
     assert w.run_once() is True
-    assert order == ["write_tags", ("refresh", "mb:cover2")]
+    assert order == ["write_tags", ("refresh", "dz:cover2")]
     assert "--embed-thumbnail" not in seen_args[1]
 
 
 def test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_bookmarked(
     library, spotdl, cookies, tmp_path, monkeypatch
 ):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
     from keo.records import SongRow
 
     music = tmp_path / "music"
@@ -757,8 +757,8 @@ def test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_
         "Tại Vì Sao",
         album="99%",
         album_type="album",
-        mb_release_group_id="rg_99pct",
-        video_id="mb:rec_tvs",
+        deezer_album_id="rg_99pct",
+        video_id="dz:rec_tvs",
         cover_url="https://cdn.example/99.jpg",
         track_number=9,
         disc_number=1,
@@ -767,14 +767,14 @@ def test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_
     class FakeDeezer:
         def search_tracks(self, query, limit=15):
             return [
-                MBTrack("s1", "Tại Vì Sao", "RPT MCK", "Tại Vì Sao", "rg_single", "", 1, 0, "https://cdn.example/s.jpg"),
-                MBTrack("rec_tvs", "Tại Vì Sao", "RPT MCK", "99%", "rg_99pct", "", 9, 0, "https://cdn.example/99.jpg"),
+                DeezerTrack("s1", "Tại Vì Sao", "RPT MCK", "Tại Vì Sao", "rg_single", "", 1, 0, "https://cdn.example/s.jpg"),
+                DeezerTrack("rec_tvs", "Tại Vì Sao", "RPT MCK", "99%", "rg_99pct", "", 9, 0, "https://cdn.example/99.jpg"),
             ]
 
         def release_group_tracks(self, rg_id):
             assert rg_id == "rg_99pct"
             return [
-                MBTrack("rec_tvs", "Tại Vì Sao", "RPT MCK", "99%", "rg_99pct", "album", 9, 16, "https://cdn.example/99.jpg", disc_number=1),
+                DeezerTrack("rec_tvs", "Tại Vì Sao", "RPT MCK", "99%", "rg_99pct", "album", 9, 16, "https://cdn.example/99.jpg", disc_number=1),
             ]
 
     class FakeCatalog:
@@ -829,14 +829,14 @@ def test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_
     assert len(songs) == 1
     assert songs[0].id == bookmarked.id
     assert songs[0].audio_path == str(music / "RPT MCK - Tại Vì Sao.mp3")
-    assert library.get_job(job.id).video_id == "mb:rec_tvs"
+    assert library.get_job(job.id).video_id == "dz:rec_tvs"
     assert library.list_review() == []
 
 
 def test_mv_download_falls_back_to_original_video_id_when_ytm_has_no_match(
     library, spotdl, cookies, tmp_path, monkeypatch
 ):
-    from keo.deezer import MBTrack
+    from keo.deezer import DeezerTrack
 
     music = tmp_path / "music"
     music.mkdir()
@@ -844,12 +844,12 @@ def test_mv_download_falls_back_to_original_video_id_when_ytm_has_no_match(
     class FakeDeezer:
         def search_tracks(self, query, limit=15):
             return [
-                MBTrack("rec_my", "MỘNG YU", "AMEE, MCK", "MỘNGMEE", "rg_mm", "", 2, 0, "https://cdn.example/mm.jpg"),
+                DeezerTrack("rec_my", "MỘNG YU", "AMEE, MCK", "MỘNGMEE", "rg_mm", "", 2, 0, "https://cdn.example/mm.jpg"),
             ]
 
         def release_group_tracks(self, rg_id):
             return [
-                MBTrack("rec_my", "MỘNG YU", "AMEE, MCK", "MỘNGMEE", "rg_mm", "ep", 2, 4, "https://cdn.example/mm.jpg", disc_number=1),
+                DeezerTrack("rec_my", "MỘNG YU", "AMEE, MCK", "MỘNGMEE", "rg_mm", "ep", 2, 4, "https://cdn.example/mm.jpg", disc_number=1),
             ]
 
     class FailingCatalog:
@@ -883,7 +883,7 @@ def test_mv_download_falls_back_to_original_video_id_when_ytm_has_no_match(
     assert song is not None
     assert song.album == "MỘNGMEE"
     assert song.album_type == "ep"
-    assert song.mb_release_group_id == "rg_mm"
+    assert song.deezer_album_id == "rg_mm"
     assert song.track_number == 2
 
 
@@ -937,6 +937,108 @@ def test_edition_flagged_and_direct_youtube_skip_ytm_swap_and_deezer_enrichment(
         "https://www.youtube.com/watch?v=vid_remix",
         "https://www.youtube.com/watch?v=vid_direct",
     ]
+
+
+def test_match_deezer_track_falls_back_to_album_artist_for_compilation():
+    from keo.deezer import DeezerTrack, match_deezer_track
+
+    canonical = DeezerTrack(
+        recording_id="1010146842",
+        title="Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau",
+        artist="Bich Phuong",
+        album="Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau",
+        rg_id="158517872",
+        album_type="single",
+        track_number=1,
+        track_count=1,
+        cover_url="https://cover.example/bp.jpg",
+    )
+
+    class StubDeezer:
+        def search_tracks(self, query, limit=15):
+            if query.startswith("Phúc Du"):
+                return []
+            return [canonical]
+
+        def release_group_tracks(self, rg_id):
+            return [canonical]
+
+    hit = match_deezer_track(
+        StubDeezer(),
+        "Phúc Du",
+        "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+        album="THE BEST OF MUSIC - BÍCH PHƯƠNG",
+    )
+    assert hit is not None
+    assert hit.artist == "Bich Phuong"
+    assert hit.rg_id == "158517872"
+
+    # Single-word title or unrelated album must not match via fallback
+    assert match_deezer_track(StubDeezer(), "Phúc Du", "Đau", album="THE BEST OF MUSIC - BÍCH PHƯƠNG") is None
+    assert (
+        match_deezer_track(
+            StubDeezer(),
+            "Phúc Du",
+            "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+            album="Some Other Compilation",
+        )
+        is None
+    )
+
+
+def test_compilation_download_enriches_via_file_album_tag_and_syncs_canonical_metadata(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+    from keo.deezer import DeezerTrack
+
+    music = tmp_path / "music"
+    music.mkdir()
+    canonical = DeezerTrack(
+        recording_id="1010146842",
+        title="Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau",
+        artist="Bich Phuong",
+        album="Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau",
+        rg_id="158517872",
+        album_type="single",
+        track_number=1,
+        track_count=1,
+        cover_url="https://cover.example/bp.jpg",
+    )
+
+    class StubDeezer:
+        def search_tracks(self, query, limit=15):
+            if query.startswith("Phúc Du"):
+                return []
+            return [canonical]
+
+        def release_group_tracks(self, rg_id):
+            return [canonical]
+
+    def fake_runner(args, **kwargs):
+        out = music / "out.m4a"
+        out.write_bytes(b"m4a")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    tagged = []
+    monkeypatch.setattr("keo.jobs._read_easy_tags", lambda path: SimpleNamespace(album="THE BEST OF MUSIC - BÍCH PHƯƠNG"))
+    monkeypatch.setattr("keo.jobs.write_tags", lambda path, **kw: tagged.append(kw))
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda *a, **kw: None)
+
+    w = Worker(
+        library, spotdl, music_dir=music, cookies=cookies,
+        deezer=StubDeezer(), youtube_runner=fake_runner,
+    )
+    w.submit("eCT23Hsz3Ys", "Phúc Du", "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU")
+    assert w.run_once() is True
+
+    songs = library.list_songs()
+    assert len(songs) == 1
+    assert songs[0].artist == "Bich Phuong"
+    assert songs[0].title == "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau"
+    assert songs[0].deezer_album_id == "158517872"
+    assert tagged and tagged[-1]["artist"] == "Bich Phuong"
+    assert tagged[-1]["album"] == "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau"
 
 
 

@@ -156,7 +156,7 @@ def _has_cover(path: Path) -> bool:
 
 
 def _sync_spotify_tags(library: Library, song: object, path: Path, easy: EasyTags | None = None) -> None:
-    if not getattr(song, "spotify_id", None) or getattr(song, "mb_release_group_id", None):
+    if not getattr(song, "spotify_id", None) or getattr(song, "deezer_album_id", None):
         return
     if easy is None:
         easy = _read_easy_tags(path)

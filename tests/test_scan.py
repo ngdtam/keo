@@ -230,8 +230,8 @@ def test_refresh_song_cache_preserves_artist_and_title_for_release_group_song(li
         "Heyyy",
         album="BẬT NÓ LÊN",
         album_type="album",
-        mb_release_group_id="847776962",
-        video_id="mb:3630989632",
+        deezer_album_id="847776962",
+        video_id="dz:3630989632",
         track_number=8,
         disc_number=1,
     )

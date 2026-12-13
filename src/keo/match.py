@@ -19,6 +19,7 @@ _NON_LATIN_SCRIPT = re.compile(r"\d*[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+")
 _LATIN_CHAR = re.compile(r"[A-Za-z]")
 _DASH_SPLIT = re.compile(r"\s+[-–—]\s+")
 _ACRONYM_PAREN_TAIL = re.compile(r"\s*\(([^()]{2,10})\)\s*$")
+_ALBUM_SUBTITLE_RE = re.compile(r"\s*[:\-–—]\s+.*$|\s*[\(\[].*?[\)\]]\s*$")
 # YouTube MV/audio noise that does not overlap with _EDITION_PATTERNS
 _MV_PIPE_TAIL = re.compile(r"\s+\|.*$")
 _MV_BRACKET_NOISE = re.compile(
@@ -126,6 +127,7 @@ _EDITION_WORDS = frozenset(
     {w for label, _ in _EDITION_PATTERNS for w in label.split()}
     | {"ver", "version", "acoustic", "edit", "mix"}
 )
+_SEQUEL_WORDS = frozenset({"part", "pt", "vol", "ii", "iii", "iv", "intro", "outro", "interlude"})
 
 
 def edition_flags(title: str) -> tuple[str, ...]:
@@ -134,8 +136,8 @@ def edition_flags(title: str) -> tuple[str, ...]:
 
 
 def is_synthetic_id(video_id: str | None) -> bool:
-    """Return True for synthetic catalog IDs (MusicBrainz / Deezer) that are not YouTube video IDs."""
-    return bool(video_id) and video_id.startswith(("mb:", "dz:"))
+    """Return True for synthetic catalog IDs (Deezer) that are not YouTube video IDs."""
+    return bool(video_id) and video_id.startswith("dz:")
 
 
 def _artists_close(left: str, right: str) -> bool:
@@ -210,3 +212,44 @@ def title_variants(title: str, artist: str = "") -> set[str]:
         ):
             keys.add(latin_key)
     return keys
+
+
+def album_base(album: str) -> str:
+    """Return diacritic-folded normalized album title with trailing subtitles or parentheticals stripped."""
+    raw = album.strip()
+    base = _ALBUM_SUBTITLE_RE.sub("", raw).strip() or raw
+    return fold_diacritics(normalize(base))
+
+
+def albums_match(left: str, right: str) -> bool:
+    """Return True when two album titles match directly or via base title (ignoring subtitles/editions)."""
+    lf = fold_diacritics(normalize(left))
+    rf = fold_diacritics(normalize(right))
+    if not lf or not rf:
+        return False
+    if lf == rf:
+        return True
+    lb = album_base(left)
+    rb = album_base(right)
+    return lb == rf or rb == lf or (len(lb) >= 3 and lb == rb)
+
+
+def titles_subsequence_match(left: str, right: str) -> bool:
+    """Return True when two >=4-word titles share edition flags and differ by <=2 non-sequel tokens in order."""
+    if edition_flags(left) != edition_flags(right):
+        return False
+    lt = fold_diacritics(normalize(clean_title(left))).split()
+    rt = fold_diacritics(normalize(clean_title(right))).split()
+    if min(len(lt), len(rt)) < 4 or abs(len(lt) - len(rt)) > 2:
+        return False
+    shorter, longer = (lt, rt) if len(lt) <= len(rt) else (rt, lt)
+    si = 0
+    extras: list[str] = []
+    for tok in longer:
+        if si < len(shorter) and tok == shorter[si]:
+            si += 1
+        else:
+            extras.append(tok)
+    if si != len(shorter):
+        return False
+    return not any(tok in _SEQUEL_WORDS or any(c.isdigit() for c in tok) for tok in extras)

@@ -340,12 +340,12 @@ def test_review_bulk_download_and_dismiss(client, auth, library):
 
 
 def test_review_bulk_download_queues_bookmarked_and_clears_owned_with_audio(client, auth, library, tmp_path):
-    # Bookmarked track (audio_path=None) under mb: ID should still queue from Review
-    library.add_to_library("Shiki", "1000 Ánh Mắt", video_id="mb:1")
+    # Bookmarked track (audio_path=None) under dz: ID should still queue from Review
+    library.add_to_library("Shiki", "1000 Ánh Mắt", video_id="dz:1")
     library.add_review("yt_shiki", "Shiki", "1000 Ánh Mắt", reason="pending")
 
-    # Track already on disk under mb: ID should be skipped and cleared from Review
-    song_on_disk = library.add_to_library("Winno", "Muốn anh đau", video_id="mb:2")
+    # Track already on disk under dz: ID should be skipped and cleared from Review
+    song_on_disk = library.add_to_library("Winno", "Muốn anh đau", video_id="dz:2")
     audio_file = tmp_path / "winno.m4a"
     audio_file.write_bytes(b"audio")
     library.set_song_audio_path(song_on_disk.id, str(audio_file))
@@ -479,7 +479,7 @@ def test_api_downloads_synthesizes_mb_video_id_from_recording_id(client, auth):
     assert res.status_code == 200
     data = res.json()
     assert data["owned"] is False
-    assert data["job"]["video_id"] == "mb:rec1"
+    assert data["job"]["video_id"] == "dz:rec1"
 
     res2 = client.post(
         "/api/downloads",
@@ -487,7 +487,7 @@ def test_api_downloads_synthesizes_mb_video_id_from_recording_id(client, auth):
         json={"title": "Other", "artists": ["Artist"]},
     )
     assert res2.status_code == 200
-    assert res2.json()["job"]["video_id"].startswith("mb:")
+    assert res2.json()["job"]["video_id"].startswith("dz:")
 
 
 def test_api_downloads_batch_queues_missing_skips_owned_and_caps_size(client, auth, library):
@@ -507,7 +507,7 @@ def test_api_downloads_batch_queues_missing_skips_owned_and_caps_size(client, au
     data = res.json()
     assert data["owned"] == 1
     assert data["queued"] == 2
-    assert [j["video_id"] for j in data["jobs"]] == ["mb:rec_a", "v_b"]
+    assert [j["video_id"] for j in data["jobs"]] == ["dz:rec_a", "v_b"]
 
     too_many = client.post(
         "/api/downloads/batch",

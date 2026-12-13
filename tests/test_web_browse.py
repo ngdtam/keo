@@ -90,9 +90,9 @@ def test_radio_and_playlist_annotate_library_ownership_and_active_jobs(client, a
 
 
 def test_radio_api_resolves_mb_synthetic_id(client, auth, catalog, library):
-    song = library.add_to_library("Hngle", "Tim Em", video_id="mb:4082608471")
+    song = library.add_to_library("Hngle", "Tim Em", video_id="dz:4082608471")
     library.mark_owned(song.video_id, "Hngle", "Tim Em", "sp-hngle")
-    res = client.get("/api/songs/mb:4082608471/radio", headers=auth)
+    res = client.get("/api/songs/dz:4082608471/radio", headers=auth)
     assert res.status_code == 200
     assert res.json() == [{**SONG_JSON, "in_library": False, "owned": False, "active": False}]
     assert catalog.radio_calls == ["vid1"]

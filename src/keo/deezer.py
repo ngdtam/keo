@@ -43,7 +43,7 @@ class DeezerArtist:
 
 
 @dataclass(frozen=True)
-class ReleaseGroup:
+class DeezerAlbum:
     rg_id: str
     title: str
     artist: str
@@ -53,7 +53,7 @@ class ReleaseGroup:
 
 
 @dataclass(frozen=True)
-class MBTrack:
+class DeezerTrack:
     recording_id: str
     title: str
     artist: str
@@ -67,13 +67,13 @@ class MBTrack:
     preview_url: str = ""
 
 
-def synthetic_mb_id(artist: str, title: str, recording_id: str | None = None) -> str:
-    """Return a stable synthetic ``mb:`` identifier for external catalog tracks."""
+def synthetic_dz_id(artist: str, title: str, recording_id: str | None = None) -> str:
+    """Return a stable synthetic ``dz:`` identifier for Deezer catalog tracks."""
     rec = (recording_id or "").strip()
     if rec:
-        return f"mb:{rec}"
+        return f"dz:{rec}"
     digest = hashlib.sha1(f"{artist}\0{title}".encode("utf-8")).hexdigest()[:12]
-    return f"mb:{digest}"
+    return f"dz:{digest}"
 
 
 def _default_fetch(url: str) -> dict[str, Any]:
@@ -83,7 +83,7 @@ def _default_fetch(url: str) -> dict[str, Any]:
 
 
 class Deezer:
-    """Metadata client for Deezer Public API returning ReleaseGroup and MBTrack shapes."""
+    """Metadata client for Deezer Public API returning DeezerAlbum and DeezerTrack shapes."""
 
     def __init__(
         self,
@@ -125,7 +125,7 @@ class Deezer:
 
     def artist_release_groups(
         self, query: str, limit: int = 50
-    ) -> tuple[str | None, str, list[ReleaseGroup]]:
+    ) -> tuple[str | None, str, list[DeezerAlbum]]:
         q = query.strip()
         if not q:
             return None, "", []
@@ -169,7 +169,7 @@ class Deezer:
         album_title: str = "",
         artist_name: str = "",
         album_type: str = "",
-    ) -> list[MBTrack]:
+    ) -> list[DeezerTrack]:
         rid = (rg_id or "").strip()
         if not rid:
             return []
@@ -186,7 +186,7 @@ class Deezer:
         fallback_artist = str((data.get("artist") or {}).get("name") or artist_name)
         cover = str(data.get("cover_medium") or data.get("cover") or "")
 
-        tracks: list[MBTrack] = []
+        tracks: list[DeezerTrack] = []
         for idx, tr in enumerate(raw_tracks, start=1):
             tid = str(tr.get("id") or "")
             title = str(tr.get("title") or "")
@@ -196,7 +196,7 @@ class Deezer:
             disc = tr.get("disk_number")
             disc_num = int(disc) if isinstance(disc, int) and disc > 0 else 1
             tracks.append(
-                MBTrack(
+                DeezerTrack(
                     recording_id=tid,
                     title=title,
                     artist=tr_artist,
@@ -245,7 +245,7 @@ class Deezer:
             )
         return artists
 
-    def search_albums(self, query: str, limit: int = 10) -> list[ReleaseGroup]:
+    def search_albums(self, query: str, limit: int = 10) -> list[DeezerAlbum]:
         q = query.strip()
         if not q:
             return []
@@ -256,12 +256,12 @@ class Deezer:
             if item.get("id")
         ]
 
-    def search_tracks(self, query: str, limit: int = 20) -> list[MBTrack]:
+    def search_tracks(self, query: str, limit: int = 20) -> list[DeezerTrack]:
         q = query.strip()
         if not q:
             return []
         data = self._get("search/track", {"q": q, "limit": limit})
-        tracks: list[MBTrack] = []
+        tracks: list[DeezerTrack] = []
         for item in (data.get("data") or []):
             tid = str(item.get("id") or "")
             if not tid:
@@ -274,7 +274,7 @@ class Deezer:
             disc = item.get("disk_number")
             disc_num = int(disc) if isinstance(disc, int) and disc > 0 else 1
             tracks.append(
-                MBTrack(
+                DeezerTrack(
                     recording_id=tid,
                     title=str(item.get("title") or ""),
                     artist=tr_artist,
@@ -291,11 +291,11 @@ class Deezer:
         return tracks
 
 
-def _album_to_rg(item: dict[str, Any], *, fallback_artist: str = "") -> ReleaseGroup:
+def _album_to_rg(item: dict[str, Any], *, fallback_artist: str = "") -> DeezerAlbum:
     raw_type = str(item.get("record_type") or "album").lower()
     primary_type = "EP" if raw_type == "ep" else raw_type.capitalize()
     artist = str((item.get("artist") or {}).get("name") or fallback_artist)
-    return ReleaseGroup(
+    return DeezerAlbum(
         rg_id=str(item.get("id") or ""),
         title=str(item.get("title") or ""),
         artist=artist,
@@ -310,7 +310,7 @@ _QUERY_FEAT_TAIL = re.compile(r"\s+(?:feat|ft)\.?\b.*$", re.IGNORECASE)
 _QUERY_ACRONYM_TAIL = re.compile(r"\s*\(([^()]{2,10})\)\s*$")
 
 
-def _looks_like_album_track(track: MBTrack) -> bool:
+def _looks_like_album_track(track: DeezerTrack) -> bool:
     alb = (track.album or "").strip()
     if not alb or alb.casefold() == "single":
         return False
@@ -332,8 +332,10 @@ def _deezer_artist_matches(artist: str, cand_artist: str) -> bool:
     )
 
 
-def match_deezer_track(deezer: Any, artist: str, title: str) -> MBTrack | None:
-    """Find a clean Deezer album/track match for an untagged or MV-titled song."""
+def match_deezer_track(
+    deezer: Any, artist: str, title: str, *, album: str = ""
+) -> DeezerTrack | None:
+    """Find a clean Deezer album/track match for an untagged, MV-titled, or compilation song."""
     if deezer is None or edition_flags(title):
         return None
     cleaned = clean_title(title, artist)
@@ -348,7 +350,7 @@ def match_deezer_track(deezer: Any, artist: str, title: str) -> MBTrack | None:
     query = f"{primary_artist} {query_title}".strip()
 
     try:
-        candidates: list[MBTrack] = deezer.search_tracks(query, limit=15)
+        candidates: list[DeezerTrack] = deezer.search_tracks(query, limit=15)
     except Exception:
         return None
 
@@ -364,6 +366,19 @@ def match_deezer_track(deezer: Any, artist: str, title: str) -> MBTrack | None:
         and (want_titles & title_variants(cand.title, cand.artist))
         and _deezer_artist_matches(artist, cand.artist)
     ]
+    if not matched and album.strip() and len(query_title.split()) >= 2:
+        try:
+            fallback_candidates: list[DeezerTrack] = deezer.search_tracks(query_title, limit=15)
+        except Exception:
+            return None
+        matched = [
+            cand
+            for cand in fallback_candidates
+            if cand.title
+            and not edition_flags(cand.title)
+            and (want_titles & title_variants(cand.title, cand.artist))
+            and _deezer_artist_matches(album, cand.artist)
+        ]
     if not matched:
         return None
 

@@ -15,11 +15,19 @@ from fastapi.security import HTTPAuthorizationCredentials
 from keo.catalog import Catalog
 from keo.config import DownloadConfig
 from keo.cookies import CookieGate
-from keo.deezer import Deezer, synthetic_mb_id
+from keo.deezer import Deezer, synthetic_dz_id
 from keo.history import HistoryProgress
 from keo.jobs import Worker
 from keo.library import Library
-from keo.match import artists_overlap, fold_diacritics, title_variants
+from keo.match import (
+    artists_overlap,
+    clean_title,
+    edition_flags,
+    fold_diacritics,
+    normalize,
+    title_variants,
+    titles_subsequence_match,
+)
 from keo.records import SongRow
 from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
 
@@ -121,6 +129,18 @@ def song_json(song: SongRow) -> dict[str, Any]:
     return data
 
 
+def _item_matches_song_artist(artist: str, album: str, title: str, song: Any) -> bool:
+    if artists_overlap(artist, song.artist) or (
+        song.album_artist and artists_overlap(artist, song.album_artist)
+    ):
+        return True
+    if album and edition_flags(title) == edition_flags(song.title):
+        return artists_overlap(album, song.artist) or bool(
+            song.album_artist and artists_overlap(album, song.album_artist)
+        )
+    return False
+
+
 def annotate_songs(services: Services, songs: list[dict[str, Any]]) -> None:
     if not songs:
         return
@@ -140,8 +160,9 @@ def annotate_songs(services: Services, songs: list[dict[str, Any]]) -> None:
     for item in songs:
         artist = item.get("artist") or ", ".join(item.get("artists") or [])
         title = item.get("title") or ""
+        album = item.get("album") or ""
         rec_id = item.get("recording_id") or ""
-        vid = item.get("video_id") or (synthetic_mb_id(artist, title, rec_id) if rec_id else "")
+        vid = item.get("video_id") or (synthetic_dz_id(artist, title, rec_id) if rec_id else "")
         in_library = bool(vid) and vid in library_videos
         owned = bool(vid) and vid in owned_videos
         if not owned:
@@ -151,15 +172,24 @@ def annotate_songs(services: Services, songs: list[dict[str, Any]]) -> None:
                     if s.id in seen_ids:
                         continue
                     seen_ids.add(s.id)
-                    if artists_overlap(artist, s.artist) or (
-                        s.album_artist and artists_overlap(artist, s.album_artist)
-                    ):
+                    if _item_matches_song_artist(artist, album, title, s):
                         in_library = True
                         if s.audio_path:
                             owned = True
                             break
                 if owned:
                     break
+            if not owned and len(fold_diacritics(normalize(clean_title(title, artist))).split()) >= 4:
+                for s in all_songs:
+                    if s.id in seen_ids:
+                        continue
+                    if _item_matches_song_artist(artist, album, title, s) and titles_subsequence_match(
+                        title, s.title
+                    ):
+                        in_library = True
+                        if s.audio_path:
+                            owned = True
+                            break
         item["in_library"] = in_library
         item["owned"] = owned
         item["active"] = bool(vid) and vid in active_vids

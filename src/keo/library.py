@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from keo.match import artists_overlap, clean_title, fold_diacritics, normalize, title_variants
+from keo.match import albums_match, artists_overlap, clean_title, fold_diacritics, normalize, title_variants
 from keo.records import HistoryItem
 
 AUDIO_EXT = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav"}
@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS songs (
     album TEXT,
     album_key TEXT NOT NULL DEFAULT '',
     album_artist TEXT,
-    mb_release_group_id TEXT,
+    deezer_album_id TEXT,
     cover_url TEXT,
     album_type TEXT,
     track_number INTEGER,
@@ -205,7 +205,7 @@ class Song:
     audio_details: tuple[tuple[str, str], ...] = ()
     has_cover: bool | None = None
     album: str | None = None
-    mb_release_group_id: str | None = None
+    deezer_album_id: str | None = None
     cover_url: str | None = None
     album_type: str | None = None
     track_number: int | None = None
@@ -350,7 +350,7 @@ def _now() -> str:
 RECENT_PLAYED_LABELS: tuple[str, ...] = ("Today", "Yesterday", "This week")
 
 
-_artists_overlap = artists_overlap
+artists_overlap = artists_overlap
 
 
 def _artist_in_filename(artist: str, audio_path: str) -> bool:
@@ -362,7 +362,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 21
+LATEST_VERSION = 22
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -390,7 +390,7 @@ def _row_to_song(row: sqlite3.Row) -> Song:
         audio_details=details,
         has_cover=None if raw_cover is None else bool(raw_cover),
         album=row["album"],
-        mb_release_group_id=row["mb_release_group_id"],
+        deezer_album_id=row["deezer_album_id"],
         cover_url=row["cover_url"],
         album_type=row["album_type"],
         track_number=row["track_number"] if "track_number" in keys else None,
@@ -440,7 +440,7 @@ class Library:
                 "CREATE INDEX IF NOT EXISTS idx_songs_audio_path ON songs (audio_path) WHERE audio_path IS NOT NULL"
             )
             self._db.execute(
-                "CREATE INDEX IF NOT EXISTS idx_songs_rg_id ON songs (mb_release_group_id) WHERE mb_release_group_id IS NOT NULL"
+                "CREATE INDEX IF NOT EXISTS idx_songs_deezer_album_id ON songs (deezer_album_id) WHERE deezer_album_id IS NOT NULL"
             )
             self._db.execute("CREATE INDEX IF NOT EXISTS idx_jobs_status_created ON jobs (status, created_at)")
             self._db.execute(
@@ -607,17 +607,19 @@ class Library:
                     )
                 self._db.execute("PRAGMA user_version = 16")
         if version < 17:
+            song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
+            rg_col = "deezer_album_id" if "deezer_album_id" in song_columns else "mb_release_group_id"
             with self._db:
                 dup_rows = self._db.execute(
-                    "SELECT b.id FROM songs b"
-                    " WHERE b.audio_path IS NULL"
-                    "   AND b.mb_release_group_id IS NOT NULL AND b.mb_release_group_id != ''"
-                    "   AND EXISTS ("
-                    "     SELECT 1 FROM songs o"
-                    "     WHERE o.id != b.id AND o.audio_path IS NOT NULL"
-                    "       AND o.mb_release_group_id = b.mb_release_group_id"
-                    "       AND o.title_key = b.title_key"
-                    "   )"
+                    f"SELECT b.id FROM songs b"
+                    f" WHERE b.audio_path IS NULL"
+                    f"   AND b.{rg_col} IS NOT NULL AND b.{rg_col} != ''"
+                    f"   AND EXISTS ("
+                    f"     SELECT 1 FROM songs o"
+                    f"     WHERE o.id != b.id AND o.audio_path IS NOT NULL"
+                    f"       AND o.{rg_col} = b.{rg_col}"
+                    f"       AND o.title_key = b.title_key"
+                    f"   )"
                 ).fetchall()
                 deleted_ids = [int(r["id"]) for r in dup_rows]
                 if deleted_ids:
@@ -626,14 +628,14 @@ class Library:
                     self._delete_fts_locked(deleted_ids)
 
                 rg_rows = self._db.execute(
-                    "SELECT id, album, album_key, mb_release_group_id FROM songs"
-                    " WHERE mb_release_group_id IS NOT NULL AND mb_release_group_id != ''"
-                    "   AND album IS NOT NULL AND album != ''"
-                    " ORDER BY id"
+                    f"SELECT id, album, album_key, {rg_col} FROM songs"
+                    f" WHERE {rg_col} IS NOT NULL AND {rg_col} != ''"
+                    f"   AND album IS NOT NULL AND album != ''"
+                    f" ORDER BY id"
                 ).fetchall()
                 by_rg: dict[str, list[sqlite3.Row]] = {}
                 for r in rg_rows:
-                    by_rg.setdefault(str(r["mb_release_group_id"]), []).append(r)
+                    by_rg.setdefault(str(r[rg_col]), []).append(r)
                 for rows in by_rg.values():
                     if len({r["album"] for r in rows}) <= 1:
                         continue
@@ -750,7 +752,126 @@ class Library:
                     """
                 )
                 self._db.execute("PRAGMA user_version = 21")
+        if version < 22:
+            with self._db:
+                self._db.execute("DROP INDEX IF EXISTS idx_songs_rg_id")
+                song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
+                if "mb_release_group_id" in song_columns and "deezer_album_id" not in song_columns:
+                    self._db.execute("ALTER TABLE songs RENAME COLUMN mb_release_group_id TO deezer_album_id")
+                mb_rows = self._db.execute(
+                    "SELECT id, video_id, audio_path FROM songs WHERE video_id LIKE 'mb:%'"
+                ).fetchall()
+                for r in mb_rows:
+                    new_vid = "dz:" + str(r["video_id"])[3:]
+                    conflict = self._db.execute(
+                        "SELECT id FROM songs WHERE video_id = ? AND id != ?",
+                        (new_vid, r["id"]),
+                    ).fetchone()
+                    if conflict is not None:
+                        if r["audio_path"] is None:
+                            self._db.execute("DELETE FROM songs WHERE id = ?", (r["id"],))
+                    else:
+                        self._db.execute(
+                            "UPDATE songs SET video_id = ? WHERE id = ?",
+                            (new_vid, r["id"]),
+                        )
+                self._db.execute(
+                    "UPDATE jobs SET video_id = 'dz:' || substr(video_id, 4) WHERE video_id LIKE 'mb:%'"
+                )
+                self._merge_unlinked_album_tracks()
+                self._db.execute("PRAGMA user_version = 22")
         self._ensure_indexes_and_triggers()
+
+    def _merge_unlinked_album_tracks(self) -> int:
+        """Merge unlinked on-disk album tracks (e.g. subtitle variants) into bookmarked release rows."""
+        bookmarks = self._db.execute(
+            "SELECT * FROM songs"
+            " WHERE audio_path IS NULL AND deezer_album_id IS NOT NULL AND deezer_album_id != ''"
+            "   AND album IS NOT NULL AND album != ''"
+        ).fetchall()
+        unlinked = self._db.execute(
+            "SELECT * FROM songs"
+            " WHERE audio_path IS NOT NULL AND (deezer_album_id IS NULL OR deezer_album_id = '')"
+            "   AND album IS NOT NULL AND album != ''"
+        ).fetchall()
+        merged = 0
+        used_ids: set[int] = set()
+        for bm in bookmarks:
+            bm_variants = title_variants(str(bm["title"] or ""), str(bm["artist"] or ""))
+            if not bm_variants:
+                continue
+            bm_artist = str(bm["artist"] or "")
+            bm_album = str(bm["album"] or "")
+            match_cand = None
+            for cand in unlinked:
+                cid = int(cand["id"])
+                if cid in used_ids:
+                    continue
+                cand_artist = str(cand["artist"] or "")
+                if not (bm_variants & title_variants(str(cand["title"] or ""), cand_artist)):
+                    continue
+                cand_aa = str(cand["album_artist"] or "")
+                if not (
+                    artists_overlap(bm_artist, cand_artist)
+                    or (cand_aa and artists_overlap(bm_artist, cand_aa))
+                ):
+                    continue
+                if not albums_match(bm_album, str(cand["album"] or "")):
+                    continue
+                match_cand = cand
+                break
+            if match_cand is None:
+                continue
+            cid = int(match_cand["id"])
+            used_ids.add(cid)
+            self._db.execute("DELETE FROM songs WHERE id = ?", (bm["id"],))
+            target_album_key = normalize(bm_album)
+            dup = self._db.execute(
+                "SELECT id FROM songs WHERE artist_key = ? AND title_key = ? AND album_key = ? AND id != ?",
+                (match_cand["artist_key"], match_cand["title_key"], target_album_key, cid),
+            ).fetchone()
+            if dup is None:
+                self._db.execute(
+                    "UPDATE songs SET"
+                    " album = ?,"
+                    " album_key = ?,"
+                    " album_type = COALESCE(album_type, ?),"
+                    " deezer_album_id = ?,"
+                    " cover_url = COALESCE(cover_url, ?),"
+                    " track_number = COALESCE(track_number, ?),"
+                    " disc_number = COALESCE(disc_number, ?)"
+                    " WHERE id = ?",
+                    (
+                        bm_album,
+                        target_album_key,
+                        bm["album_type"],
+                        bm["deezer_album_id"],
+                        bm["cover_url"],
+                        bm["track_number"],
+                        bm["disc_number"],
+                        cid,
+                    ),
+                )
+            else:
+                self._db.execute(
+                    "UPDATE songs SET"
+                    " album_type = COALESCE(album_type, ?),"
+                    " deezer_album_id = ?,"
+                    " cover_url = COALESCE(cover_url, ?),"
+                    " track_number = COALESCE(track_number, ?),"
+                    " disc_number = COALESCE(disc_number, ?)"
+                    " WHERE id = ?",
+                    (
+                        bm["album_type"],
+                        bm["deezer_album_id"],
+                        bm["cover_url"],
+                        bm["track_number"],
+                        bm["disc_number"],
+                        cid,
+                    ),
+                )
+            merged += 1
+        return merged
 
     def _add_album_key_unique(self) -> None:
         song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
@@ -776,7 +897,7 @@ class Library:
                     has_cover INTEGER,
                     album TEXT,
                     album_key TEXT NOT NULL DEFAULT '',
-                    mb_release_group_id TEXT,
+                    deezer_album_id TEXT,
                     cover_url TEXT,
                     album_type TEXT,
                     track_number INTEGER,
@@ -786,13 +907,14 @@ class Library:
                 """
             )
             rows = self._db.execute("SELECT * FROM songs").fetchall()
+            col = "deezer_album_id" if "deezer_album_id" in song_columns else "mb_release_group_id"
             for r in rows:
                 self._db.execute(
                     """
                     INSERT OR IGNORE INTO songs_next (
                         id, video_id, artist_key, title_key, spotify_id, artist, title,
                         audio_path, audio_mtime, audio_size, audio_card, audio_details, has_cover,
-                        album, album_key, mb_release_group_id, cover_url, album_type,
+                        album, album_key, deezer_album_id, cover_url, album_type,
                         track_number, disc_number
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
@@ -800,7 +922,7 @@ class Library:
                         r["id"], r["video_id"], r["artist_key"], r["title_key"], r["spotify_id"],
                         r["artist"], r["title"], r["audio_path"], r["audio_mtime"], r["audio_size"],
                         r["audio_card"], r["audio_details"], r["has_cover"], r["album"],
-                        normalize(r["album"] or ""), r["mb_release_group_id"], r["cover_url"],
+                        normalize(r["album"] or ""), r[col], r["cover_url"],
                         r["album_type"], r["track_number"], r["disc_number"],
                     ),
                 )
@@ -913,7 +1035,7 @@ class Library:
             for s_row in cursor.fetchall():
                 db_artist = str(s_row["artist"] or "")
                 raw_path = str(s_row["audio_path"] or "")
-                if _artists_overlap(artist, db_artist):
+                if artists_overlap(artist, db_artist):
                     return True
                 if raw_path and _artist_in_filename(artist, raw_path):
                     return True
@@ -930,7 +1052,7 @@ class Library:
                         continue
                     db_aa = str(s_row["album_artist"] or "")
                     raw_path = str(s_row["audio_path"] or "")
-                    if _artists_overlap(artist, db_artist) or (db_aa and _artists_overlap(artist, db_aa)):
+                    if artists_overlap(artist, db_artist) or (db_aa and artists_overlap(artist, db_aa)):
                         return True
                     if raw_path and _artist_in_filename(artist, raw_path):
                         return True
@@ -1126,11 +1248,11 @@ class Library:
                     "UPDATE songs SET audio_path = ?, audio_mtime = ?, audio_size = ?,"
                     " audio_card = ?, audio_details = ?, has_cover = ?, file_state = 'on_disk',"
                     " tag_schema_version = COALESCE(?, tag_schema_version),"
-                    " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
+                    " album = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
-                    " album_artist = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
-                    " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
-                    " disc_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
+                    " album_artist = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
+                    " track_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
+                    " disc_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
@@ -1144,10 +1266,10 @@ class Library:
                     "UPDATE songs SET audio_path = ?, audio_mtime = ?, audio_size = ?,"
                     " audio_card = ?, audio_details = ?, has_cover = ?, file_state = 'on_disk',"
                     " tag_schema_version = COALESCE(?, tag_schema_version),"
-                    " album = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
-                    " album_artist = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
-                    " track_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
-                    " disc_number = CASE WHEN mb_release_group_id IS NOT NULL AND mb_release_group_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
+                    " album = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
+                    " album_artist = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
+                    " track_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
+                    " disc_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
@@ -1304,7 +1426,7 @@ class Library:
         *,
         album: str | None = None,
         album_type: str | None = None,
-        mb_release_group_id: str | None = None,
+        deezer_album_id: str | None = None,
         video_id: str | None = None,
         cover_url: str | None = None,
         track_number: int | None = None,
@@ -1330,11 +1452,11 @@ class Library:
                     "SELECT * FROM songs WHERE artist_key = ? AND title_key = ? AND album_key = ''",
                     (norm_artist, norm_title),
                 ).fetchone()
-            if row is None and mb_release_group_id:
+            if row is None and deezer_album_id:
                 want_tokens = set(norm_artist.split())
                 for cand in self._db.execute(
-                    "SELECT * FROM songs WHERE mb_release_group_id = ? AND title_key = ?",
-                    (mb_release_group_id, norm_title),
+                    "SELECT * FROM songs WHERE deezer_album_id = ? AND title_key = ?",
+                    (deezer_album_id, norm_title),
                 ).fetchall():
                     cand_tokens = set((cand["artist_key"] or "").split())
                     if not want_tokens or not cand_tokens or want_tokens <= cand_tokens or cand_tokens <= want_tokens:
@@ -1354,58 +1476,84 @@ class Library:
                     ):
                         row = cand
                         break
-            if row is None:
-                want_variants = title_variants(title, artist)
-                want_album_fold = fold_diacritics(normalize(album or ""))
-                is_single = (album_type or "").lower() == "single" or (
-                    bool(want_album_fold) and want_album_fold in want_variants
-                )
-                if want_variants:
-                    # shortcut: linear scan over songs in add_to_library fallback, add folded_title_key index if >10k rows
-                    for cand in self._db.execute("SELECT * FROM songs").fetchall():
-                        cand_artist = str(cand["artist"] or "")
-                        if not (want_variants & title_variants(str(cand["title"] or ""), cand_artist)):
-                            continue
-                        cand_aa = str(cand["album_artist"] or "")
-                        if not (
-                            _artists_overlap(artist, cand_artist)
-                            or (cand_aa and _artists_overlap(artist, cand_aa))
-                        ):
-                            continue
-                        cand_album = str(cand["album"] or "").strip()
-                        album_ok = (
-                            not want_album_fold
-                            or not cand_album
-                            or fold_diacritics(normalize(cand_album)) == want_album_fold
-                            or bool(mb_release_group_id and cand["mb_release_group_id"] == mb_release_group_id)
-                            or (cand["audio_path"] is not None and is_single)
+            want_variants = title_variants(title, artist)
+            want_album_fold = fold_diacritics(normalize(album or ""))
+            is_single = (album_type or "").lower() == "single" or (
+                bool(want_album_fold) and want_album_fold in want_variants
+            )
+            if (row is None or (row["audio_path"] is None and deezer_album_id and album)) and want_variants:
+                unlinked_only = row is not None
+                matched_on_disk = None
+                # shortcut: linear scan over songs in add_to_library fallback, add folded_title_key index if >10k rows
+                for cand in self._db.execute("SELECT * FROM songs").fetchall():
+                    if unlinked_only and (cand["audio_path"] is None or cand["deezer_album_id"]):
+                        continue
+                    cand_artist = str(cand["artist"] or "")
+                    if not (want_variants & title_variants(str(cand["title"] or ""), cand_artist)):
+                        continue
+                    cand_aa = str(cand["album_artist"] or "")
+                    if not (
+                        artists_overlap(artist, cand_artist)
+                        or (cand_aa and artists_overlap(artist, cand_aa))
+                    ):
+                        continue
+                    cand_album = str(cand["album"] or "").strip()
+                    album_ok = (
+                        not want_album_fold
+                        or not cand_album
+                        or fold_diacritics(normalize(cand_album)) == want_album_fold
+                        or (
+                            not cand["deezer_album_id"]
+                            and bool(deezer_album_id)
+                            and albums_match(cand_album, album or "")
                         )
-                        if not album_ok:
-                            continue
-                        if row is None or (cand["audio_path"] is not None and row["audio_path"] is None):
-                            row = cand
-                            if row["audio_path"] is not None:
-                                break
+                        or bool(deezer_album_id and cand["deezer_album_id"] == deezer_album_id)
+                        or (cand["audio_path"] is not None and is_single)
+                    )
+                    if not album_ok:
+                        continue
+                    if matched_on_disk is None or (cand["audio_path"] is not None and matched_on_disk["audio_path"] is None):
+                        matched_on_disk = cand
+                        if matched_on_disk["audio_path"] is not None:
+                            break
+                if unlinked_only and matched_on_disk is not None:
+                    self._db.execute("DELETE FROM songs WHERE id = ?", (row["id"],))
+                    row = matched_on_disk
+                elif row is None:
+                    row = matched_on_disk
             if row is not None:
                 new_vid = video_id if (video_id and row["video_id"] is None) else None
+                promote_album = bool(deezer_album_id and album and not row["deezer_album_id"])
+                next_album = album if promote_album else row["album"]
+                next_album_key = norm_album if promote_album else (norm_album if row["album_key"] == "" and norm_album else row["album_key"])
+                if promote_album and next_album_key != row["album_key"]:
+                    conflict = self._db.execute(
+                        "SELECT id, audio_path FROM songs WHERE artist_key = ? AND title_key = ? AND album_key = ? AND id != ?",
+                        (row["artist_key"], row["title_key"], next_album_key, row["id"]),
+                    ).fetchone()
+                    if conflict is not None:
+                        if conflict["audio_path"] is None:
+                            self._db.execute("DELETE FROM songs WHERE id = ?", (conflict["id"],))
+                        else:
+                            next_album = row["album"]
+                            next_album_key = row["album_key"]
                 self._db.execute(
                     "UPDATE songs SET"
                     " video_id = COALESCE(video_id, ?),"
-                    " album = COALESCE(album, ?),"
-                    " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
+                    " album = COALESCE(?, album),"
+                    " album_key = ?,"
                     " album_type = COALESCE(album_type, ?),"
-                    " mb_release_group_id = COALESCE(mb_release_group_id, ?),"
+                    " deezer_album_id = COALESCE(deezer_album_id, ?),"
                     " cover_url = COALESCE(cover_url, ?),"
                     " track_number = COALESCE(track_number, ?),"
                     " disc_number = COALESCE(disc_number, ?)"
                     " WHERE id = ?",
                     (
                         new_vid,
-                        album,
-                        norm_album,
-                        norm_album,
+                        next_album,
+                        next_album_key,
                         album_type,
-                        mb_release_group_id,
+                        deezer_album_id,
                         cover_url,
                         track_number,
                         disc_number,
@@ -1419,7 +1567,7 @@ class Library:
                 cursor = self._db.execute(
                     "INSERT INTO songs"
                     " (video_id, artist_key, title_key, album_key, spotify_id, artist, title,"
-                    "  album, album_type, mb_release_group_id, cover_url, track_number, disc_number)"
+                    "  album, album_type, deezer_album_id, cover_url, track_number, disc_number)"
                     " VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         video_id,
@@ -1430,7 +1578,7 @@ class Library:
                         title,
                         album,
                         album_type,
-                        mb_release_group_id,
+                        deezer_album_id,
                         cover_url,
                         track_number,
                         disc_number,
