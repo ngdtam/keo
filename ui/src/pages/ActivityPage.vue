@@ -179,9 +179,10 @@ onMounted(loadActivity)
 
             <template #song-cell="{ row }">
               <div class="flex flex-col gap-1">
-                <span class="font-medium text-sm">
-                  {{ row.original.artist }} — {{ row.original.title }}
-                </span>
+                <div class="min-w-0">
+                  <p class="truncate font-track">{{ row.original.title }}</p>
+                  <p class="truncate text-sm text-muted">{{ row.original.artist }}</p>
+                </div>
                 <UProgress
                   v-if="isPulling(row.original.status)"
                   size="sm"
@@ -189,7 +190,7 @@ onMounted(loadActivity)
                 />
                 <details v-if="row.original.error" class="text-xs text-error">
                   <summary class="cursor-pointer select-none">Error details</summary>
-                  <pre class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px]">{{
+                  <pre class="mt-1 whitespace-pre-wrap break-all text-xs">{{
                     row.original.error
                   }}</pre>
                 </details>

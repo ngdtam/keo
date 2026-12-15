@@ -160,8 +160,8 @@ async function addToLibrary(song: SongItem) {
           </div>
 
           <div class="min-w-0 flex-1">
-            <p class="font-medium text-sm truncate">{{ song.title }}</p>
-            <p class="text-xs text-muted truncate">
+            <p class="font-track truncate">{{ song.title }}</p>
+            <p class="text-sm text-muted truncate">
               {{ song.artists.length ? song.artists.join(', ') : song.artist }}
               <template v-if="song.album"> · {{ song.album }}</template>
             </p>

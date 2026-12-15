@@ -176,8 +176,9 @@ onMounted(async () => {
               :key="item.href"
               class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-sm"
             >
-              <RouterLink :to="item.href" class="hover:text-primary transition-colors truncate">
-                <span class="font-medium">{{ item.artist }}</span> — {{ item.title }}
+              <RouterLink :to="item.href" class="group min-w-0 flex-1">
+                <p class="truncate font-track group-hover:text-primary transition-colors">{{ item.title }}</p>
+                <p class="truncate text-sm text-muted">{{ item.artist }}</p>
               </RouterLink>
               <UBadge color="warning" variant="subtle" class="shrink-0">
                 Check

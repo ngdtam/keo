@@ -352,7 +352,7 @@ onMounted(() => {
 
             <div class="flex flex-1 flex-col gap-2.5 min-w-0">
               <div>
-                <h1 class="text-xl font-semibold tracking-tight break-words">{{ data.song.title }}</h1>
+                <h1 class="font-track-display tracking-tight break-words">{{ data.song.title }}</h1>
                 <RouterLink
                   v-if="primaryArtist"
                   :to="`/library?artist=${encodeURIComponent(primaryArtist)}`"
@@ -366,10 +366,10 @@ onMounted(() => {
                 <UBadge :color="statusColor(data.song.color)" variant="subtle">
                   {{ data.song.label }}
                 </UBadge>
-                <UBadge v-if="data.song.quality" color="neutral" variant="subtle" class="font-mono tabular-nums">
+                <UBadge v-if="data.song.quality" color="neutral" variant="subtle" class="tabular-nums">
                   {{ data.song.quality }}
                 </UBadge>
-                <UBadge v-if="data.song.size_human" color="neutral" variant="subtle" class="font-mono tabular-nums">
+                <UBadge v-if="data.song.size_human" color="neutral" variant="subtle" class="tabular-nums">
                   {{ data.song.size_human }}
                 </UBadge>
               </div>
@@ -436,8 +436,8 @@ onMounted(() => {
                   :key="label"
                   class="rounded-md border border-default bg-elevated/40 px-3 py-2 min-w-0"
                 >
-                  <p class="text-[11px] text-muted truncate">{{ label }}</p>
-                  <p class="mt-0.5 font-mono text-xs font-medium tabular-nums truncate" :title="value">
+                  <p class="text-xs text-muted truncate">{{ label }}</p>
+                  <p class="mt-0.5 text-xs font-medium tabular-nums truncate" :title="value">
                     {{ value }}
                   </p>
                 </div>
@@ -449,8 +449,8 @@ onMounted(() => {
               >
                 <div v-if="data.song.path" class="flex items-center justify-between gap-2 px-3 py-2">
                   <div class="min-w-0">
-                    <dt class="text-[11px] text-muted">Path</dt>
-                    <dd class="font-mono break-all">{{ data.song.path }}</dd>
+                    <dt class="text-xs text-muted">Path</dt>
+                    <dd class="break-all">{{ data.song.path }}</dd>
                   </div>
                   <UButton
                     size="sm"
@@ -466,8 +466,8 @@ onMounted(() => {
                   class="flex items-center justify-between gap-2 px-3 py-2"
                 >
                   <div class="min-w-0">
-                    <dt class="text-[11px] text-muted">Video ID</dt>
-                    <dd class="font-mono truncate">{{ data.song.video_id || data.song.ident }}</dd>
+                    <dt class="text-xs text-muted">Video ID</dt>
+                    <dd class="truncate">{{ data.song.video_id || data.song.ident }}</dd>
                   </div>
                   <UButton
                     size="sm"
@@ -511,12 +511,12 @@ onMounted(() => {
                   @click="selectCandidate(cand)"
                 >
                   <div class="min-w-0">
-                    <p class="truncate font-medium">{{ cand.title }}</p>
+                    <p class="truncate font-track">{{ cand.title }}</p>
                     <p class="truncate text-xs text-muted">
                       {{ cand.artists.join(', ') }}<span v-if="cand.album"> · {{ cand.album }}</span>
                     </p>
                   </div>
-                  <span class="ms-2 shrink-0 font-mono text-xs text-muted">{{ cand.video_id }}</span>
+                  <span class="ms-2 shrink-0 text-xs text-muted">{{ cand.video_id }}</span>
                 </button>
               </div>
 
@@ -583,7 +583,7 @@ onMounted(() => {
                         class="absolute top-1 right-1"
                         @click="copyText(row.original.error || '', 'Error output')"
                       />
-                      <pre class="whitespace-pre-wrap pr-8 font-mono text-[11px] text-muted">{{ row.original.error }}</pre>
+                      <pre class="whitespace-pre-wrap pr-8 text-xs text-muted">{{ row.original.error }}</pre>
                     </div>
                   </template>
                 </UCollapsible>

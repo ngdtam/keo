@@ -231,7 +231,7 @@ async function skipForNow() {
             v-model="headersRaw"
             :rows="6"
             placeholder="accept: */*&#10;authorization: SAPISIDHASH ...&#10;cookie: ...&#10;x-goog-authuser: 0"
-            class="w-full font-mono text-xs"
+            class="w-full text-xs"
           />
         </div>
 

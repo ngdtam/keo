@@ -388,8 +388,8 @@ async function queueTrack(track: ReleaseGroupTrack) {
                   </div>
                 </div>
                 <div class="w-full min-w-0 space-y-0.5">
-                  <p class="truncate text-sm font-medium" :title="artist.name">{{ artist.name }}</p>
-                  <p class="text-[11px] text-muted tabular-nums">
+                  <p class="truncate font-track" :title="artist.name">{{ artist.name }}</p>
+                  <p class="text-xs text-muted tabular-nums">
                     {{ artist.nb_album > 0 ? `${artist.nb_album} releases` : 'Artist' }}
                   </p>
                 </div>
@@ -425,9 +425,9 @@ async function queueTrack(track: ReleaseGroupTrack) {
                   </div>
                 </div>
                 <div class="flex flex-1 flex-col gap-1 p-2.5">
-                  <p class="truncate text-sm font-medium" :title="album.title">{{ album.title }}</p>
-                  <p class="truncate text-xs text-muted" :title="album.artist">{{ album.artist }}</p>
-                  <p class="text-[11px] text-muted tabular-nums">
+                  <p class="truncate font-track" :title="album.title">{{ album.title }}</p>
+                  <p class="truncate text-sm text-muted" :title="album.artist">{{ album.artist }}</p>
+                  <p class="text-xs text-muted tabular-nums">
                     {{ album.primary_type || 'Album' }}
                     <template v-if="album.first_release_date"> · {{ album.first_release_date.slice(0, 4) }}</template>
                   </p>

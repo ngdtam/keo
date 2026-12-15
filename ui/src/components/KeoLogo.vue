@@ -83,10 +83,9 @@ const markTransform = computed(() =>
     </svg>
     <span
       v-if="isTextVariant"
-      class="font-sans font-bold tracking-[-0.03em] leading-none"
+      class="font-display font-bold tracking-[-0.03em] leading-none"
       :style="{
         fontSize: `${Math.round(numericSize * 0.72)}px`,
-        fontVariationSettings: `'opsz' 48, 'wght' 700`,
       }"
     >
       {{ label || 'Kéo' }}

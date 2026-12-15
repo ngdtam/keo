@@ -1666,18 +1666,18 @@ onMounted(() => {
                   </div>
 
                   <div class="flex flex-col gap-0.5 pt-2.5">
-                    <p class="truncate text-sm font-medium leading-snug text-highlighted group-hover:text-primary transition-colors">
+                    <p class="truncate font-track leading-snug text-highlighted group-hover:text-primary transition-colors">
                       {{ album.album }}
                     </p>
                     <button
                       type="button"
-                      class="truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                      class="truncate text-left text-sm text-muted hover:text-highlighted hover:underline"
                       :title="`Filter library by ${album.artist}`"
                       @click.stop="filterByArtist(album.artist)"
                     >
                       {{ album.artist }}
                     </button>
-                    <p class="truncate pt-0.5 text-[11px] text-muted tabular-nums capitalize">
+                    <p class="truncate pt-0.5 text-xs text-muted tabular-nums capitalize">
                       {{ album.owned_count }}/{{ album.track_count }} · {{ album.album_type || 'Album' }}
                     </p>
                   </div>
@@ -1749,10 +1749,10 @@ onMounted(() => {
                       </div>
                     </div>
                     <div class="min-w-0 flex-1">
-                      <p class="truncate font-medium text-highlighted">{{ row.original.album }}</p>
+                      <p class="truncate font-track text-highlighted">{{ row.original.album }}</p>
                       <button
                         type="button"
-                        class="block max-w-full truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                        class="block max-w-full truncate text-left text-sm text-muted hover:text-highlighted hover:underline"
                         @click.stop="filterByArtist(row.original.artist)"
                       >
                         {{ row.original.artist }}
@@ -1777,7 +1777,7 @@ onMounted(() => {
                           :style="{ width: `${albumProgressPct(row.original)}%` }"
                         />
                       </div>
-                      <span class="font-mono text-xs text-muted tabular-nums">
+                      <span class="text-xs text-muted tabular-nums">
                         {{ row.original.owned_count }}/{{ row.original.track_count }}
                       </span>
                     </div>
@@ -1854,10 +1854,10 @@ onMounted(() => {
                 </div>
 
                 <div class="flex flex-col gap-0.5 pt-2.5">
-                  <p class="truncate text-sm font-medium leading-snug text-highlighted group-hover:text-primary transition-colors">
+                  <p class="truncate font-track leading-snug text-highlighted group-hover:text-primary transition-colors">
                     {{ artist.artist }}
                   </p>
-                  <p class="truncate text-xs text-muted tabular-nums">
+                  <p class="truncate text-sm text-muted tabular-nums">
                     {{ artist.owned_count }}/{{ artist.track_count }} · {{ artist.album_count }} album{{ artist.album_count === 1 ? '' : 's' }}<template v-if="artist.size_human"> · {{ artist.size_human }}</template>
                   </p>
                 </div>
@@ -1893,12 +1893,12 @@ onMounted(() => {
                       <UIcon name="i-material-symbols:person-outline-rounded" class="size-4" />
                     </div>
                   </div>
-                  <span class="truncate font-medium text-highlighted">{{ row.original.artist }}</span>
+                  <span class="truncate font-track text-highlighted">{{ row.original.artist }}</span>
                 </div>
               </template>
 
               <template #albums-cell="{ row }">
-                <span class="text-xs text-muted tabular-nums whitespace-nowrap">
+                <span class="text-sm text-muted tabular-nums whitespace-nowrap">
                   {{ row.original.album_count }} album{{ row.original.album_count === 1 ? '' : 's' }} · {{ row.original.track_count }} track{{ row.original.track_count === 1 ? '' : 's' }}
                 </span>
               </template>
@@ -1912,14 +1912,14 @@ onMounted(() => {
                       :style="{ width: `${artistProgressPct(row.original)}%` }"
                     />
                   </div>
-                  <span class="font-mono text-xs text-muted tabular-nums">
+                  <span class="text-xs text-muted tabular-nums">
                     {{ row.original.owned_count }}/{{ row.original.track_count }}
                   </span>
                 </div>
               </template>
 
               <template #size_human-cell="{ row }">
-                <span class="font-mono text-xs text-muted tabular-nums whitespace-nowrap">
+                <span class="text-xs text-muted tabular-nums whitespace-nowrap">
                   {{ row.original.size_human || '—' }}
                 </span>
               </template>
@@ -2001,12 +2001,12 @@ onMounted(() => {
               </div>
 
               <div class="flex flex-1 flex-col gap-0.5 pt-2.5">
-                <RouterLink :to="row.href" class="truncate text-sm font-medium leading-snug text-highlighted hover:text-primary transition-colors">
+                <RouterLink :to="row.href" class="truncate font-track leading-snug text-highlighted hover:text-primary transition-colors">
                   {{ row.title }}
                 </RouterLink>
                 <button
                   type="button"
-                  class="truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                  class="truncate text-left text-sm text-muted hover:text-highlighted hover:underline"
                   :title="`Filter library by ${row.artist}`"
                   @click="filterByArtist(row.artist)"
                 >
@@ -2017,7 +2017,7 @@ onMounted(() => {
                     <UTooltip :text="row.label">
                       <span class="inline-block size-2 shrink-0 rounded-full" :class="statusDotClass(row.color)" />
                     </UTooltip>
-                    <span class="truncate font-mono text-[11px] text-muted tabular-nums">
+                    <span class="truncate text-xs text-muted tabular-nums">
                       {{ row.quality || (row.album ? (isSingleAlbum(row) ? 'Single' : row.album) : row.label) }}
                     </span>
                   </div>
@@ -2096,12 +2096,12 @@ onMounted(() => {
                   </div>
                 </RouterLink>
                 <div class="min-w-0 flex-1">
-                  <RouterLink :to="row.original.href" class="block truncate font-medium text-highlighted hover:text-primary transition-colors">
+                  <RouterLink :to="row.original.href" class="block truncate font-track text-highlighted hover:text-primary transition-colors">
                     {{ row.original.title }}
                   </RouterLink>
                   <button
                     type="button"
-                    class="block max-w-full truncate text-left text-xs text-muted hover:text-highlighted hover:underline"
+                    class="block max-w-full truncate text-left text-sm text-muted hover:text-highlighted hover:underline"
                     :title="`Filter library by ${row.original.artist}`"
                     @click="filterByArtist(row.original.artist)"
                   >
@@ -2123,13 +2123,13 @@ onMounted(() => {
             </template>
 
             <template #quality-cell="{ row }">
-              <span class="font-mono text-xs text-muted tabular-nums whitespace-nowrap">
+              <span class="text-xs text-muted tabular-nums whitespace-nowrap">
                 {{ row.original.quality || '—' }}
               </span>
             </template>
 
             <template #size_human-cell="{ row }">
-              <span class="font-mono text-xs text-muted tabular-nums whitespace-nowrap">
+              <span class="text-xs text-muted tabular-nums whitespace-nowrap">
                 {{ row.original.size_human || '—' }}
               </span>
             </template>
@@ -2438,7 +2438,7 @@ onMounted(() => {
                           </div>
                         </div>
                         <div class="min-w-0 flex-1">
-                          <p class="truncate font-medium">{{ rg.title }}</p>
+                          <p class="truncate font-track">{{ rg.title }}</p>
                           <p class="truncate text-xs text-muted tabular-nums">
                             {{ rg.primary_type || 'Release' }}
                             <template v-if="rg.first_release_date"> · {{ rg.first_release_date.slice(0, 4) }}</template>
@@ -2494,9 +2494,9 @@ onMounted(() => {
                           class="flex items-center justify-between gap-2 py-1.5 text-xs"
                         >
                           <div class="min-w-0 flex-1">
-                            <p class="truncate font-medium">
-                              <span v-if="track.track_number" class="mr-1 font-mono text-muted tabular-nums">{{ track.track_number }}.</span>
-                              {{ track.title }}
+                            <p class="truncate">
+                              <span v-if="track.track_number" class="mr-1 text-muted tabular-nums">{{ track.track_number }}.</span>
+                              <span class="font-track">{{ track.title }}</span>
                             </p>
                           </div>
                           <div class="flex items-center gap-1.5 shrink-0">
@@ -2577,7 +2577,7 @@ onMounted(() => {
                     class="flex items-center justify-between gap-3 px-3 py-2 text-sm"
                   >
                     <div class="min-w-0 flex-1">
-                      <p class="truncate font-medium">{{ track.title }}</p>
+                      <p class="truncate font-track">{{ track.title }}</p>
                       <p class="truncate text-xs text-muted">
                         {{ track.artists }} ·
                         <span v-if="track.in_album">Album: {{ track.album }}</span>

@@ -157,11 +157,11 @@ onMounted(loadTrash)
 
           <UTable v-else :data="items" :columns="columns" :loading="loading">
             <template #size_label-cell="{ row }">
-              <span class="font-mono text-xs text-muted tabular-nums">{{ row.original.size_label }}</span>
+              <span class="text-xs text-muted tabular-nums">{{ row.original.size_label }}</span>
             </template>
 
             <template #deleted_at-cell="{ row }">
-              <span class="font-mono text-xs text-muted tabular-nums">{{ row.original.deleted_at }}</span>
+              <span class="text-xs text-muted tabular-nums">{{ row.original.deleted_at }}</span>
             </template>
 
             <template #actions-cell="{ row }">

@@ -391,8 +391,8 @@ async function downloadSong(song: SongItem) {
                     <UIcon name="i-material-symbols:person-outline-rounded" class="size-4" />
                   </div>
                   <div class="min-w-0">
-                    <p class="text-xs font-medium truncate">{{ art.artist }}</p>
-                    <p class="text-[11px] text-muted truncate">{{ art.track_count }} tracks</p>
+                    <p class="font-track truncate">{{ art.artist }}</p>
+                    <p class="text-xs text-muted truncate">{{ art.track_count }} tracks</p>
                   </div>
                 </div>
                 <UBadge color="neutral" variant="subtle" class="shrink-0">Artist</UBadge>
@@ -426,8 +426,8 @@ async function downloadSong(song: SongItem) {
                     <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
                   </div>
                   <div class="min-w-0">
-                    <p class="text-sm font-medium truncate">{{ row.title }}</p>
-                    <p class="text-xs text-muted truncate">
+                    <p class="font-track truncate">{{ row.title }}</p>
+                    <p class="text-sm text-muted truncate">
                       {{ row.artist }}{{ row.album ? ` · ${row.album}` : '' }}
                     </p>
                   </div>
@@ -483,8 +483,8 @@ async function downloadSong(song: SongItem) {
                     <UIcon name="i-material-symbols:person-outline-rounded" class="size-4" />
                   </div>
                   <div class="min-w-0">
-                    <p class="text-xs font-medium truncate">{{ art.name }}</p>
-                    <p class="text-[11px] text-muted truncate">
+                    <p class="font-track truncate">{{ art.name }}</p>
+                    <p class="text-xs text-muted truncate">
                       {{ art.nb_album > 0 ? `${art.nb_album} releases` : 'Artist' }}
                     </p>
                   </div>
@@ -517,8 +517,8 @@ async function downloadSong(song: SongItem) {
                     <UIcon name="i-material-symbols:album-outline" class="size-4" />
                   </div>
                   <div class="min-w-0">
-                    <p class="text-xs font-medium truncate">{{ alb.title }}</p>
-                    <p class="text-[11px] text-muted truncate">{{ alb.artist }}</p>
+                    <p class="font-track truncate">{{ alb.title }}</p>
+                    <p class="text-xs text-muted truncate">{{ alb.artist }}</p>
                   </div>
                 </div>
                 <UBadge v-if="alb.in_library || added[`alb:${alb.rg_id}`]" color="success" variant="subtle">
@@ -568,8 +568,8 @@ async function downloadSong(song: SongItem) {
                     <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
                   </div>
                   <div class="min-w-0">
-                    <p class="text-sm font-medium truncate">{{ song.title }}</p>
-                    <p class="text-xs text-muted truncate">
+                    <p class="font-track truncate">{{ song.title }}</p>
+                    <p class="text-sm text-muted truncate">
                       {{ song.artists.join(', ') || song.artist }}{{ song.album ? ` · ${song.album}` : '' }}
                     </p>
                   </div>

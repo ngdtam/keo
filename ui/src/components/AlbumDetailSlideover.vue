@@ -133,7 +133,7 @@ watch(
             class="flex items-center justify-between gap-3 px-3 py-2.5 text-sm hover:bg-elevated/40 transition-colors"
           >
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
-              <span class="w-5 shrink-0 text-right font-mono text-xs text-muted tabular-nums">
+              <span class="w-5 shrink-0 text-right text-xs text-muted tabular-nums">
                 {{ track.trackNumber || index + 1 }}
               </span>
               <span
@@ -145,20 +145,20 @@ watch(
                 <RouterLink
                   v-if="track.href"
                   :to="track.href"
-                  class="block truncate font-medium hover:underline"
+                  class="block truncate font-track hover:underline"
                   @click="close"
                 >
                   {{ track.title }}
                 </RouterLink>
-                <p v-else class="truncate font-medium">{{ track.title }}</p>
-                <p v-if="track.artist && track.artist !== artist" class="truncate text-xs text-muted">
+                <p v-else class="truncate font-track">{{ track.title }}</p>
+                <p v-if="track.artist && track.artist !== artist" class="truncate text-sm text-muted">
                   {{ track.artist }}
                 </p>
               </div>
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
-              <span v-if="track.meta" class="hidden sm:inline font-mono text-xs text-muted tabular-nums">
+              <span v-if="track.meta" class="hidden sm:inline text-xs text-muted tabular-nums">
                 {{ track.meta }}
               </span>
               <slot name="track-actions" :track="track" />

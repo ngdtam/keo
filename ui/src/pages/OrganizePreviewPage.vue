@@ -94,7 +94,7 @@ onMounted(loadPreview)
         <UCard>
           <template v-if="template" #header>
             <p class="text-xs text-muted">
-              Template: <code class="font-mono">{{ template }}</code>
+              Template: <code>{{ template }}</code>
             </p>
           </template>
 
@@ -104,11 +104,14 @@ onMounted(loadPreview)
 
           <UTable v-else :data="moves" :columns="columns" :loading="loading">
             <template #song-cell="{ row }">
-              <span class="font-medium">{{ row.original.artist }} - {{ row.original.title }}</span>
+              <div class="min-w-0">
+                <p class="truncate font-track">{{ row.original.title }}</p>
+                <p class="truncate text-sm text-muted">{{ row.original.artist }}</p>
+              </div>
             </template>
 
             <template #change-cell="{ row }">
-              <div class="space-y-0.5 font-mono text-xs">
+              <div class="space-y-0.5 text-xs">
                 <div class="text-error">- {{ row.original.src }}</div>
                 <div class="text-success">+ {{ row.original.dst }}</div>
               </div>

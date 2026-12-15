@@ -557,7 +557,7 @@ onMounted(loadSettings)
                         v-model="ytmHeadersRaw"
                         :rows="5"
                         placeholder="accept: */*&#10;authorization: SAPISIDHASH ...&#10;cookie: ...&#10;x-goog-authuser: 0"
-                        class="w-full font-mono text-xs"
+                        class="w-full text-xs"
                       />
                     </div>
 
@@ -819,7 +819,7 @@ onMounted(loadSettings)
                       :model-value="data.api_key"
                       :type="showApiKey ? 'text' : 'password'"
                       readonly
-                      class="flex-1 font-mono"
+                      class="flex-1"
                       @focus="($event.target as HTMLInputElement)?.select()"
                     />
                     <UButton

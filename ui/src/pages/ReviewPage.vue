@@ -360,13 +360,13 @@ function clearSelection() {
 
 function formatSource(item: ReviewRow): string {
   if (item.source_type === 'history') {
-    return item.source_label ? `History · ${item.source_label}` : 'History'
+    return item.source_label ? `History, ${item.source_label}` : 'History'
   }
   if (item.source_type === 'playlist') {
-    return item.source_label ? `Playlist · ${item.source_label}` : 'Playlist'
+    return item.source_label ? `Playlist: ${item.source_label}` : 'Playlist'
   }
   if (item.source_type === 'artist') {
-    return item.source_label ? `Artist · ${item.source_label}` : 'Artist'
+    return item.source_label ? `Artist: ${item.source_label}` : 'Artist'
   }
   return ''
 }
@@ -744,9 +744,10 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             <UCard>
               <div class="flex flex-col gap-3">
                 <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <p class="font-medium">
-                      {{ pickData.item.heard_artist }} — {{ pickData.item.heard_title }}
+                  <div class="min-w-0">
+                    <p class="font-track">{{ pickData.item.heard_title || pickData.item.video_id }}</p>
+                    <p v-if="pickData.item.heard_artist" class="text-sm text-muted">
+                      {{ pickData.item.heard_artist }}
                     </p>
                     <p v-if="formatReason(pickData.item.reason)" class="text-xs text-muted">
                       {{ formatReason(pickData.item.reason) }}
@@ -821,7 +822,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     </div>
                     <div class="min-w-0">
                       <p class="font-medium text-sm truncate flex items-center gap-2">
-                        <span class="truncate">{{ c.title }}</span>
+                        <span class="truncate font-track">{{ c.title }}</span>
                         <UBadge
                           v-for="flag in c.edition_flags || []"
                           :key="flag"
@@ -964,7 +965,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                 :key="item.video_id"
                 class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div class="flex items-center gap-3 min-w-0">
+                <div class="flex items-center gap-3 min-w-0 flex-1">
                   <UCheckbox
                     :model-value="selectedIds.has(item.video_id)"
                     :aria-label="`Select ${item.heard_title}`"
@@ -983,9 +984,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   >
                     <UIcon name="i-material-symbols:music-note-rounded" class="size-4" />
                   </div>
-                  <div class="min-w-0">
-                    <p class="font-medium text-sm truncate flex items-center gap-2">
-                      <span class="truncate">{{ item.heard_artist }} — {{ item.heard_title }}</span>
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate flex items-center gap-2">
+                      <span class="truncate font-track">{{ item.heard_title || item.video_id }}</span>
                       <UBadge
                         v-if="activeJobs[item.video_id]"
                         color="warning"
@@ -994,15 +995,20 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                         {{ activeJobs[item.video_id] === 'running' ? 'Downloading…' : 'Queued' }}
                       </UBadge>
                     </p>
-                    <p class="text-xs text-muted truncate">
-                      <template v-if="formatSource(item)">{{ formatSource(item) }}</template>
-                      <template v-if="formatSource(item) && formatReason(item.reason)"> · </template>
-                      <template v-if="formatReason(item.reason)">{{ formatReason(item.reason) }}</template>
-                      <template v-if="item.candidate_artist || item.candidate_title">
-                        · Match: {{ item.candidate_artist }} — {{ item.candidate_title }}
-                      </template>
+                    <p class="text-sm text-muted truncate">
+                      {{ item.heard_artist }}
+                    </p>
+                    <p v-if="item.candidate_artist || item.candidate_title" class="text-xs text-muted truncate">
+                      Match: {{ item.candidate_artist }} — {{ item.candidate_title }}
                     </p>
                   </div>
+                </div>
+
+                <div v-if="formatSource(item) || formatReason(item.reason)" class="flex items-center gap-2 text-xs text-muted shrink-0">
+                  <span v-if="formatSource(item)">{{ formatSource(item) }}</span>
+                  <UBadge v-if="formatReason(item.reason)" color="neutral" variant="subtle">
+                    {{ formatReason(item.reason) }}
+                  </UBadge>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
