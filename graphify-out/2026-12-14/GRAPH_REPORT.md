@@ -1,7 +1,7 @@
 # Graph Report - music_project  (2026-12-14)
 
 ## Corpus Check
-- 128 files · ~140,595 words
+- 128 files · ~140,849 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 4, .lock 3, .ico 2)
 
@@ -134,19 +134,19 @@
 7. `normalize()` - 45 edges
 8. `ConfigError` - 43 edges
 9. `run_pull()` - 34 edges
-10. `CookieGate` - 32 edges
+10. `Job` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Prevention` --references--> `fold_diacritics()`  [INFERRED]
-  docs/solutions/database-issues/sqlite-fts5-vietnamese-diacritics-and-d-stroke.md → src/keo/match.py
-- `Why This Works` --references--> `download_youtube_audio()`  [INFERRED]
-  docs/solutions/integration-issues/ytdlp-m4a-transcodes-opus-at-453kbps-without-format-selector.md → src/keo/youtube_dl.py
-- `Problem / Symptom` --references--> `live_probe()`  [INFERRED]
-  docs/solutions/integration-issues/ytdlp-needs-default-extra-for-ejs-challenge-solver.md → src/keo/cookies.py
 - `E. Lịch Tự Động, Tích Hợp & Bảo Mật` --references--> `Scheduler`  [INFERRED]
   docs/keo-app-details-and-logo-ideas.md → src/keo/history.py
+- `Why This Works` --references--> `download_youtube_audio()`  [INFERRED]
+  docs/solutions/integration-issues/ytdlp-m4a-transcodes-opus-at-453kbps-without-format-selector.md → src/keo/youtube_dl.py
 - `Why This Works` --references--> `resolve_yt_dlp_output()`  [INFERRED]
   docs/solutions/integration-issues/ytdlp-print-requires-no-simulate.md → src/keo/youtube_dl.py
+- `Problem / Symptom` --references--> `live_probe()`  [INFERRED]
+  docs/solutions/integration-issues/ytdlp-needs-default-extra-for-ejs-challenge-solver.md → src/keo/cookies.py
+- `1. Bản Chất & Triết Lý Sản Phẩm` --references--> `clean_title()`  [INFERRED]
+  docs/keo-app-details-and-logo-ideas.md → src/keo/match.py
 
 ## Import Cycles
 - None detected.
@@ -512,7 +512,7 @@ Nodes (4): Solution, findScrollParent(), measureVirtualViewport(), scheduleMeasu
 
 ### Community 92 - "Avoid duplicate UDashboardSidebarCollapse in pages and hide brand link when sidebar is collapsed"
 Cohesion: 0.06
-Nodes (27): Hyphenated Iconify collections like `material-symbols` require colon syntax in Nuxt UI, Prevention, Problem, Root Cause, Solution, 1. Mobile-Safe Navbar, Toolbar, and Floating FAB Clearance, 2. Strict 2-Font Scope (`Roboto Flex` vs `JetBrains Mono`) & Vietnamese Subset Requirement, 3. Explicit `id` and `name` on Nuxt UI v4 Form Controls (+19 more)
+Nodes (27): Hyphenated Iconify collections like `material-symbols` require colon syntax in Nuxt UI, Prevention, Problem, Root Cause, Solution, 1. Mobile-Safe Navbar, Toolbar, and Floating FAB Clearance, 2. Strict 2-Font Scope (`Archivo` + `Roboto`, Zero Monospace) & Vietnamese Subset Requirement, 3. Explicit `id` and `name` on Nuxt UI v4 Form Controls (+19 more)
 
 ### Community 94 - "SourceBadge.vue"
 Cohesion: 0.50
@@ -559,7 +559,7 @@ Nodes (3): Folder Structure, Kéo — Vector Brand Assets (Concept 03: The Split
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Library` connect `Library` to `.add_to_library`, `apiPostJson`, `test_web_library.py`, `routes_settings.py`, `Worker`, `scan.py`, `HistoryItem`, `.add_review`, `._process_youtube`, `recycle.py`, `.list_followed_artists`, `app.py`, `conftest.py`, `History Pull Progress Tracker`, `routes_library.py`, `pytest`, `test_web_ui_api.py`, `normalize`, `Background Scheduler Loop`, `test_web_auth_api.py`, `._migrate`, `test_library.py`, `._finalize_audio_file`, `DeezerTrack`, `1. Knowledge base first: graphify`, `reset_password`, `library.py`, `test_first_run_setup.py`, `.list_watched_playlists`, `main.py`?**
-  _High betweenness centrality (0.125) - this node is a cross-community bridge._
+  _High betweenness centrality (0.147) - this node is a cross-community bridge._
 - **Are the 50 inferred relationships involving `Library` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`Library` has 50 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `keo`, `Frontend SPA HTML Entry (ui/index.html)`, `Deezer Public API Client (deezer.py)` to the rest of the system?**
@@ -567,7 +567,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Library Page UI` be split into smaller, more focused modules?**
   _Cohesion score 0.021052631578947368 - nodes in this community are weakly interconnected._
 - **Why does `apiPostJson()` connect `apiPostJson` to `Library Page UI`, `loadReview`, `OrganizePreviewPage.vue`, `TrashPage.vue`, `SetupPage.vue`, `showError`, `Activity Page UI`, `Review Page UI`, `1. Knowledge base first: graphify`, `pytest`, `Settings & Setup UI Forms`, `Search Page & Album Slideover`, `Song Detail Page UI`, `GlobalSearchModal.vue`, `SongList.vue`, `App.vue`?**
-  _High betweenness centrality (0.119) - this node is a cross-community bridge._
+  _High betweenness centrality (0.101) - this node is a cross-community bridge._
 - **Are the 3 inferred relationships involving `get_services()` (e.g. with `1. Knowledge base first: graphify` and `3. Project map`) actually correct?**
   _`get_services()` has 3 INFERRED edges - model-reasoned connections that need verification._
 - **Should `.add_to_library` be split into smaller, more focused modules?**
