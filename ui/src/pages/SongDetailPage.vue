@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { BreadcrumbItem, DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { apiDelete, apiGet, apiPostJson } from '../api'
@@ -27,6 +27,11 @@ interface JobLine {
   id: number
   status: string
   error: string | null
+  source?: string
+  artist?: string
+  time?: string
+  format?: string | null
+  premium?: boolean | null
   line: string
 }
 
@@ -70,11 +75,85 @@ const radioVideoId = computed(() => {
   return data.value.song.video_id || (data.value.song.kind === 'video' ? data.value.song.ident : '')
 })
 
+const audioEl = ref<HTMLAudioElement | null>(null)
+const isPlaying = ref(false)
+const isMuted = ref(false)
+const currentTime = ref(0)
+const duration = ref(0)
+
 const streamUrl = computed(() => {
   const s = data.value?.song
   if (!s || !s.path) return ''
   return `/api/library/${encodeURIComponent(s.kind)}/${encodeURIComponent(s.ident)}/stream`
 })
+
+const trackIdent = computed(() => {
+  const s = data.value?.song
+  if (!s) return ''
+  return s.video_id || (s.kind === 'video' ? s.ident : '')
+})
+
+const trackIdentLabel = computed(() => {
+  const id = trackIdent.value
+  if (id.startsWith('dz:')) return 'Deezer ID'
+  if (id.startsWith('mb:')) return 'MusicBrainz ID'
+  return 'Video ID'
+})
+
+const heroMeta = computed(() => {
+  const s = data.value?.song
+  if (!s) return ''
+  return [s.quality, s.size_human].filter(Boolean).join(' · ')
+})
+
+function formatTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00'
+  const mins = Math.floor(sec / 60)
+  const secs = Math.floor(sec % 60)
+  return `${mins}:${String(secs).padStart(2, '0')}`
+}
+
+function togglePlay() {
+  const el = audioEl.value
+  if (!el) return
+  if (el.paused) {
+    void el.play().catch(() => {})
+  } else {
+    el.pause()
+  }
+}
+
+function toggleMute() {
+  const el = audioEl.value
+  if (!el) return
+  el.muted = !el.muted
+  isMuted.value = el.muted
+}
+
+function seekAudio(value: number | number[] | undefined) {
+  const el = audioEl.value
+  const target = Array.isArray(value) ? value[0] : value
+  if (!el || typeof target !== 'number') return
+  el.currentTime = target
+  currentTime.value = target
+}
+
+function formatJobSummary(job: JobLine): string {
+  const parts: string[] = []
+  if (job.source) {
+    parts.push(job.source.charAt(0).toUpperCase() + job.source.slice(1))
+  }
+  if (job.format) {
+    parts.push(job.format.toUpperCase())
+    if (job.premium !== null && job.premium !== undefined) {
+      parts.push(job.premium ? 'Premium' : 'Standard')
+    }
+  }
+  if (job.artist && data.value && job.artist !== data.value.song.artist) {
+    parts.push(job.artist)
+  }
+  return parts.length ? parts.join(' · ') : job.line
+}
 
 const primaryArtist = computed(() => {
   const artist = data.value?.song.artist ?? ''
@@ -125,6 +204,7 @@ const linkTitle = ref('')
 const jobColumns: TableColumn<JobLine>[] = [
   { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'line', header: 'Details' },
+  { accessorKey: 'time', header: 'Date' },
   { id: 'actions', header: '' },
 ]
 
@@ -294,6 +374,16 @@ watch([kind, ident], () => {
   void loadDetail()
 })
 
+watch(streamUrl, () => {
+  isPlaying.value = false
+  currentTime.value = 0
+  duration.value = 0
+})
+
+onBeforeUnmount(() => {
+  audioEl.value?.pause()
+})
+
 onMounted(() => {
   void loadDetail()
 })
@@ -313,12 +403,12 @@ onMounted(() => {
     </template>
 
     <template #body>
-      <div class="flex flex-col gap-4">
+      <div class="mx-auto flex w-full max-w-5xl flex-col gap-5">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
 
         <template v-if="loading && !data">
           <UCard>
-            <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
               <USkeleton class="size-44 sm:size-48 rounded-lg shrink-0" />
               <div class="flex-1 space-y-3">
                 <USkeleton class="h-6 w-56" />
@@ -350,40 +440,99 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="flex flex-1 flex-col gap-2.5 min-w-0">
-              <div>
-                <h1 class="font-track-display tracking-tight break-words">{{ data.song.title }}</h1>
-                <RouterLink
-                  v-if="primaryArtist"
-                  :to="`/library?artist=${encodeURIComponent(primaryArtist)}`"
-                  class="text-sm text-muted hover:text-highlighted hover:underline"
-                >
-                  {{ data.song.artist }}
-                </RouterLink>
+            <div class="flex flex-1 flex-col gap-3 min-w-0">
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                  <h1 class="font-track-display tracking-tight break-words">{{ data.song.title }}</h1>
+                  <RouterLink
+                    v-if="primaryArtist"
+                    :to="`/library?artist=${encodeURIComponent(primaryArtist)}`"
+                    class="text-sm text-muted hover:text-highlighted hover:underline"
+                  >
+                    {{ data.song.artist }}
+                  </RouterLink>
+                </div>
+
+                <UDropdownMenu v-if="data.song.can_delete" :items="moreMenuItems">
+                  <UButton
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    icon="i-material-symbols:more-horiz"
+                    aria-label="More actions"
+                    class="shrink-0"
+                  />
+                </UDropdownMenu>
               </div>
 
-              <div class="flex flex-wrap items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2.5">
                 <UBadge :color="statusColor(data.song.color)" variant="subtle">
                   {{ data.song.label }}
                 </UBadge>
-                <UBadge v-if="data.song.quality" color="neutral" variant="subtle" class="tabular-nums">
-                  {{ data.song.quality }}
-                </UBadge>
-                <UBadge v-if="data.song.size_human" color="neutral" variant="subtle" class="tabular-nums">
-                  {{ data.song.size_human }}
-                </UBadge>
+                <span v-if="heroMeta" class="text-xs text-muted tabular-nums">
+                  {{ heroMeta }}
+                </span>
               </div>
 
-              <audio
+              <div
                 v-if="streamUrl"
-                :key="streamUrl"
-                controls
-                preload="none"
-                :src="streamUrl"
-                class="mt-1 h-9 w-full max-w-md"
-              />
+                class="flex items-center gap-3 rounded-lg border border-default bg-elevated/50 px-3 py-2 max-w-lg"
+              >
+                <audio
+                  ref="audioEl"
+                  :key="streamUrl"
+                  preload="metadata"
+                  :src="streamUrl"
+                  class="hidden"
+                  @loadedmetadata="duration = audioEl?.duration || 0"
+                  @durationchange="duration = audioEl?.duration || 0"
+                  @timeupdate="currentTime = audioEl?.currentTime || 0"
+                  @play="isPlaying = true"
+                  @pause="isPlaying = false"
+                  @ended="isPlaying = false"
+                />
+                <UButton
+                  size="sm"
+                  color="primary"
+                  variant="solid"
+                  :icon="isPlaying ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
+                  :aria-label="isPlaying ? 'Pause' : 'Play'"
+                  class="rounded-full shrink-0"
+                  @click="togglePlay"
+                />
+                <span class="w-10 text-right text-xs text-muted tabular-nums shrink-0">
+                  {{ formatTime(currentTime) }}
+                </span>
+                <USlider
+                  :model-value="currentTime"
+                  :min="0"
+                  :max="duration > 0 ? duration : 1"
+                  :step="0.5"
+                  :disabled="duration <= 0"
+                  size="sm"
+                  color="primary"
+                  aria-label="Playback position"
+                  class="flex-1"
+                  @update:model-value="seekAudio"
+                />
+                <span class="w-10 text-xs text-muted tabular-nums shrink-0">
+                  {{ formatTime(duration) }}
+                </span>
+                <UButton
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  :icon="isMuted ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
+                  :aria-label="isMuted ? 'Unmute' : 'Mute'"
+                  class="shrink-0"
+                  @click="toggleMute"
+                />
+              </div>
 
-              <div class="mt-2 flex flex-wrap items-center gap-2">
+              <div
+                v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked' || radioVideoId"
+                class="flex flex-wrap items-center gap-2 pt-0.5"
+              >
                 <UButton
                   v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
                   size="md"
@@ -404,53 +553,43 @@ onMounted(() => {
                 >
                   Radio
                 </UButton>
-                <UDropdownMenu v-if="data.song.can_delete" :items="moreMenuItems">
-                  <UButton
-                    variant="outline"
-                    color="neutral"
-                    size="md"
-                    icon="i-material-symbols:more-horiz"
-                    aria-label="More actions"
-                  >
-                    More
-                  </UButton>
-                </UDropdownMenu>
               </div>
             </div>
           </div>
         </UCard>
 
-        <div v-if="data" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div
+          v-if="data"
+          :class="data.song.kind === 'song' ? 'grid grid-cols-1 gap-5 lg:grid-cols-2' : ''"
+        >
           <UCard>
             <template #header>
               <h2 class="font-medium text-sm">Audio details</h2>
             </template>
 
-            <div class="flex flex-col gap-4">
-              <div
+            <div class="flex flex-col gap-5">
+              <dl
                 v-if="data.song.details.length"
-                class="grid grid-cols-2 sm:grid-cols-4 gap-3"
+                class="grid grid-cols-2 gap-x-6 gap-y-4"
+                :class="data.song.kind === 'song' ? 'sm:grid-cols-3' : 'sm:grid-cols-3 md:grid-cols-5'"
               >
-                <div
-                  v-for="[label, value] in data.song.details"
-                  :key="label"
-                  class="rounded-md border border-default bg-elevated/40 px-3 py-2 min-w-0"
-                >
-                  <p class="text-xs text-muted truncate">{{ label }}</p>
-                  <p class="mt-0.5 text-xs font-medium tabular-nums truncate" :title="value">
+                <div v-for="[label, value] in data.song.details" :key="label" class="min-w-0">
+                  <dt class="text-xs text-muted truncate">{{ label }}</dt>
+                  <dd class="mt-1 text-sm font-medium tabular-nums truncate" :title="value">
                     {{ value }}
-                  </p>
+                  </dd>
                 </div>
-              </div>
+              </dl>
 
               <dl
-                v-if="data.song.path || data.song.video_id || data.song.kind === 'video'"
-                class="divide-y divide-default rounded-md border border-default text-xs"
+                v-if="data.song.path || trackIdent"
+                class="divide-y divide-default text-xs"
+                :class="data.song.details.length ? 'border-t border-default pt-1' : ''"
               >
-                <div v-if="data.song.path" class="flex items-center justify-between gap-2 px-3 py-2">
+                <div v-if="data.song.path" class="flex items-center justify-between gap-3 py-2.5 first:pt-2 last:pb-0">
                   <div class="min-w-0">
                     <dt class="text-xs text-muted">Path</dt>
-                    <dd class="break-all">{{ data.song.path }}</dd>
+                    <dd class="mt-0.5 font-mono text-xs text-toned break-all">{{ data.song.path }}</dd>
                   </div>
                   <UButton
                     size="sm"
@@ -458,24 +597,26 @@ onMounted(() => {
                     color="neutral"
                     icon="i-material-symbols:content-copy-rounded"
                     aria-label="Copy path"
+                    class="shrink-0"
                     @click="copyText(data.song.path, 'Path')"
                   />
                 </div>
                 <div
-                  v-if="data.song.video_id || data.song.kind === 'video'"
-                  class="flex items-center justify-between gap-2 px-3 py-2"
+                  v-if="trackIdent"
+                  class="flex items-center justify-between gap-3 py-2.5 first:pt-2 last:pb-0"
                 >
                   <div class="min-w-0">
-                    <dt class="text-xs text-muted">Video ID</dt>
-                    <dd class="truncate">{{ data.song.video_id || data.song.ident }}</dd>
+                    <dt class="text-xs text-muted">{{ trackIdentLabel }}</dt>
+                    <dd class="mt-0.5 font-mono text-xs text-toned truncate">{{ trackIdent }}</dd>
                   </div>
                   <UButton
                     size="sm"
                     variant="ghost"
                     color="neutral"
                     icon="i-material-symbols:content-copy-rounded"
-                    aria-label="Copy Video ID"
-                    @click="copyText(data.song.video_id || data.song.ident, 'Video ID')"
+                    :aria-label="`Copy ${trackIdentLabel}`"
+                    class="shrink-0"
+                    @click="copyText(trackIdent, trackIdentLabel)"
                   />
                 </div>
               </dl>
@@ -561,7 +702,7 @@ onMounted(() => {
 
             <template #line-cell="{ row }">
               <div class="space-y-1">
-                <p class="text-sm">{{ row.original.line }}</p>
+                <p class="text-sm">{{ formatJobSummary(row.original) }}</p>
                 <UCollapsible v-if="row.original.error">
                   <UButton
                     size="sm"
@@ -588,6 +729,12 @@ onMounted(() => {
                   </template>
                 </UCollapsible>
               </div>
+            </template>
+
+            <template #time-cell="{ row }">
+              <span class="text-xs text-muted tabular-nums whitespace-nowrap">
+                {{ row.original.time || '' }}
+              </span>
             </template>
 
             <template #actions-cell="{ row }">
