@@ -168,9 +168,16 @@ def _row(
 def _job_lines(services, jobs: list[Job]) -> list[SimpleNamespace]:
     return [
         SimpleNamespace(
-            id=job.id, status=job.status, error=job.error,
+            id=job.id,
+            status=job.status,
+            error=job.error,
+            source=job.source,
+            artist=job.artist,
+            time=format_job_time(job.updated_at, services.timezone),
+            format=job.format,
+            premium=bool(job.premium) if job.format is not None else None,
             line=(
-                f"{job.artist} · {job.status} · {job.source} · "
+                f"{job.artist} · {job.source} · "
                 f"{format_job_time(job.updated_at, services.timezone)}{_detail(job)}"
             ),
         )

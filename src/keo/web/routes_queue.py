@@ -49,8 +49,8 @@ def format_job_time(updated_at: str, zone: str) -> str:
 def _detail(job: Job) -> str:
     if job.format is None:
         return ""
-    premium = "Premium" if job.premium else "not Premium"
-    return f" · {job.format} · .{job.format} · {premium}"
+    premium = "Premium" if job.premium else "Standard"
+    return f" · {job.format.upper()} · {premium}"
 
 
 def queued(job: Job | None) -> dict:

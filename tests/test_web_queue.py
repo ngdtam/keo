@@ -83,9 +83,16 @@ def test_job_time_uses_the_configured_zone():
 def test_jobs_api_shows_a_new_pull(logged_in, library):
     job = library.enqueue("vid9", "Đen", "Pulled", source="manual", format="opus", premium=1)
     data = logged_in.get(f"/api/library/video/{job.video_id}").json()
-    job_line = data["jobs"][0]["line"]
-    assert format_job_time(job.updated_at, "Asia/Ho_Chi_Minh") in job_line
-    assert "opus · .opus · Premium" in job_line
+    job_row = data["jobs"][0]
+    job_line = job_row["line"]
+    expected_time = format_job_time(job.updated_at, "Asia/Ho_Chi_Minh")
+    assert expected_time in job_line
+    assert "OPUS · Premium" in job_line
+    assert ".opus" not in job_line
+    assert job_row["source"] == "manual"
+    assert job_row["time"] == expected_time
+    assert job_row["format"] == "opus"
+    assert job_row["premium"] is True
 
 
 def test_jobs_api_hides_pull_facts_when_they_were_not_stored(logged_in, library):
