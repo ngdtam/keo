@@ -1,6 +1,7 @@
 ---
 title: "Unifying Deezer search, tracklist, and ownership matching across multi-artist, diacritic, and bilingual metadata"
 date: 2026-12-11
+last_updated: 2026-12-17
 category: logic-errors
 module: "Track Matching & Ownership"
 problem_type: logic_error
@@ -58,8 +59,13 @@ A live Deezer API audit across all 465 rows in `data/keo.db` (422 tracks found o
     - Added `albums_match()` in `src/keo/match.py` (base-title subtitle matching, e.g. `Loi Choi` ↔ `LOI CHOI: The Neo Pop Punk`) used by `Library.add_to_library()`, `sync_album_from_deezer()`, and the v22 migration `_merge_unlinked_album_tracks()`.
     - Added compilation/"Best Of" album-hint fallback to `match_deezer_track(..., album=...)` and post-download `_read_easy_tags()` enrichment + `sync_song_metadata()` in `Worker._process_youtube()`.
     - Added `titles_subsequence_match()` (`>= 4` words, identical `edition_flags()`, `<= 2` non-sequel/non-numeric extra tokens in order) and compilation `album` artist-hint fallback (`_item_matches_song_artist()`) in `annotate_songs()`.
+  - **Follow-up (2026-12-17, schema v23 — Search vs Review/History parity):**
+    - A previously fixed search-box case (`Phúc Du` — `NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU` on `THE BEST OF MUSIC - BÍCH PHƯƠNG` matching library `Bich Phuong` — `Nói Thương Nhau Đừng Làm Trái Tim Em Đau`) showed `Owned` in Search while staying in `Needs review` because `HistoryItem` / `Catalog.history()` dropped `song.album`, `Library.is_owned()` lacked both `titles_subsequence_match()` and the compilation `album` artist-hint fallback, and `mark_owned()` / `add_to_library()` only deleted `review` rows by exact `video_id`.
+    - Extracted shared `artist_matches_song()` into `src/keo/match.py` and routed both `annotate_songs()` (`src/keo/web/deps.py`) and `Library.is_owned(..., album="")` (`src/keo/library.py`) through it alongside `titles_subsequence_match()`.
+    - Preserved `album` on `HistoryItem` (`src/keo/records.py`, `src/keo/catalog.py`) and `review.heard_album` (schema v23), forwarded `album` into `is_owned()` / `add_review()` across `run_pull()`, `sync_watched_playlists()`, `sync_followed_artists()` (`src/keo/history.py`), and `check_artist_releases()` (`src/keo/web/routes_library.py`), and added `_prune_matching_review()` on `add_to_library()` / `mark_owned()` so adding or downloading a track via another source (e.g. Deezer `dz:` ID) clears its matching YTM review row immediately.
 
 ## Prevention / Guardrail
 
-- Keep all song-vs-library annotation routed through `annotate_songs()` and `keo.match.{artists_overlap,title_variants}` instead of duplicating `(artist_key, title_key)` tuple lookups in route handlers, and keep all Deezer release-group endpoints (`_annotate_search_results()` and `check_artist_releases()`) annotating `in_library` consistently.
-- Regression tests in `tests/test_match.py`, `tests/test_library.py`, `tests/test_web_search.py`, and `tests/test_web_library.py` verify all five positive cases alongside negative controls (remixes, different artists, `RAP VIỆT REMIX`, distinct deluxe editions).
+- Keep all song-vs-library matching routed through the shared `keo.match` helpers (`artist_matches_song()`, `artists_overlap()`, `title_variants()`, `titles_subsequence_match()`) in both `annotate_songs()` and `Library.is_owned()` — never add a matching rule to only one of them — and always forward `album` from catalog/history rows into `is_owned()`.
+- Keep all Deezer release-group endpoints (`_annotate_search_results()` and `check_artist_releases()`) annotating `in_library` consistently.
+- Regression tests in `tests/test_match.py`, `tests/test_library.py`, `tests/test_history.py`, `tests/test_catalog.py`, `tests/test_web_search.py`, and `tests/test_web_library.py` verify positive cases (diacritics, bilingual, multi-artist, compilation album + subsequence, immediate review pruning, v22→v23 migration) alongside negative controls (remixes, live editions, different artists, `RAP VIỆT REMIX`, distinct deluxe editions).
