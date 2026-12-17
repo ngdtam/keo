@@ -18,7 +18,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from keo.match import albums_match, artists_overlap, clean_title, fold_diacritics, normalize, title_variants
+from keo.match import (
+    albums_match,
+    artist_matches_song,
+    artists_overlap,
+    clean_title,
+    fold_diacritics,
+    normalize,
+    title_variants,
+    titles_subsequence_match,
+)
 from keo.records import HistoryItem
 
 AUDIO_EXT = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav"}
@@ -130,7 +139,8 @@ CREATE TABLE IF NOT EXISTS review (
     source_type TEXT,
     source_label TEXT,
     played_label TEXT,
-    thumbnail_url TEXT
+    thumbnail_url TEXT,
+    heard_album TEXT
 );
 CREATE TABLE IF NOT EXISTS dismissed (
     video_id TEXT PRIMARY KEY,
@@ -249,6 +259,7 @@ class ReviewRow:
     source_label: str | None = None
     played_label: str | None = None
     thumbnail_url: str | None = None
+    heard_album: str | None = None
 
 
 @dataclass(frozen=True)
@@ -362,7 +373,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 22
+LATEST_VERSION = 23
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -780,6 +791,12 @@ class Library:
                 )
                 self._merge_unlinked_album_tracks()
                 self._db.execute("PRAGMA user_version = 22")
+        if version < 23:
+            review_cols = {row[1] for row in self._db.execute("PRAGMA table_info(review)")}
+            with self._db:
+                if "heard_album" not in review_cols:
+                    self._db.execute("ALTER TABLE review ADD COLUMN heard_album TEXT")
+                self._db.execute("PRAGMA user_version = 23")
         self._ensure_indexes_and_triggers()
 
     def _merge_unlinked_album_tracks(self) -> int:
@@ -1012,7 +1029,7 @@ class Library:
 
     # Owned songs
 
-    def is_owned(self, video_id: str, artist: str, title: str) -> bool:
+    def is_owned(self, video_id: str, artist: str, title: str, *, album: str = "") -> bool:
         norm_title = normalize(clean_title(title, artist))
         norm_artist = normalize(artist)
         with self._lock:
@@ -1040,19 +1057,24 @@ class Library:
                 if raw_path and _artist_in_filename(artist, raw_path):
                     return True
 
-            # 4. Folded/bilingual title variants + diacritic/stage-name artist overlap
+            # 4. Folded/bilingual title variants or >=4-word subsequence + artist/album-hint/filename overlap
             want_variants = title_variants(title, artist)
-            if want_variants:
+            can_subseq = len(fold_diacritics(normalize(clean_title(title, artist))).split()) >= 4
+            if want_variants or can_subseq:
                 # shortcut: linear scan over non-missing songs in is_owned fallback, add folded_title_key index if >10k rows
                 for s_row in self._db.execute(
                     "SELECT artist, album_artist, title, audio_path FROM songs WHERE file_state != 'missing'"
                 ).fetchall():
                     db_artist = str(s_row["artist"] or "")
-                    if not (want_variants & title_variants(str(s_row["title"] or ""), db_artist)):
+                    db_title = str(s_row["title"] or "")
+                    title_ok = bool(want_variants and (want_variants & title_variants(db_title, db_artist))) or (
+                        can_subseq and titles_subsequence_match(title, db_title)
+                    )
+                    if not title_ok:
                         continue
                     db_aa = str(s_row["album_artist"] or "")
                     raw_path = str(s_row["audio_path"] or "")
-                    if artists_overlap(artist, db_artist) or (db_aa and artists_overlap(artist, db_aa)):
+                    if artist_matches_song(artist, album, title, db_artist, db_aa, db_title):
                         return True
                     if raw_path and _artist_in_filename(artist, raw_path):
                         return True
@@ -1587,8 +1609,35 @@ class Library:
                 row = self._db.execute(
                     "SELECT * FROM songs WHERE id = ?", (cursor.lastrowid,)
                 ).fetchone()
-        assert row is not None
+            assert row is not None
+            self._prune_matching_review(
+                row["video_id"], str(row["artist"] or ""), str(row["title"] or ""), str(row["album_artist"] or "")
+            )
         return _row_to_song(row)
+
+    def _prune_matching_review(
+        self, video_id: str | None, artist: str, title: str, album_artist: str = ""
+    ) -> None:
+        """Remove review rows that match a newly added or downloaded song."""
+        if video_id:
+            self._db.execute("DELETE FROM review WHERE video_id = ?", (video_id,))
+        review_rows = self._db.execute(
+            "SELECT video_id, heard_artist, heard_title, heard_album FROM review"
+        ).fetchall()
+        if not review_rows:
+            return
+        db_variants = title_variants(title, artist)
+        for r in review_rows:
+            r_artist = str(r["heard_artist"] or "")
+            r_title = str(r["heard_title"] or "")
+            r_album = str(r["heard_album"] or "")
+            r_variants = title_variants(r_title, r_artist)
+            title_ok = bool(db_variants and r_variants and (db_variants & r_variants)) or (
+                len(fold_diacritics(normalize(clean_title(r_title, r_artist))).split()) >= 4
+                and titles_subsequence_match(r_title, title)
+            )
+            if title_ok and artist_matches_song(r_artist, r_album, r_title, artist, album_artist, title):
+                self._db.execute("DELETE FROM review WHERE video_id = ?", (r["video_id"],))
 
     def mark_owned(self, video_id: str, artist: str, title: str, spotify_id: str | None) -> None:
         norm_title = normalize(title)
@@ -1639,7 +1688,7 @@ class Library:
                     " VALUES (?, ?, ?, ?, ?, ?, 'on_disk')",
                     (video_id, norm_artist, norm_title, spotify_id, artist, title),
                 )
-            self._db.execute("DELETE FROM review WHERE video_id = ?", (video_id,))
+            self._prune_matching_review(video_id, artist, title)
 
     # Jobs
 
@@ -1794,6 +1843,7 @@ class Library:
         source_label: str | None = None,
         played_label: str | None = None,
         thumbnail_url: str | None = None,
+        heard_album: str | None = None,
         replace: bool = False,
     ) -> None:
         with self._lock, self._db:
@@ -1804,12 +1854,12 @@ class Library:
             self._db.execute(
                 "INSERT OR REPLACE INTO review (video_id, heard_artist, heard_title, candidate_artist,"
                 " candidate_title, spotify_url, spotify_id, reason, created_at,"
-                " source_type, source_label, played_label, thumbnail_url)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " source_type, source_label, played_label, thumbnail_url, heard_album)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     video_id, heard_artist, heard_title, candidate_artist, candidate_title,
                     spotify_url, spotify_id, reason, _now(),
-                    source_type, source_label, played_label, thumbnail_url,
+                    source_type, source_label, played_label, thumbnail_url, heard_album,
                 ),
             )
 
@@ -1834,7 +1884,7 @@ class Library:
                 if row is not None:
                     artist = artist or row["heard_artist"]
                     title = title or row["heard_title"]
-            self._db.execute("DELETE FROM review WHERE video_id = ?", (video_id,))
+            self._prune_matching_review(video_id, artist, title)
             if permanent:
                 self._db.execute(
                     "INSERT OR IGNORE INTO dismissed (video_id, artist, title, created_at) VALUES (?, ?, ?, ?)",

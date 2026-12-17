@@ -42,3 +42,4 @@ class HistoryItem:
     title: str
     played_label: str
     thumbnail_url: str | None = None
+    album: str | None = None

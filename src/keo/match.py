@@ -253,3 +253,23 @@ def titles_subsequence_match(left: str, right: str) -> bool:
     if si != len(shorter):
         return False
     return not any(tok in _SEQUEL_WORDS or any(c.isdigit() for c in tok) for tok in extras)
+
+
+def artist_matches_song(
+    artist: str,
+    album: str,
+    title: str,
+    db_artist: str,
+    db_album_artist: str,
+    db_title: str,
+) -> bool:
+    """Return True if artist overlaps song artist/album_artist, or compilation album names the song artist."""
+    if artists_overlap(artist, db_artist) or (
+        db_album_artist and artists_overlap(artist, db_album_artist)
+    ):
+        return True
+    if album and edition_flags(title) == edition_flags(db_title):
+        return artists_overlap(album, db_artist) or bool(
+            db_album_artist and artists_overlap(album, db_album_artist)
+        )
+    return False

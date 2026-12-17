@@ -178,6 +178,7 @@ class Catalog:
                         song.title,
                         item.get("played") or "",
                         thumbnail_url=song.thumbnail_url,
+                        album=song.album,
                     )
                 )
         return items

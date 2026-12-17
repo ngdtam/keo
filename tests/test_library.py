@@ -1126,4 +1126,105 @@ def test_migrate_v21_to_v22_renames_mb_to_deezer_and_merges_split_albums(tmp_pat
     check.close()
 
 
+def test_is_owned_matches_subsequence_title_and_compilation_album_hint(tmp_path):
+    lib = Library(tmp_path / "lib.db", tmp_path / "archive.txt")
+    lib.add_to_library(
+        "Bich Phuong",
+        "Nói Thương Nhau Đừng Làm Trái Tim Em Đau",
+        album="Dramatic",
+        video_id="dz:589612292",
+    )
+    assert lib.is_owned(
+        "eCT23Hsz3Ys",
+        "Phúc Du",
+        "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+        album="THE BEST OF MUSIC - BÍCH PHƯƠNG",
+    )
+    # Without matching artist or album hint, different artist must not match
+    assert not lib.is_owned(
+        "eCT23Hsz3Ys",
+        "Phúc Du",
+        "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+    )
+    # Remix edition must not match studio track even with album hint
+    assert not lib.is_owned(
+        "eCT23Hsz3Ys",
+        "Phúc Du",
+        "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU (Remix)",
+        album="THE BEST OF MUSIC - BÍCH PHƯƠNG",
+    )
+
+
+def test_add_to_library_and_mark_owned_prune_matching_review_rows(tmp_path):
+    lib = Library(tmp_path / "lib.db", tmp_path / "archive.txt")
+    lib.add_review(
+        "eCT23Hsz3Ys",
+        "Phúc Du",
+        "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+        reason="pending",
+        heard_album="THE BEST OF MUSIC - BÍCH PHƯƠNG",
+    )
+    lib.add_review(
+        "other_vid",
+        "TWICE",
+        "CHEER UP",
+        reason="pending",
+        heard_album="PAGE TWO",
+    )
+    lib.add_to_library(
+        "Bich Phuong",
+        "Nói Thương Nhau Đừng Làm Trái Tim Em Đau",
+        album="Dramatic",
+        video_id="dz:589612292",
+    )
+    assert lib.get_review("eCT23Hsz3Ys") is None
+    assert lib.get_review("other_vid") is not None
+
+    lib.mark_owned("dz:999", "TWICE", "CHEER UP", None)
+    assert lib.get_review("other_vid") is None
+
+
+def test_migrate_v22_to_v23_adds_heard_album_preserving_review_rows(tmp_path):
+    from keo.library import LATEST_VERSION
+
+    db = tmp_path / "legacy22.db"
+    lib = Library(db, tmp_path / "archive.txt")
+    with lib._db:
+        lib._db.execute("DROP TABLE review")
+        lib._db.execute(
+            """
+            CREATE TABLE review (
+                video_id TEXT PRIMARY KEY,
+                heard_artist TEXT NOT NULL,
+                heard_title TEXT NOT NULL,
+                candidate_artist TEXT,
+                candidate_title TEXT,
+                spotify_url TEXT,
+                spotify_id TEXT,
+                reason TEXT NOT NULL CHECK (reason IN ('pending', 'close_match', 'weak_match', 'no_metadata')),
+                created_at TEXT NOT NULL,
+                source_type TEXT,
+                source_label TEXT,
+                played_label TEXT,
+                thumbnail_url TEXT
+            )
+            """
+        )
+        lib._db.execute(
+            "INSERT INTO review (video_id, heard_artist, heard_title, reason, created_at)"
+            " VALUES ('v1', 'Phúc Du', 'NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU', 'pending', '2026-01-01T00:00:00Z')"
+        )
+        lib._db.execute("PRAGMA user_version = 22")
+    lib._db.close()
+
+    migrated = Library(db, tmp_path / "archive.txt")
+    row = migrated.get_review("v1")
+    assert row is not None
+    assert row.heard_artist == "Phúc Du"
+    assert row.heard_album is None
+    assert migrated._db.execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+    migrated._db.close()
+
+
+
 

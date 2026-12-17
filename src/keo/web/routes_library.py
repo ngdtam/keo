@@ -1465,7 +1465,7 @@ def check_artist_releases(request: Request, artist: str = ""):
     active_vids = services.library.active_job_video_ids()
     for row in songs:
         artists_str = row.all_artists or resolved_name or query
-        owned = services.library.is_owned(row.video_id, artists_str, row.title)
+        owned = services.library.is_owned(row.video_id, artists_str, row.title, album=row.album or "")
         if owned:
             owned_count += 1
         tracks.append(

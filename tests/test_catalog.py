@@ -97,8 +97,8 @@ def test_radio(ytm):
 
 def test_history_keeps_each_play_with_its_label(ytm):
     assert Catalog(ytm).history() == [
-        HistoryItem("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "Today"),
-        HistoryItem("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "Yesterday"),
+        HistoryItem("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "Today", album="Lạc Trôi"),
+        HistoryItem("vid1", "Sơn Tùng M-TP", "Lạc Trôi", "Yesterday", album="Lạc Trôi"),
     ]
 
 

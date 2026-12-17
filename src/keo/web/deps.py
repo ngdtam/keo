@@ -20,9 +20,8 @@ from keo.history import HistoryProgress
 from keo.jobs import Worker
 from keo.library import Library
 from keo.match import (
-    artists_overlap,
+    artist_matches_song,
     clean_title,
-    edition_flags,
     fold_diacritics,
     normalize,
     title_variants,
@@ -130,15 +129,7 @@ def song_json(song: SongRow) -> dict[str, Any]:
 
 
 def _item_matches_song_artist(artist: str, album: str, title: str, song: Any) -> bool:
-    if artists_overlap(artist, song.artist) or (
-        song.album_artist and artists_overlap(artist, song.album_artist)
-    ):
-        return True
-    if album and edition_flags(title) == edition_flags(song.title):
-        return artists_overlap(album, song.artist) or bool(
-            song.album_artist and artists_overlap(album, song.album_artist)
-        )
-    return False
+    return artist_matches_song(artist, album, title, song.artist, song.album_artist or "", song.title)
 
 
 def annotate_songs(services: Services, songs: list[dict[str, Any]]) -> None:

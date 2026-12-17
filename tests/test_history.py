@@ -432,3 +432,30 @@ def test_scheduler_dynamic_recycle_days_and_persistent_task_guard(catalog, libra
     sched2.tick()
     assert len(scans) == 1
 
+
+def test_run_pull_skips_and_clears_owned_compilation_subsequence_track(catalog, library):
+    library.add_to_library(
+        "Bich Phuong",
+        "Nói Thương Nhau Đừng Làm Trái Tim Em Đau",
+        album="Dramatic",
+        video_id="dz:589612292",
+    )
+    library.add_review(
+        "eCT23Hsz3Ys",
+        "Phúc Du",
+        "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+        reason="pending",
+    )
+    catalog.history_items = [
+        HistoryItem(
+            "eCT23Hsz3Ys",
+            "Phúc Du",
+            "NÓI THƯƠNG NHAU THÌ ĐỪNG LÀM TRÁI TIM EM ĐAU",
+            "Today",
+            album="THE BEST OF MUSIC - BÍCH PHƯƠNG",
+        ),
+    ]
+    run_pull(catalog=catalog, library=library, now=NIGHT)
+    assert library.get_review("eCT23Hsz3Ys") is None
+
+

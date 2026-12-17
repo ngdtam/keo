@@ -112,11 +112,16 @@ def run_pull(
             return None
         pull_id = library.record_pull(started_at, "ok", None, items)
         recent = library.count_recent(pull_id)
+        meta_by_id: dict[str, tuple[str, str | None, str | None]] = {}
+        for item in items:
+            if item.video_id not in meta_by_id:
+                meta_by_id[item.video_id] = (item.played_label, item.thumbnail_url, item.album)
         qualifying = []
         for heard in recent:
             if heard.plays < PLAYS_TO_QUALIFY:
                 continue
-            if library.is_owned(heard.video_id, heard.artist, heard.title):
+            _, _, album = meta_by_id.get(heard.video_id, ("", None, None))
+            if library.is_owned(heard.video_id, heard.artist, heard.title, album=album or ""):
                 if library.get_review(heard.video_id) is not None:
                     library.dismiss(heard.video_id)
                 log.info("Skipping '%s - %s' (%s): already in library", heard.artist, heard.title, heard.video_id)
@@ -135,14 +140,10 @@ def run_pull(
             "Fetched %d history items from YouTube Music (%d qualifying in recent shelves: Today, Yesterday, This week)",
             len(items), len(qualifying),
         )
-        meta_by_id: dict[str, tuple[str, str | None]] = {}
-        for item in items:
-            if item.video_id not in meta_by_id:
-                meta_by_id[item.video_id] = (item.played_label, item.thumbnail_url)
         added = 0
         for heard in qualifying:
             if library.get_review(heard.video_id) is None:
-                played_label, thumb = meta_by_id.get(heard.video_id, ("", None))
+                played_label, thumb, album = meta_by_id.get(heard.video_id, ("", None, None))
                 library.add_review(
                     heard.video_id,
                     heard.artist,
@@ -152,6 +153,7 @@ def run_pull(
                     source_label=played_label or "History",
                     played_label=played_label or None,
                     thumbnail_url=thumb,
+                    heard_album=album,
                 )
                 log.info("Added '%s - %s' (%s) to review", heard.artist, heard.title, heard.video_id)
                 added += 1
@@ -195,7 +197,7 @@ def sync_watched_playlists(
             continue
         for song in songs:
             artist = song.all_artists
-            if library.is_owned(song.video_id, artist, song.title):
+            if library.is_owned(song.video_id, artist, song.title, album=song.album or ""):
                 if library.get_review(song.video_id) is not None:
                     library.dismiss(song.video_id)
                 continue
@@ -215,6 +217,7 @@ def sync_watched_playlists(
                     source_type="playlist",
                     source_label=title or wp.title,
                     thumbnail_url=song.thumbnail_url,
+                    heard_album=song.album,
                 )
                 added += 1
         library.set_watched_playlist_synced(wp.playlist_id, synced_at, title=title or wp.title)
@@ -242,7 +245,7 @@ def sync_followed_artists(
             continue
         for song in songs:
             artist = song.all_artists
-            if library.is_owned(song.video_id, artist, song.title):
+            if library.is_owned(song.video_id, artist, song.title, album=song.album or ""):
                 if library.get_review(song.video_id) is not None:
                     library.dismiss(song.video_id)
                 continue
@@ -262,6 +265,7 @@ def sync_followed_artists(
                     source_type="artist",
                     source_label=name or fa.name,
                     thumbnail_url=song.thumbnail_url,
+                    heard_album=song.album,
                 )
                 added += 1
         library.set_followed_artist_synced(fa.channel_id, synced_at, name=name or fa.name)
