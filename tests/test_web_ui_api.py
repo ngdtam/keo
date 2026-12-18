@@ -161,6 +161,7 @@ def test_spa_served_when_enabled(client, tmp_path, monkeypatch):
         for path in (
             "/",
             "/library",
+            "/library/duplicates",
             "/library/spotify/sp1",
             "/review/vid1/pick",
             "/settings",
@@ -172,3 +173,38 @@ def test_spa_served_when_enabled(client, tmp_path, monkeypatch):
         spa.cookies.clear()
         api_res = spa.get("/api/dashboard")
         assert api_res.status_code == 401
+
+
+def test_api_worker_pause_resume_cancel_and_clear_failed(client, auth, library):
+    j_queued = library.enqueue("vid_q", "Artist", "Queued Song", source="manual")
+    j_failed = library.enqueue("vid_f", "Artist", "Failed Song", source="manual")
+    library.claim_next()  # claims j_queued; let's finish j_failed via direct claim/finish
+    # Re-enqueue clean state: mark j_failed failed
+    library.delete_job(j_queued.id)
+    library.delete_job(j_failed.id)
+    j_f = library.enqueue("vid_f2", "Artist", "Failed Song", source="manual")
+    claimed = library.claim_next()
+    assert claimed is not None and claimed.id == j_f.id
+    library.finish(j_f.id, ok=False, error="boom")
+    j_q = library.enqueue("vid_q2", "Artist", "Queued Song", source="manual")
+
+    res_pause = client.post("/api/worker/pause", headers=auth)
+    assert res_pause.status_code == 200
+    assert res_pause.json()["paused"] is True
+
+    act = client.get("/api/activity", headers=auth).json()
+    assert act["paused"] is True
+
+    res_resume = client.post("/api/worker/resume", headers=auth)
+    assert res_resume.status_code == 200
+    assert res_resume.json()["paused"] is False
+
+    res_cancel = client.post(f"/api/jobs/{j_q.id}/cancel", headers=auth)
+    assert res_cancel.status_code == 200
+    assert res_cancel.json()["cancelled"] == j_q.id
+    assert client.post(f"/api/jobs/{j_q.id}/cancel", headers=auth).status_code == 404
+
+    res_clear = client.post("/api/jobs/clear-failed", headers=auth)
+    assert res_clear.status_code == 200
+    assert res_clear.json()["cleared"] == 1
+    assert library.list_jobs() == []

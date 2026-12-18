@@ -298,3 +298,29 @@ def api_retry(request: Request, job_id: int):
     if job is None:
         raise HTTPException(status_code=404, detail="Unknown job")
     return queued(job)
+
+
+@router.post("/api/jobs/{job_id}/cancel", **API)
+def api_cancel_job(request: Request, job_id: int):
+    services = get_services(request)
+    if not services.worker.cancel(job_id):
+        raise HTTPException(status_code=404, detail="Job not active")
+    return {"ok": True, "cancelled": job_id}
+
+
+@router.post("/api/jobs/clear-failed", **API)
+def api_clear_failed_jobs(request: Request):
+    cleared = get_services(request).worker.clear_failed()
+    return {"ok": True, "cleared": cleared}
+
+
+@router.post("/api/worker/pause", **API)
+def api_pause_worker(request: Request):
+    get_services(request).worker.pause()
+    return {"ok": True, "paused": True}
+
+
+@router.post("/api/worker/resume", **API)
+def api_resume_worker(request: Request):
+    get_services(request).worker.resume()
+    return {"ok": True, "paused": False}

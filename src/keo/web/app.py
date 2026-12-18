@@ -37,6 +37,7 @@ SPA_ROUTES = (
     "/setup",
     "/login",
     "/library",
+    "/library/duplicates",
     "/library/organize/preview",
     "/library/trash",
     "/library/{kind}/{ident}",

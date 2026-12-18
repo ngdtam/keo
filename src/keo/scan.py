@@ -13,7 +13,7 @@ from keo.library import Library, Song, inside_music, list_audio
 from keo.youtube_dl import format_output_template
 
 log = logging.getLogger(__name__)
-TAG_SCHEMA_VERSION = 1
+TAG_SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class EasyTags:
     album_artist: str | None = None
     track_number: int | None = None
     disc_number: int | None = None
+    year: str | None = None
+    genre: str | None = None
 
 
 def _parse_int_pair(raw: object) -> int | None:
@@ -73,6 +75,9 @@ def _read_easy_tags(path: Path) -> EasyTags:
             album_artist = _first_tag(tags, "albumartist", "album artist") or None
             track_number = _parse_int_pair(_first_tag(tags, "tracknumber"))
             disc_number = _parse_int_pair(_first_tag(tags, "discnumber"))
+            raw_date = _first_tag(tags, "date", "year")
+            year = raw_date[:4] if len(raw_date) >= 4 and raw_date[:4].isdigit() else None
+            genre = _first_tag(tags, "genre") or None
             return EasyTags(
                 artist=artist,
                 title=title,
@@ -80,6 +85,8 @@ def _read_easy_tags(path: Path) -> EasyTags:
                 album_artist=album_artist,
                 track_number=track_number,
                 disc_number=disc_number,
+                year=year,
+                genre=genre,
             )
     except Exception:
         pass
@@ -195,6 +202,8 @@ def _cache_song(
         album_artist=easy.album_artist,
         track_number=easy.track_number,
         disc_number=easy.disc_number,
+        year=easy.year,
+        genre=easy.genre,
         tag_schema_version=TAG_SCHEMA_VERSION,
     )
 
@@ -234,6 +243,8 @@ def scan_file(
                 album_artist=easy.album_artist,
                 track_number=easy.track_number,
                 disc_number=easy.disc_number,
+                year=easy.year,
+                genre=easy.genre,
                 tag_schema_version=TAG_SCHEMA_VERSION,
             )
             _sync_spotify_tags(library, current, path, easy=easy)

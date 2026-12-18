@@ -214,3 +214,32 @@ def test_deezer_search_artists_maps_fields_and_filters_placeholders():
     with pytest.raises(DeezerError, match="Quota limit"):
         err_dz.search_artists("Taylor")
 
+
+def test_release_group_tracks_parses_year_and_genre():
+    def fake_fetch(_url: str):
+        return {
+            "id": 999,
+            "title": "BẬT NÓ LÊN",
+            "record_type": "album",
+            "release_date": "2024-06-25",
+            "genres": {"data": [{"id": 132, "name": "Pop"}, {"id": 116, "name": "R&B"}]},
+            "artist": {"name": "SOOBIN"},
+            "cover_medium": "https://cdn/cover.jpg",
+            "tracks": {
+                "data": [
+                    {
+                        "id": 101,
+                        "title": "Heyyy",
+                        "artist": {"name": "SOOBIN"},
+                        "track_position": 1,
+                        "disk_number": 1,
+                    }
+                ]
+            },
+        }
+
+    tracks = Deezer(fetcher=fake_fetch).release_group_tracks("999")
+    assert len(tracks) == 1
+    assert tracks[0].year == "2024"
+    assert tracks[0].genre == "Pop"
+

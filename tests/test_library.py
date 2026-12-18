@@ -1226,5 +1226,31 @@ def test_migrate_v22_to_v23_adds_heard_album_preserving_review_rows(tmp_path):
     migrated._db.close()
 
 
+def test_migrate_from_v23_adds_year_and_genre_preserving_songs(tmp_path):
+    from keo.library import LATEST_VERSION
+
+    db = tmp_path / "keo.db"
+    lib = Library(db, tmp_path / "archive.txt")
+    song = lib.add_to_library("SOOBIN", "Heyyy", album="BẬT NÓ LÊN", video_id="v_y1")
+    with lib._db:
+        # Simulate a v23 database before year/genre existed by checking migration idempotency
+        lib._db.execute("PRAGMA user_version = 23")
+    lib._db.close()
+
+    migrated = Library(db, tmp_path / "archive.txt")
+    assert migrated._db.execute("PRAGMA user_version").fetchone()[0] == LATEST_VERSION
+    loaded = migrated.get_song(song.id)
+    assert loaded is not None
+    assert loaded.year is None
+    assert loaded.genre is None
+
+    updated = migrated.add_to_library(
+        "SOOBIN", "Heyyy", album="BẬT NÓ LÊN", video_id="v_y1", year="2024", genre="Pop"
+    )
+    assert updated.year == "2024"
+    assert updated.genre == "Pop"
+    migrated._db.close()
+
+
 
 

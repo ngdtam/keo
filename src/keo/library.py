@@ -91,6 +91,8 @@ CREATE TABLE IF NOT EXISTS songs (
     album_type TEXT,
     track_number INTEGER,
     disc_number INTEGER,
+    year TEXT,
+    genre TEXT,
     file_state TEXT NOT NULL DEFAULT 'bookmarked',
     tag_schema_version INTEGER NOT NULL DEFAULT 0,
     UNIQUE (artist_key, title_key, album_key)
@@ -220,6 +222,8 @@ class Song:
     album_type: str | None = None
     track_number: int | None = None
     disc_number: int | None = None
+    year: str | None = None
+    genre: str | None = None
     album_artist: str | None = None
     file_state: str = "bookmarked"
     tag_schema_version: int = 0
@@ -373,7 +377,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 23
+LATEST_VERSION = 24
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -406,6 +410,8 @@ def _row_to_song(row: sqlite3.Row) -> Song:
         album_type=row["album_type"],
         track_number=row["track_number"] if "track_number" in keys else None,
         disc_number=row["disc_number"] if "disc_number" in keys else None,
+        year=row["year"] if "year" in keys else None,
+        genre=row["genre"] if "genre" in keys else None,
         album_artist=row["album_artist"] if "album_artist" in keys else None,
         file_state=row["file_state"] if "file_state" in keys else "bookmarked",
         tag_schema_version=int(row["tag_schema_version"]) if "tag_schema_version" in keys and row["tag_schema_version"] is not None else 0,
@@ -797,6 +803,14 @@ class Library:
                 if "heard_album" not in review_cols:
                     self._db.execute("ALTER TABLE review ADD COLUMN heard_album TEXT")
                 self._db.execute("PRAGMA user_version = 23")
+        if version < 24:
+            song_columns = {row[1] for row in self._db.execute("PRAGMA table_info(songs)")}
+            with self._db:
+                if "year" not in song_columns:
+                    self._db.execute("ALTER TABLE songs ADD COLUMN year TEXT")
+                if "genre" not in song_columns:
+                    self._db.execute("ALTER TABLE songs ADD COLUMN genre TEXT")
+                self._db.execute("PRAGMA user_version = 24")
         self._ensure_indexes_and_triggers()
 
     def _merge_unlinked_album_tracks(self) -> int:
@@ -1259,11 +1273,15 @@ class Library:
         album_artist: str | None = None,
         track_number: int | None = None,
         disc_number: int | None = None,
+        year: str | None = None,
+        genre: str | None = None,
         tag_schema_version: int | None = None,
     ) -> None:
         clean_album = album.strip() if album and album.strip() else None
         norm_album = normalize(clean_album or "")
         clean_aa = album_artist.strip() if album_artist and album_artist.strip() else None
+        clean_year = year.strip() if year and year.strip() else None
+        clean_genre = genre.strip() if genre and genre.strip() else None
         with self._lock, self._db:
             try:
                 self._db.execute(
@@ -1274,13 +1292,16 @@ class Library:
                     " album_key = CASE WHEN album_key = '' AND ? != '' THEN ? ELSE album_key END,"
                     " album_artist = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
                     " track_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
-                    " disc_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
+                    " disc_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END,"
+                    " year = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(year, ?) ELSE COALESCE(?, year) END,"
+                    " genre = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(genre, ?) ELSE COALESCE(?, genre) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
                         tag_schema_version,
                         clean_album, clean_album, norm_album, norm_album, clean_aa, clean_aa,
-                        track_number, track_number, disc_number, disc_number, song_id,
+                        track_number, track_number, disc_number, disc_number,
+                        clean_year, clean_year, clean_genre, clean_genre, song_id,
                     ),
                 )
             except sqlite3.IntegrityError:
@@ -1291,13 +1312,16 @@ class Library:
                     " album = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album, ?) ELSE COALESCE(?, album) END,"
                     " album_artist = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(album_artist, ?) ELSE COALESCE(?, album_artist) END,"
                     " track_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(track_number, ?) ELSE COALESCE(?, track_number) END,"
-                    " disc_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END"
+                    " disc_number = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(disc_number, ?) ELSE COALESCE(?, disc_number) END,"
+                    " year = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(year, ?) ELSE COALESCE(?, year) END,"
+                    " genre = CASE WHEN deezer_album_id IS NOT NULL AND deezer_album_id != '' THEN COALESCE(genre, ?) ELSE COALESCE(?, genre) END"
                     " WHERE id = ?",
                     (
                         audio_path, mtime, size, card, json.dumps(details), int(has_cover),
                         tag_schema_version,
                         clean_album, clean_album, clean_aa, clean_aa,
-                        track_number, track_number, disc_number, disc_number, song_id,
+                        track_number, track_number, disc_number, disc_number,
+                        clean_year, clean_year, clean_genre, clean_genre, song_id,
                     ),
                 )
 
@@ -1309,12 +1333,16 @@ class Library:
         album_artist: str | None = None,
         track_number: int | None = None,
         disc_number: int | None = None,
+        year: str | None = None,
+        genre: str | None = None,
         tag_schema_version: int | None = None,
     ) -> None:
         clean_album = album.strip() if album and album.strip() else None
         clean_aa = album_artist.strip() if album_artist and album_artist.strip() else None
+        clean_year = year.strip() if year and year.strip() else None
+        clean_genre = genre.strip() if genre and genre.strip() else None
         norm_album = normalize(clean_album or "")
-        if not any((clean_album, clean_aa, track_number is not None, disc_number is not None, tag_schema_version is not None)):
+        if not any((clean_album, clean_aa, track_number is not None, disc_number is not None, clean_year, clean_genre, tag_schema_version is not None)):
             return
         with self._lock, self._db:
             try:
@@ -1325,9 +1353,11 @@ class Library:
                     " album_artist = COALESCE(album_artist, ?),"
                     " track_number = COALESCE(track_number, ?),"
                     " disc_number = COALESCE(disc_number, ?),"
+                    " year = COALESCE(year, ?),"
+                    " genre = COALESCE(genre, ?),"
                     " tag_schema_version = COALESCE(?, tag_schema_version)"
                     " WHERE id = ?",
-                    (clean_album, norm_album, norm_album, clean_aa, track_number, disc_number, tag_schema_version, song_id),
+                    (clean_album, norm_album, norm_album, clean_aa, track_number, disc_number, clean_year, clean_genre, tag_schema_version, song_id),
                 )
             except sqlite3.IntegrityError:
                 self._db.execute(
@@ -1336,9 +1366,11 @@ class Library:
                     " album_artist = COALESCE(album_artist, ?),"
                     " track_number = COALESCE(track_number, ?),"
                     " disc_number = COALESCE(disc_number, ?),"
+                    " year = COALESCE(year, ?),"
+                    " genre = COALESCE(genre, ?),"
                     " tag_schema_version = COALESCE(?, tag_schema_version)"
                     " WHERE id = ?",
-                    (clean_album, clean_aa, track_number, disc_number, tag_schema_version, song_id),
+                    (clean_album, clean_aa, track_number, disc_number, clean_year, clean_genre, tag_schema_version, song_id),
                 )
 
     def set_song_album(self, song_id: int, album: str) -> None:
@@ -1453,6 +1485,8 @@ class Library:
         cover_url: str | None = None,
         track_number: int | None = None,
         disc_number: int | None = None,
+        year: str | None = None,
+        genre: str | None = None,
     ) -> Song:
         """Bookmark a track in ``songs`` without creating a download job or touching ``audio_path``."""
         norm_artist = normalize(artist)
@@ -1568,7 +1602,9 @@ class Library:
                     " deezer_album_id = COALESCE(deezer_album_id, ?),"
                     " cover_url = COALESCE(cover_url, ?),"
                     " track_number = COALESCE(track_number, ?),"
-                    " disc_number = COALESCE(disc_number, ?)"
+                    " disc_number = COALESCE(disc_number, ?),"
+                    " year = COALESCE(year, ?),"
+                    " genre = COALESCE(genre, ?)"
                     " WHERE id = ?",
                     (
                         new_vid,
@@ -1579,6 +1615,8 @@ class Library:
                         cover_url,
                         track_number,
                         disc_number,
+                        year,
+                        genre,
                         row["id"],
                     ),
                 )
@@ -1589,8 +1627,8 @@ class Library:
                 cursor = self._db.execute(
                     "INSERT INTO songs"
                     " (video_id, artist_key, title_key, album_key, spotify_id, artist, title,"
-                    "  album, album_type, deezer_album_id, cover_url, track_number, disc_number)"
-                    " VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "  album, album_type, deezer_album_id, cover_url, track_number, disc_number, year, genre)"
+                    " VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         video_id,
                         norm_artist,
@@ -1604,6 +1642,8 @@ class Library:
                         cover_url,
                         track_number,
                         disc_number,
+                        year,
+                        genre,
                     ),
                 )
                 row = self._db.execute(
@@ -1825,6 +1865,25 @@ class Library:
                 "UPDATE jobs SET status = 'queued', updated_at = ? WHERE status = 'running'",
                 (_now(),),
             )
+
+    def delete_job(
+        self, job_id: int, *, only_statuses: tuple[str, ...] | None = None
+    ) -> bool:
+        with self._lock, self._db:
+            if only_statuses:
+                placeholders = ",".join("?" for _ in only_statuses)
+                cur = self._db.execute(
+                    f"DELETE FROM jobs WHERE id = ? AND status IN ({placeholders})",
+                    (job_id, *only_statuses),
+                )
+            else:
+                cur = self._db.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+            return cur.rowcount > 0
+
+    def clear_failed_jobs(self) -> int:
+        with self._lock, self._db:
+            cur = self._db.execute("DELETE FROM jobs WHERE status = 'failed'")
+            return cur.rowcount
 
     # Review list
 
@@ -2129,6 +2188,7 @@ class Library:
             ("recycle_sweep", 24),
             ("backup", 168),
             ("search_reindex", 168),
+            ("replaygain_backfill", 168),
         ]
         with self._lock:
             rows = {

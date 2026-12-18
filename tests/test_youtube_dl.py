@@ -493,3 +493,82 @@ def test_format_output_template_album_track_and_fallbacks(tmp_path):
     assert resolved == expected
 
 
+def test_write_tags_writes_year_and_genre(tmp_path, monkeypatch):
+    import types
+    import mutagen
+    from keo.youtube_dl import write_tags
+
+    saved = []
+
+    class FakeAudio:
+        def __init__(self):
+            self.tags = {}
+
+        def save(self):
+            saved.append(dict(self.tags))
+
+    fake = FakeAudio()
+    monkeypatch.setattr(mutagen, "File", lambda *a, **kw: fake)
+    audio = tmp_path / "song.m4a"
+    audio.write_bytes(b"m4a")
+    write_tags(audio, artist="SOOBIN", title="Heyyy", year="2024", genre="Pop")
+    assert saved == [
+        {
+            "artist": ["SOOBIN"],
+            "title": ["Heyyy"],
+            "date": ["2024"],
+            "genre": ["Pop"],
+        }
+    ]
+
+
+def test_lyrics_helpers_read_save_and_clear(tmp_path, monkeypatch):
+    import mutagen
+    from mutagen.mp4 import MP4
+    from keo.youtube_dl import (
+        is_synced_lrc,
+        read_lyrics,
+        save_lyrics,
+        strip_lrc_timestamps,
+    )
+
+    assert is_synced_lrc("[00:01.20] Baby\n[00:03.40] Wait") is True
+    assert is_synced_lrc("Plain lyrics only") is False
+    assert strip_lrc_timestamps("[ar:ILLIT]\n[00:01.20] Baby\n[00:03.40] Wait") == "Baby\nWait"
+
+    class FakeMP4(MP4):
+        def __init__(self):
+            self.tags = {}
+
+        def save(self):
+            pass
+
+    fake = FakeMP4()
+    monkeypatch.setattr(mutagen, "File", lambda *_a, **_kw: fake)
+
+    audio = tmp_path / "Magnetic.m4a"
+    audio.write_bytes(b"m4a")
+
+    assert read_lyrics(audio) == ("", "")
+
+    # Synced LRC writes sidecar .lrc AND embeds synced lyrics into the audio tag
+    saved_text, source = save_lyrics(audio, "[00:00.57] Baby\n[00:02.14] Magnetic")
+    assert source == "lrc"
+    assert "[00:00.57] Baby" in saved_text
+    assert audio.with_suffix(".lrc").is_file()
+    assert fake.tags["\xa9lyr"] == ["[00:00.57] Baby\n[00:02.14] Magnetic\n"]
+    assert read_lyrics(audio) == (saved_text, "lrc")
+
+    # Plain lyrics removes .lrc and embeds directly
+    saved_plain, source_plain = save_lyrics(audio, "Just plain lyrics")
+    assert source_plain == "embedded"
+    assert not audio.with_suffix(".lrc").exists()
+    assert fake.tags["\xa9lyr"] == ["Just plain lyrics\n"]
+    assert read_lyrics(audio) == (saved_plain, "embedded")
+
+    # Clearing removes both
+    assert save_lyrics(audio, "   ") == ("", "")
+    assert "\xa9lyr" not in fake.tags
+    assert read_lyrics(audio) == ("", "")
+
+

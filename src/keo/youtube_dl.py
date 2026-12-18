@@ -179,6 +179,8 @@ def write_tags(
     album_artist: str = "",
     track_number: int | None = None,
     disc_number: int | None = None,
+    year: str = "",
+    genre: str = "",
 ) -> None:
     if not any((
         artist,
@@ -187,6 +189,8 @@ def write_tags(
         album_artist,
         track_number is not None and track_number > 0,
         disc_number is not None and disc_number > 0,
+        year,
+        genre,
     )):
         return
     try:
@@ -206,6 +210,10 @@ def write_tags(
             audio.tags["tracknumber"] = [str(track_number)]
         if disc_number is not None and disc_number > 0:
             audio.tags["discnumber"] = [str(disc_number)]
+        if year:
+            audio.tags["date"] = [year]
+        if genre:
+            audio.tags["genre"] = [genre]
         audio.save()
     except Exception:
         log.debug("Could not write tags on %s", path, exc_info=True)
@@ -583,4 +591,133 @@ def fetch_lrclib_lrc(
     return fetch_lrclib_lyrics(
         artist, title, album=album, duration=duration, opener=opener
     )[0]
+
+
+_LRC_LINE_RE = re.compile(r"^\[\d{2}:\d{2}(?:\.\d{1,3})?\]", re.M)
+_LRC_PREFIX_RE = re.compile(r"^(?:\[\d{2}:\d{2}(?:\.\d{1,3})?\]\s*)+")
+_LRC_HEADER_RE = re.compile(r"^\[(?:ar|ti|al|au|by|re|ve|length|offset):[^\]]*\]$", re.I)
+
+
+def is_synced_lrc(text: str) -> bool:
+    """Return True when ``text`` contains timestamped LRC lines."""
+    return bool(_LRC_LINE_RE.search(text or ""))
+
+
+def strip_lrc_timestamps(text: str) -> str:
+    """Strip LRC timestamps and metadata header lines into plain lyrics text."""
+    lines: list[str] = []
+    for raw in (text or "").splitlines():
+        stripped = raw.strip()
+        if _LRC_HEADER_RE.match(stripped):
+            continue
+        lines.append(_LRC_PREFIX_RE.sub("", stripped))
+    return "\n".join(lines).strip()
+
+
+def read_lyrics(path: Path) -> tuple[str, str]:
+    """Return ``(text, source)`` from a ``.lrc`` sidecar or embedded tags, else ``("", "")``."""
+    lrc_path = path.with_suffix(".lrc")
+    if lrc_path.is_file():
+        try:
+            text = lrc_path.read_text(encoding="utf-8", errors="replace").strip()
+            if text:
+                return (text + "\n", "lrc")
+        except OSError:
+            pass
+    try:
+        import mutagen
+        from mutagen.flac import FLAC
+        from mutagen.mp3 import MP3
+        from mutagen.mp4 import MP4
+        from mutagen.oggopus import OggOpus
+        from mutagen.oggvorbis import OggVorbis
+
+        audio = mutagen.File(str(path))
+        tags = getattr(audio, "tags", None)
+        if audio is None or not tags:
+            return ("", "")
+        if isinstance(audio, MP4):
+            vals = tags.get("\xa9lyr") or []
+            text = str(vals[0]).strip() if vals else ""
+        elif isinstance(audio, MP3):
+            frames = tags.getall("USLT") if hasattr(tags, "getall") else []
+            text = str(frames[0].text).strip() if frames else ""
+        elif isinstance(audio, (FLAC, OggOpus, OggVorbis)):
+            vals = tags.get("lyrics") or tags.get("LYRICS") or []
+            text = str(vals[0]).strip() if vals else ""
+        else:
+            return ("", "")
+        if text:
+            return (text + "\n", "embedded")
+    except Exception:
+        log.debug("Could not read embedded lyrics from %s", path, exc_info=True)
+    return ("", "")
+
+
+def clear_embedded_lyrics(path: Path) -> bool:
+    """Remove embedded lyrics tags from ``path``."""
+    try:
+        import mutagen
+        from mutagen.flac import FLAC
+        from mutagen.mp3 import MP3
+        from mutagen.mp4 import MP4
+        from mutagen.oggopus import OggOpus
+        from mutagen.oggvorbis import OggVorbis
+
+        audio = mutagen.File(str(path))
+        tags = getattr(audio, "tags", None)
+        if audio is None or not tags:
+            return False
+        changed = False
+        if isinstance(audio, MP4):
+            if "\xa9lyr" in tags:
+                del tags["\xa9lyr"]
+                changed = True
+        elif isinstance(audio, MP3):
+            if hasattr(tags, "getall") and tags.getall("USLT"):
+                tags.delall("USLT")
+                changed = True
+        elif isinstance(audio, (FLAC, OggOpus, OggVorbis)):
+            for key in ("lyrics", "LYRICS"):
+                if key in tags:
+                    del tags[key]
+                    changed = True
+        if changed:
+            audio.save()
+        return changed
+    except Exception:
+        log.debug("Could not clear embedded lyrics on %s", path, exc_info=True)
+        return False
+
+
+def save_lyrics(
+    path: Path,
+    text: str,
+    *,
+    plain_override: str | None = None,
+) -> tuple[str, str]:
+    """Save synced LRC (sidecar + embedded plain) or plain embedded lyrics; empty text clears both."""
+    cleaned = (text or "").strip()
+    lrc_path = path.with_suffix(".lrc")
+    if not cleaned:
+        try:
+            lrc_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        clear_embedded_lyrics(path)
+        return ("", "")
+
+    normalized = cleaned + "\n"
+    if is_synced_lrc(cleaned):
+        lrc_path.write_text(normalized, encoding="utf-8")
+        # Navidrome reads embedded tags before .lrc and needs [mm:ss.xx] timestamps for synced display.
+        embed_lyrics(path, normalized)
+        return (normalized, "lrc")
+
+    try:
+        lrc_path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    embed_lyrics(path, normalized)
+    return (normalized, "embedded")
 

@@ -16,6 +16,7 @@ from keo.cookies import CookieGate, settings_are_premium
 from keo.deezer import _deezer_artist_matches, match_deezer_track
 from keo.library import Job, Library
 from keo.match import Name, clean_title, edition_flags, is_close, is_mv_title, is_synthetic_id, normalize, title_variants
+from keo.replaygain import tag_replaygain
 from keo.scan import _read_easy_tags, refresh_song_cache
 from keo.youtube_dl import (
     Runner,
@@ -86,6 +87,10 @@ class Worker:
         self._backoff_reason = ""
         self._wake = threading.Event()
         self._stop = threading.Event()
+        self._paused = threading.Event()
+        self._ctrl_lock = threading.Lock()
+        self._current_job_id: int | None = None
+        self._cancelled_job_ids: set[int] = set()
         self._thread: threading.Thread | None = None
 
     def _is_owned_for_submit(
@@ -134,6 +139,33 @@ class Worker:
         self._wake.set()
         return job
 
+    def pause(self) -> None:
+        self._paused.set()
+
+    def resume(self) -> None:
+        self._paused.clear()
+        self._wake.set()
+
+    def is_paused(self) -> bool:
+        return self._paused.is_set()
+
+    def cancel(self, job_id: int) -> bool:
+        job = self._library.get_job(job_id)
+        if job is None or job.status not in ("queued", "running"):
+            return False
+        if self._library.delete_job(job_id, only_statuses=("queued",)):
+            self._library.record_event(f"{job.artist} - {job.title}", "cancelled", "")
+            return True
+        with self._ctrl_lock:
+            if self._current_job_id == job_id or job.status == "running":
+                self._cancelled_job_ids.add(job_id)
+                terminate_active_youtube()
+                return True
+        return False
+
+    def clear_failed(self) -> int:
+        return self._library.clear_failed_jobs()
+
     def cookie_block_reason(self) -> str | None:
         return self.cookies.allow(self._spotdl.settings)
 
@@ -159,6 +191,8 @@ class Worker:
         self._backoff_reason = ""
 
     def run_once(self) -> bool:
+        if self._paused.is_set():
+            return False
         now = self._mono_clock()
         if now < self._backoff_until:
             return False
@@ -167,11 +201,17 @@ class Worker:
         job = self._library.claim_next()
         if job is None:
             return False
+        with self._ctrl_lock:
+            self._current_job_id = job.id
         try:
             self._process(job)
         except Exception as exc:
             log.exception("Job %s crashed", job.id)
             self._library.finish(job.id, ok=False, error=f"Kéo error: {exc}")
+        finally:
+            with self._ctrl_lock:
+                self._current_job_id = None
+                self._cancelled_job_ids.discard(job.id)
         return True
 
     def _sweep_tmp(self) -> None:
@@ -297,6 +337,8 @@ class Worker:
             album_artist=(song_meta.album_artist or "") if song_meta else "",
             track_number=song_meta.track_number if song_meta else None,
             disc_number=song_meta.disc_number if song_meta else None,
+            year=(song_meta.year or "") if song_meta else "",
+            genre=(song_meta.genre or "") if song_meta else "",
         )
         if song_meta and song_meta.cover_url and not settings.skip_album_art:
             embed_cover_art(path, song_meta.cover_url)
@@ -313,8 +355,14 @@ class Worker:
                     lrc_path.write_text(synced_lrc, encoding="utf-8")
                 except OSError:
                     log.debug("Could not write lyrics file %s", lrc_path)
+                embed_lyrics(path, synced_lrc)
             elif plain_lyrics:
                 embed_lyrics(path, plain_lyrics)
+        if getattr(settings, "replay_gain", False):
+            try:
+                tag_replaygain(path)
+            except Exception:
+                log.debug("ReplayGain tagging failed for %s", path, exc_info=True)
         if song_id is not None:
             self._library.set_song_audio_path(song_id, str(path))
         else:
@@ -444,6 +492,8 @@ class Worker:
                     cover_url=enriched.cover_url or None,
                     track_number=enriched.track_number or None,
                     disc_number=enriched.disc_number or None,
+                    year=enriched.year or None,
+                    genre=enriched.genre or None,
                 )
                 if song_meta.artist != enriched.artist or song_meta.title != enriched.title:
                     self._library.sync_song_metadata(
@@ -494,6 +544,14 @@ class Worker:
             if self._on_success is not None:
                 self._on_success(job)
         else:
+            with self._ctrl_lock:
+                cancelled = job.id in self._cancelled_job_ids
+                if cancelled:
+                    self._cancelled_job_ids.discard(job.id)
+            if cancelled:
+                self._library.delete_job(job.id)
+                self._library.record_event(f"{job.artist} - {job.title}", "cancelled", "")
+                return
             self._record_provider_error(result.output)
             if job.retry_count == 0:
                 next_retry_at = (

@@ -24,7 +24,9 @@ from keo.history import sync_followed_artists, sync_watched_playlists
 from keo.library import SetupAlreadyCompleteError
 from keo.match import edition_flags
 from keo.recycle import list_recycle
+from keo.scan import refresh_song_cache
 from keo.system import _pkg_version, run_health_checks
+from keo.youtube_dl import fetch_lrclib_lyrics, read_audio_duration, read_lyrics, save_lyrics
 from keo.web.auth import (
     COOKIE_MAX_AGE,
     COOKIE_NAME,
@@ -37,6 +39,7 @@ from keo.web.routes_library import (
     _delete_song_item,
     _delete_trash_item,
     _empty_trash,
+    _find_duplicates,
     _format_bytes,
     _library_page_data,
     _link_song_item,
@@ -44,6 +47,7 @@ from keo.web.routes_library import (
     _plan_organize,
     _redownload_missing,
     _rescan_library,
+    _resolve_song_audio_path,
     _restore_trash_item,
     _song_cover_response,
     _song_stream_response,
@@ -185,6 +189,10 @@ class BulkReviewDownloadRequest(BaseModel):
 class BulkReviewDismissRequest(BaseModel):
     video_ids: list[str] = Field(default_factory=list)
     permanent: bool = False
+
+
+class LyricsUpdateRequest(BaseModel):
+    text: str = ""
 
 
 def _json_safe(value: Any) -> Any:
@@ -548,6 +556,16 @@ def api_library_cover(request: Request, kind: str, ident: str):
     return _song_cover_response(get_services(request), kind, ident, request=request)
 
 
+@router.get("/api/library/duplicates", **API, tags=["Library"])
+def api_library_duplicates(request: Request):
+    groups = _find_duplicates(get_services(request))
+    return {
+        "groups": groups,
+        "group_count": len(groups),
+        "extra_count": sum(g["count"] - 1 for g in groups),
+    }
+
+
 @router.get("/api/library/{kind}/{ident}/stream", **API, tags=["Library"])
 def api_library_stream(request: Request, kind: str, ident: str):
     return _song_stream_response(get_services(request), kind, ident)
@@ -563,11 +581,56 @@ def api_library_detail(request: Request, kind: str, ident: str, q: str = ""):
             candidates = [song_json(c) for c in services.catalog.search(q.strip())[:5]]
         except CatalogError:
             candidates = []
+    lyrics_text = ""
+    lyrics_source = ""
+    if row.path:
+        audio_path = Path(row.path)
+        if audio_path.is_file():
+            lyrics_text, lyrics_source = read_lyrics(audio_path)
     return {
         "song": vars(row),
         "jobs": [vars(j) for j in job_lines],
         "candidates": candidates,
+        "lyrics": lyrics_text,
+        "lyrics_source": lyrics_source,
     }
+
+
+@router.post("/api/library/{kind}/{ident}/lyrics", **API, tags=["Library"])
+def api_library_save_lyrics(
+    request: Request, kind: str, ident: str, body: LyricsUpdateRequest
+):
+    services = get_services(request)
+    _song, path = _resolve_song_audio_path(services, kind, ident)
+    if path is None:
+        raise HTTPException(status_code=400, detail="Audio file is not on disk")
+    saved_text, source = save_lyrics(path, body.text)
+    refresh_song_cache(services.library, kind, ident, path)
+    return {"ok": True, "lyrics": saved_text, "lyrics_source": source}
+
+
+@router.post("/api/library/{kind}/{ident}/lyrics/fetch", **API, tags=["Library"])
+def api_library_fetch_lyrics(request: Request, kind: str, ident: str):
+    services = get_services(request)
+    song, path = _resolve_song_audio_path(services, kind, ident)
+    if path is None:
+        raise HTTPException(status_code=400, detail="Audio file is not on disk")
+    if song is not None:
+        artist, title, album = song.artist, song.title, song.album or ""
+    else:
+        row, _ = _song_view(services, kind, ident)
+        artist, title, album = row.artist, row.title, getattr(row, "album", "") or ""
+    synced, plain = fetch_lrclib_lyrics(
+        artist,
+        title,
+        album=album,
+        duration=read_audio_duration(path),
+    )
+    if not synced and not plain:
+        return {"found": False, "lyrics": "", "lyrics_source": ""}
+    saved_text, source = save_lyrics(path, synced or plain or "", plain_override=plain)
+    refresh_song_cache(services.library, kind, ident, path)
+    return {"found": True, "lyrics": saved_text, "lyrics_source": source}
 
 
 @router.delete("/api/library/{kind}/{ident}", **API, tags=["Library"])
@@ -669,6 +732,8 @@ def api_activity(request: Request):
     return {
         "jobs": [asdict(job) for job in services.library.list_jobs()],
         "history": _activity_events(services),
+        "paused": services.worker.is_paused(),
+        "backoff": services.worker.backoff_status(),
     }
 
 

@@ -65,6 +65,8 @@ class DeezerTrack:
     cover_url: str
     disc_number: int = 1
     preview_url: str = ""
+    year: str = ""
+    genre: str = ""
 
 
 def synthetic_dz_id(artist: str, title: str, recording_id: str | None = None) -> str:
@@ -185,6 +187,17 @@ class Deezer:
             resolved_type = "album"
         fallback_artist = str((data.get("artist") or {}).get("name") or artist_name)
         cover = str(data.get("cover_medium") or data.get("cover") or "")
+        raw_date = str(data.get("release_date") or "").strip()
+        year = raw_date[:4] if len(raw_date) >= 4 and raw_date[:4].isdigit() else ""
+        genre_items = ((data.get("genres") or {}).get("data") or [])
+        genre = next(
+            (
+                str(g.get("name") or "").strip()
+                for g in genre_items
+                if isinstance(g, dict) and str(g.get("name") or "").strip()
+            ),
+            "",
+        )
 
         tracks: list[DeezerTrack] = []
         for idx, tr in enumerate(raw_tracks, start=1):
@@ -208,6 +221,8 @@ class Deezer:
                     cover_url=cover,
                     disc_number=disc_num,
                     preview_url=str(tr.get("preview") or ""),
+                    year=year,
+                    genre=genre,
                 )
             )
         return tracks

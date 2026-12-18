@@ -1851,6 +1851,8 @@ def test_sync_album_from_deezer_stamps_tags_on_existing_files_and_skips_bookmark
                 "album_artist": "SOOBIN",
                 "track_number": 8,
                 "disc_number": 1,
+                "year": "",
+                "genre": "",
             },
         )
     ]
@@ -2168,5 +2170,112 @@ def test_artist_covers_cache_resolve_fallback_and_stage_header(logged_in, librar
     stage = logged_in.get("/api/library?view=albums&artist=Amee").json()
     assert stage["artist_cover"] == "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
     assert stage["artist_cover_cached"] is True
+
+
+def test_api_library_duplicates_groups_formats_ranks_best_and_skips_editions(logged_in, library, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir(exist_ok=True)
+    f_mp3 = music / "SOOBIN - Heyyy.mp3"
+    f_opus = music / "SOOBIN - Heyyy.opus"
+    f_live = music / "SOOBIN - Heyyy (Live).mp3"
+    f_mp3.write_bytes(b"a" * 1000)
+    f_opus.write_bytes(b"b" * 2000)
+    f_live.write_bytes(b"c" * 1000)
+
+    s_mp3 = library.upsert_scanned_song("SOOBIN", "Heyyy", str(f_mp3), album="Singles")
+    library.set_audio_cache(
+        s_mp3.id,
+        audio_path=str(f_mp3),
+        mtime=1.0,
+        size=1000,
+        card="MP3 · 128 kbps",
+        details=(("Format", "MP3"),),
+        has_cover=False,
+    )
+    s_opus = library.add_to_library("SOOBIN", "Heyyy", album="BẬT NÓ LÊN", video_id="dz:111")
+    library.set_audio_cache(
+        s_opus.id,
+        audio_path=str(f_opus),
+        mtime=1.0,
+        size=2000,
+        card="Opus · 192 kbps",
+        details=(("Format", "Opus"),),
+        has_cover=True,
+    )
+    s_live = library.upsert_scanned_song("SOOBIN", "Heyyy (Live)", str(f_live), album="Live")
+    library.set_audio_cache(
+        s_live.id,
+        audio_path=str(f_live),
+        mtime=1.0,
+        size=1000,
+        card="MP3 · 128 kbps",
+        details=(("Format", "MP3"),),
+        has_cover=False,
+    )
+    # Bookmarked-only track without file on disk must not appear as a duplicate
+    library.add_to_library("SOOBIN", "Heyyy", album="Deluxe", video_id="dz:222")
+
+    res = logged_in.get("/api/library/duplicates")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["group_count"] == 1
+    assert body["extra_count"] == 1
+    group = body["groups"][0]
+    assert group["count"] == 2
+    assert group["items"][0]["ident"] == "dz:111"
+    assert group["items"][0]["recommended"] is True
+    assert group["items"][1]["recommended"] is False
+
+
+def test_api_library_song_lyrics_get_save_and_fetch(logged_in, library, tmp_path, monkeypatch):
+    music = tmp_path / "music"
+    music.mkdir(exist_ok=True)
+    audio = music / "ILLIT - Magnetic.m4a"
+    audio.write_bytes(b"m4a")
+    song = library.add_to_library("ILLIT", "Magnetic", album="SUPER REAL ME", video_id="yt_mag")
+    library.set_audio_cache(
+        song.id,
+        audio_path=str(audio),
+        mtime=1.0,
+        size=3,
+        card="AAC · 256 kbps",
+        details=(("Format", "AAC"),),
+        has_cover=False,
+    )
+
+    monkeypatch.setattr("keo.youtube_dl.embed_lyrics", lambda path, text: True)
+    monkeypatch.setattr("keo.youtube_dl.clear_embedded_lyrics", lambda path: True)
+
+    res_get = logged_in.get("/api/library/video/yt_mag")
+    assert res_get.status_code == 200
+    assert res_get.json()["lyrics"] == ""
+    assert res_get.json()["lyrics_source"] == ""
+
+    res_save = logged_in.post(
+        "/api/library/video/yt_mag/lyrics",
+        json={"text": "[00:00.57] Baby\n[00:02.14] Magnetic"},
+    )
+    assert res_save.status_code == 200
+    assert res_save.json()["lyrics_source"] == "lrc"
+    assert audio.with_suffix(".lrc").is_file()
+
+    res_get2 = logged_in.get("/api/library/video/yt_mag")
+    assert res_get2.json()["lyrics_source"] == "lrc"
+    assert "[00:00.57] Baby" in res_get2.json()["lyrics"]
+
+    monkeypatch.setattr(
+        "keo.web.routes_api.fetch_lrclib_lyrics",
+        lambda *a, **kw: ("[00:01.00] Fetched\n", "Fetched\n"),
+    )
+    res_fetch = logged_in.post("/api/library/video/yt_mag/lyrics/fetch")
+    assert res_fetch.status_code == 200
+    assert res_fetch.json()["found"] is True
+    assert res_fetch.json()["lyrics_source"] == "lrc"
+    assert "[00:01.00] Fetched" in res_fetch.json()["lyrics"]
+
+    res_clear = logged_in.post("/api/library/video/yt_mag/lyrics", json={"text": ""})
+    assert res_clear.status_code == 200
+    assert res_clear.json()["lyrics"] == ""
+    assert not audio.with_suffix(".lrc").exists()
 
 

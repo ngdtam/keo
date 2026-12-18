@@ -84,6 +84,7 @@ class SpotdlSettings:
     proxy: str = ""
     yt_dlp_args: str = ""
     max_retries: int = 3
+    replay_gain: bool = False
 
 
 DownloadSettings = SpotdlSettings
@@ -339,6 +340,7 @@ _FLAGS = (
     "sponsor_block",
     "generate_lrc",
     "skip_album_art",
+    "replay_gain",
 )
 _PREMIUM = {"format": frozenset({"m4a", "opus"}), "bitrate": frozenset({"disable"})}
 BUTTONS = tuple(_ENUMS) + _FLAGS

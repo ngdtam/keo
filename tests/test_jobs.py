@@ -374,6 +374,8 @@ def test_youtube_fallback_writes_bookmarked_album_tags_and_uses_printed_path(
                 "album_artist": "Main Artist",
                 "track_number": 7,
                 "disc_number": 2,
+                "year": "",
+                "genre": "",
             },
         )
     ]
@@ -588,6 +590,8 @@ def test_ytdlp_stamps_canonical_db_tags_before_refresh(
                 "album_artist": "SOOBIN",
                 "track_number": 8,
                 "disc_number": 1,
+                "year": "",
+                "genre": "",
             },
         )
     ]
@@ -821,6 +825,8 @@ def test_mv_download_enriches_via_deezer_swaps_to_official_ytm_audio_and_merges_
                 "album_artist": "",
                 "track_number": 9,
                 "disc_number": 1,
+                "year": "",
+                "genre": "",
             },
         )
     ]
@@ -1039,6 +1045,94 @@ def test_compilation_download_enriches_via_file_album_tag_and_syncs_canonical_me
     assert songs[0].deezer_album_id == "158517872"
     assert tagged and tagged[-1]["artist"] == "Bich Phuong"
     assert tagged[-1]["album"] == "Nói Thương Nhau Thì Đừng Làm Trái Tim Em Đau"
+
+
+def test_worker_pause_resume_and_cancel_queued_job(library, spotdl, cookies, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir()
+    ran = []
+
+    def ok_yt(args, **kwargs):
+        ran.append(args[-1])
+        out = music / "Artist - One.mp3"
+        out.write_bytes(b"mp3")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=ok_yt)
+    job = w.submit("yt_pause_1", "Artist", "One", source="youtube")
+    assert job is not None
+
+    w.pause()
+    assert w.is_paused() is True
+    assert w.run_once() is False
+    assert ran == []
+
+    assert w.cancel(job.id) is True
+    assert library.get_job(job.id) is None
+    assert w.cancel(job.id) is False
+
+    w.resume()
+    assert w.is_paused() is False
+    assert w.run_once() is False
+
+
+def test_worker_cancel_running_job_skips_retry_and_failure_callback(
+    library, spotdl, cookies, tmp_path
+):
+    music = tmp_path / "music"
+    music.mkdir()
+    failures = []
+    w_holder: list[Worker] = []
+
+    def cancelling_yt(args, **kwargs):
+        running_job = next(j for j in library.list_jobs() if j.status == "running")
+        assert w_holder[0].cancel(running_job.id) is True
+        return subprocess.CompletedProcess(args, 1, stdout="", stderr="terminated")
+
+    w = Worker(
+        library,
+        spotdl,
+        music_dir=music,
+        cookies=cookies,
+        youtube_runner=cancelling_yt,
+        on_failure=lambda j, err: failures.append((j.id, err)),
+    )
+    w_holder.append(w)
+    job = w.submit("yt_cancel_run", "Artist", "Two", source="youtube")
+    assert w.run_once() is True
+    assert library.get_job(job.id) is None
+    assert failures == []
+    assert any(ev.kind == "cancelled" for ev in library.list_events())
+
+
+def test_synced_lrc_download_also_embeds_plain_lyrics(
+    library, spotdl, cookies, tmp_path, monkeypatch
+):
+    music = tmp_path / "music"
+    music.mkdir()
+    spotdl.settings = spotdl.settings.__class__(generate_lrc=True)
+
+    embedded = []
+    monkeypatch.setattr(
+        "keo.jobs.fetch_lrclib_lyrics",
+        lambda *a, **kw: ("[00:01.00] Baby\n", "Baby\n"),
+    )
+    monkeypatch.setattr(
+        "keo.jobs.embed_lyrics",
+        lambda path, text: embedded.append((path.name, text)) or True,
+    )
+    monkeypatch.setattr("keo.jobs.refresh_song_cache", lambda *a, **kw: None)
+
+    def ok_yt(args, **kwargs):
+        out = music / "ILLIT - Magnetic.m4a"
+        out.write_bytes(b"m4a")
+        return subprocess.CompletedProcess(args, 0, stdout=f"{out}\n", stderr="")
+
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=ok_yt)
+    w.submit("yt_mag", "ILLIT", "Magnetic", source="youtube")
+    assert w.run_once() is True
+    assert (music / "ILLIT - Magnetic.lrc").read_text(encoding="utf-8") == "[00:01.00] Baby\n"
+    assert embedded == [("ILLIT - Magnetic.m4a", "[00:01.00] Baby\n")]
 
 
 

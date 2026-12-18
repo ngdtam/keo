@@ -19,7 +19,7 @@ from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError, synthetic_dz_id
 from keo.library import Job, Song, inside_music
-from keo.match import Name, albums_match, artists_overlap, fold_diacritics, is_close, normalize, title_variants
+from keo.match import Name, albums_match, artists_overlap, clean_title, edition_flags, fold_diacritics, is_close, normalize, title_variants
 from keo.recycle import (
     delete_from_recycle,
     empty_recycle,
@@ -147,6 +147,8 @@ def _row(
     album_type = (song.album_type or "") if song is not None else ""
     track_number = song.track_number if song is not None else None
     disc_number = song.disc_number if song is not None else None
+    year = (song.year or "") if song is not None else ""
+    genre = (song.genre or "") if song is not None else ""
     if not cover and cover_url:
         cover = cover_url
     spotify_id = (song.spotify_id if song is not None else None) or (jobs[0].spotify_id if jobs else None) or ""
@@ -156,6 +158,7 @@ def _row(
         album=album, album_artist=album_artist, deezer_album_id=deezer_album_id,
         cover_url=cover_url, album_type=album_type,
         track_number=track_number, disc_number=disc_number,
+        year=year, genre=genre,
         path=str(path) if path else "", size=size,
         size_human=_format_bytes(size) if size is not None else "",
         can_delete=True, ident=ident, cover=cover, kind=kind,
@@ -296,10 +299,8 @@ def _quality_tier(fmt: str, kbps: int) -> int:
     return 40
 
 
-def _is_upgradable(row: SimpleNamespace, settings) -> bool:
-    if not row.path or not row.quality:
-        return False
-    quality = row.quality.lower()
+def _parse_quality(row: SimpleNamespace) -> tuple[str, int]:
+    quality = (row.quality or "").lower()
     actual_fmt = quality.split("·", 1)[0].strip()
     if actual_fmt == "aac":
         actual_fmt = "m4a"
@@ -307,6 +308,13 @@ def _is_upgradable(row: SimpleNamespace, settings) -> bool:
         actual_fmt = "mp3"
     kbps_match = re.search(r"(\d+)\s*kbps", quality)
     actual_kbps = int(kbps_match.group(1)) if kbps_match else 0
+    return actual_fmt, actual_kbps
+
+
+def _is_upgradable(row: SimpleNamespace, settings) -> bool:
+    if not row.path or not row.quality:
+        return False
+    actual_fmt, actual_kbps = _parse_quality(row)
 
     target_fmt = (settings.format or "").strip().lower()
     explicit_kbps = _target_kbps(settings.bitrate)
@@ -328,6 +336,69 @@ def _is_upgradable(row: SimpleNamespace, settings) -> bool:
     if explicit_kbps > 0 and actual_kbps > 0 and actual_kbps < explicit_kbps - 16:
         return True
     return False
+
+
+def _find_duplicates(services) -> list[dict]:
+    music_root = services.music_dir.resolve() if services.music_dir is not None else None
+    grouped: dict[tuple[str, str, tuple[str, ...]], list[SimpleNamespace]] = {}
+    for row in _collect_rows(services):
+        if not row.path or row.color != "green":
+            continue
+        artist_key = normalize(_primary_artist(row.artist) or row.artist)
+        title_key = normalize(clean_title(row.title, row.artist) or row.title)
+        if not artist_key or not title_key:
+            continue
+        editions = tuple(sorted(edition_flags(row.title)))
+        grouped.setdefault((artist_key, title_key, editions), []).append(row)
+
+    groups: list[dict] = []
+    for (artist_key, title_key, editions), items in grouped.items():
+        distinct_paths = {r.path for r in items}
+        if len(distinct_paths) < 2:
+            continue
+
+        def _rank(r: SimpleNamespace) -> tuple[int, int, int]:
+            fmt, kbps = _parse_quality(r)
+            if not fmt and r.path:
+                fmt = Path(r.path).suffix.lstrip(".").lower()
+            return (_quality_tier(fmt, kbps) if fmt else 0, kbps, r.size or 0)
+
+        ordered = sorted(items, key=_rank, reverse=True)
+        group_items = []
+        for idx, r in enumerate(ordered):
+            rel_path = r.path
+            if music_root is not None:
+                try:
+                    rel_path = str(Path(r.path).resolve().relative_to(music_root))
+                except (OSError, ValueError):
+                    rel_path = r.path
+            group_items.append(
+                {
+                    "kind": r.kind,
+                    "ident": r.ident,
+                    "href": r.href,
+                    "artist": r.artist,
+                    "title": r.title,
+                    "album": r.album,
+                    "quality": r.quality,
+                    "size": r.size,
+                    "size_human": r.size_human,
+                    "rel_path": rel_path,
+                    "cover": r.cover,
+                    "recommended": idx == 0,
+                }
+            )
+        groups.append(
+            {
+                "key": f"{artist_key}::{title_key}::{'+'.join(editions)}",
+                "artist": ordered[0].artist,
+                "title": clean_title(ordered[0].title, ordered[0].artist) or ordered[0].title,
+                "count": len(group_items),
+                "items": group_items,
+            }
+        )
+    groups.sort(key=lambda g: (g["artist"].casefold(), g["title"].casefold()))
+    return groups
 
 
 def _collect_rows(services) -> list[SimpleNamespace]:
@@ -483,6 +554,8 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
         cover_url = next((r.cover_url for r in ordered_rows if r.cover_url), "")
         cover = local_cover or cover_url or next((r.cover for r in ordered_rows if r.cover), "")
         mb_rg_id = next((r.deezer_album_id for r in ordered_rows if r.deezer_album_id), "")
+        album_year = next((r.year for r in ordered_rows if getattr(r, "year", "")), "")
+        album_genre = next((r.genre for r in ordered_rows if getattr(r, "genre", "")), "")
         albums.append(
             {
                 "key": f"{ident_part}::{artist_part}",
@@ -490,6 +563,8 @@ def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tupl
                 "artist": getattr(first, "album_artist", "") or _primary_artist(first.artist) or first.artist,
                 "deezer_album_id": mb_rg_id,
                 "album_type": album_type or "album",
+                "year": album_year,
+                "genre": album_genre,
                 "cover": cover,
                 "cover_url": cover_url,
                 "track_count": len(ordered_rows),
@@ -1185,6 +1260,8 @@ def _bookmark_deezer_tracks(
             cover_url=tr.cover_url or cover_url,
             track_number=tr.track_number,
             disc_number=tr.disc_number,
+            year=getattr(tr, "year", "") or None,
+            genre=getattr(tr, "genre", "") or None,
         )
         if song.audio_path:
             audio_path = Path(song.audio_path)
@@ -1197,6 +1274,8 @@ def _bookmark_deezer_tracks(
                     album_artist=song.album_artist or "",
                     track_number=song.track_number,
                     disc_number=song.disc_number,
+                    year=song.year or "",
+                    genre=song.genre or "",
                 )
                 refresh_song_cache(services.library, "song", str(song.id), audio_path)
                 song = services.library.get_song(song.id) or song

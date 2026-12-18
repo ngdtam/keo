@@ -365,6 +365,28 @@ def test_plan_and_organize_use_album_track_tags_and_db_fallbacks(library, tmp_pa
     assert (music / "Solo" / "Singles" / "Loose.m4a").is_file()
 
 
+def test_read_easy_tags_extracts_year_and_genre(tmp_path, monkeypatch):
+    import types
+    import mutagen
+    from keo.scan import _read_easy_tags
+
+    monkeypatch.setattr(
+        mutagen,
+        "File",
+        lambda *a, **kw: types.SimpleNamespace(
+            tags={
+                "artist": ["SOOBIN"],
+                "title": ["Heyyy"],
+                "date": ["2024-06-25"],
+                "genre": ["Pop"],
+            }
+        ),
+    )
+    easy = _read_easy_tags(tmp_path / "song.m4a")
+    assert easy.year == "2024"
+    assert easy.genre == "Pop"
+
+
 
 
 

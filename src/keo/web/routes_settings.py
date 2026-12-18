@@ -30,6 +30,7 @@ from keo.config import (
 )
 from keo.history import run_pull
 from keo.recycle import cleanup_recycle
+from keo.replaygain import backfill_replaygain
 from keo.scan import scan
 from keo.system import (
     backup_data,
@@ -56,6 +57,7 @@ _FLAG_TITLES = (
     ("Sponsor block", "sponsor_block"),
     ("Synced LRC file", "generate_lrc"),
     ("Skip album art", "skip_album_art"),
+    ("ReplayGain loudness", "replay_gain"),
 )
 _EMPTY_LABELS = {"restrict": "default"}
 
@@ -271,5 +273,12 @@ def _run_scheduled_task(services, name: str) -> None:
     elif name == "search_reindex":
         services.library.rebuild_search_index()
         services.library.record_task_run("search_reindex", 168)
+    elif name == "replaygain_backfill":
+        def _run_rg_backfill() -> None:
+            if services.music_dir is not None:
+                backfill_replaygain(services.music_dir, services.library)
+            services.library.record_task_run("replaygain_backfill", 168)
+
+        services.run_later(_run_rg_backfill)
     else:
         raise HTTPException(status_code=404, detail="Unknown task")
