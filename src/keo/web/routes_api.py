@@ -23,6 +23,7 @@ from keo.catalog import CatalogError, open_ytmusic
 from keo.history import sync_followed_artists, sync_watched_playlists
 from keo.library import SetupAlreadyCompleteError
 from keo.match import edition_flags
+from keo.notify import trigger_media_refresh
 from keo.recycle import list_recycle
 from keo.scan import refresh_song_cache
 from keo.system import _pkg_version, run_health_checks
@@ -606,6 +607,8 @@ def api_library_save_lyrics(
         raise HTTPException(status_code=400, detail="Audio file is not on disk")
     saved_text, source = save_lyrics(path, body.text)
     refresh_song_cache(services.library, kind, ident, path)
+    if services.media_refresh_url:
+        services.run_later(lambda: trigger_media_refresh(services.media_refresh_url))
     return {"ok": True, "lyrics": saved_text, "lyrics_source": source}
 
 
@@ -630,6 +633,8 @@ def api_library_fetch_lyrics(request: Request, kind: str, ident: str):
         return {"found": False, "lyrics": "", "lyrics_source": ""}
     saved_text, source = save_lyrics(path, synced or plain or "", plain_override=plain)
     refresh_song_cache(services.library, kind, ident, path)
+    if services.media_refresh_url:
+        services.run_later(lambda: trigger_media_refresh(services.media_refresh_url))
     return {"found": True, "lyrics": saved_text, "lyrics_source": source}
 
 

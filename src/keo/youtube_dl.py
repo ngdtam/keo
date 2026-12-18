@@ -690,13 +690,21 @@ def clear_embedded_lyrics(path: Path) -> bool:
         return False
 
 
+def _touch_parent_dir(path: Path) -> None:
+    """Bump parent folder mtime so media servers (Navidrome) detect in-place tag edits."""
+    try:
+        os.utime(path.parent, None)
+    except OSError:
+        pass
+
+
 def save_lyrics(
     path: Path,
     text: str,
     *,
     plain_override: str | None = None,
 ) -> tuple[str, str]:
-    """Save synced LRC (sidecar + embedded plain) or plain embedded lyrics; empty text clears both."""
+    """Save synced LRC (sidecar + embedded) or plain embedded lyrics; empty text clears both."""
     cleaned = (text or "").strip()
     lrc_path = path.with_suffix(".lrc")
     if not cleaned:
@@ -705,6 +713,7 @@ def save_lyrics(
         except OSError:
             pass
         clear_embedded_lyrics(path)
+        _touch_parent_dir(path)
         return ("", "")
 
     normalized = cleaned + "\n"
@@ -712,6 +721,7 @@ def save_lyrics(
         lrc_path.write_text(normalized, encoding="utf-8")
         # Navidrome reads embedded tags before .lrc and needs [mm:ss.xx] timestamps for synced display.
         embed_lyrics(path, normalized)
+        _touch_parent_dir(path)
         return (normalized, "lrc")
 
     try:
@@ -719,5 +729,6 @@ def save_lyrics(
     except OSError:
         pass
     embed_lyrics(path, normalized)
+    _touch_parent_dir(path)
     return (normalized, "embedded")
 

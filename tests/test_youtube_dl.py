@@ -551,13 +551,16 @@ def test_lyrics_helpers_read_save_and_clear(tmp_path, monkeypatch):
 
     assert read_lyrics(audio) == ("", "")
 
-    # Synced LRC writes sidecar .lrc AND embeds synced lyrics into the audio tag
+    # Synced LRC writes sidecar .lrc AND embeds synced lyrics into the audio tag, bumping parent mtime
+    import os
+    os.utime(tmp_path, (1_000_000_000, 1_000_000_000))
     saved_text, source = save_lyrics(audio, "[00:00.57] Baby\n[00:02.14] Magnetic")
     assert source == "lrc"
     assert "[00:00.57] Baby" in saved_text
     assert audio.with_suffix(".lrc").is_file()
     assert fake.tags["\xa9lyr"] == ["[00:00.57] Baby\n[00:02.14] Magnetic\n"]
     assert read_lyrics(audio) == (saved_text, "lrc")
+    assert tmp_path.stat().st_mtime > 1_000_000_000
 
     # Plain lyrics removes .lrc and embeds directly
     saved_plain, source_plain = save_lyrics(audio, "Just plain lyrics")
