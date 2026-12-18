@@ -249,7 +249,7 @@ Built with Vue 3, Vue Router, Nuxt UI v4 (`@nuxt/ui`), and Tailwind CSS v4 into 
 
 ## 11. Deployment, Testing & CI/CD
 
-- **Docker**: [Dockerfile](../Dockerfile) builds the frontend and Python package with `libmediainfo` and `ffmpeg`. [compose.yaml](../compose.yaml) mounts `music/`, `data/`, `secrets/` and passes `KEO_*` & `TZ` env vars; [compose.dev.yaml](../compose.dev.yaml) builds locally.
+- **Docker**: [Dockerfile](../Dockerfile) builds the frontend and Python package with `libmediainfo` and `ffmpeg`. [compose.yaml](../compose.yaml) mounts `music/`, `data/`, `keo.toml` and loads optional `.env` overrides; [compose.dev.yaml](../compose.dev.yaml) builds locally.
 - **Unit & API Tests (`tests/`)**: Comprehensive `pytest` suite (`conftest.py`, `fakes.py`, `test_catalog.py`, `test_config.py`, `test_cookies.py`, `test_deezer.py`, `test_first_run_setup.py`, `test_history.py`, `test_jobs.py`, `test_library.py`, `test_main.py`, `test_match.py`, `test_notify.py`, `test_recycle.py`, `test_scan.py`, `test_settings.py`, `test_spotdl_cmd.py`, `test_system.py`, `test_web_*`, `test_youtube_dl.py`).
 - **E2E Tests (`e2e/`)**: Playwright tests (`smoke.spec.ts`, `ui-polish.spec.ts`) configured via [playwright.config.ts](../playwright.config.ts).
 - **CI/CD**: [.github/workflows/ci.yml](../.github/workflows/ci.yml) runs tests on push/PR/schedule; [.github/workflows/publish.yml](../.github/workflows/publish.yml) builds and publishes container images after tests pass.

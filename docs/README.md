@@ -3,8 +3,8 @@
 1. Create the folders and config files:
 
    ```bash
-   mkdir -p music data secrets
-   cp .env.example .env          # set PUID, PGID, and your paths
+   mkdir -p music data
+   cp .env.example .env          # optional: set PUID, PGID, KEO_PORT, and TZ
    cp keo.example.toml keo.toml  # edit to taste
    ```
 
@@ -25,7 +25,7 @@
    - Connect YouTube Music by pasting Request Headers from a `music.youtube.com` `/browse` network request or uploading an existing `browser.json` (you can also skip this and add it later under Settings). A free YouTube Music account works for history tracking.
    - If you have YouTube Music Premium, check the Premium box to upload `cookies.txt` and switch downloads to Opus at best bitrate.
 
-   If you prefer to pre-configure `browser.json` or OAuth on the host, put the file in `secrets/` and set `KEO_YTM_AUTH_FILE` in `.env` (and `KEO_TOKEN` if you want a preset sign-in secret). To reach the server from outside your home network, use your own VPN or tunnel.
+   If you prefer to pre-configure `browser.json` on the host, put it in `data/` directly (and set `KEO_TOKEN` in `.env` if you want a preset sign-in secret). To reach the server from outside your home network, use your own VPN or tunnel.
 
 A choice on the Settings page is saved into `keo.toml` and used on the next download. A hand edit of `keo.toml` still needs `docker compose restart keo`.
 

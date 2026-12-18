@@ -5,17 +5,10 @@ services:
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "${KEO_PORT:-8000}:8000"
-    environment:
-      KEO_TOKEN: ${KEO_TOKEN:-}
-      KEO_USERNAME: ${KEO_USERNAME:-admin}
-      KEO_API_KEY: ${KEO_API_KEY:-}
-      KEO_RESET_PASSWORD: ${KEO_RESET_PASSWORD:-}
-      KEO_YTM_AUTH: /secrets/${KEO_YTM_AUTH_FILE:-browser.json}
-      KEO_YTM_CLIENT_ID: ${KEO_YTM_CLIENT_ID:-}
-      KEO_YTM_CLIENT_SECRET: ${KEO_YTM_CLIENT_SECRET:-}
-      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    env_file:
+      - path: .env
+        required: false
     volumes:
-      - ${KEO_MUSIC_PATH:-./music}:/music
-      - ${KEO_DATA_PATH:-./data}:/data
-      - ${KEO_CONFIG_PATH:-./keo.toml}:/config/keo.toml
-      - ${KEO_SECRETS_PATH:-./secrets}:/secrets:ro
+      - ./music:/music
+      - ./data:/data
+      - ./keo.toml:/config/keo.toml
