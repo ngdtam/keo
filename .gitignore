@@ -11,8 +11,10 @@ secrets/
 .DS_Store
 ._*
 .context/compound-engineering/
-docs/superpowers/*
-!docs/superpowers/features.md
+docs/project-overview.md
+docs/plans/
+docs/solutions/
+docs/superpowers/
 .worktrees/
 node_modules/
 test-results/
