@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { apiGet, apiPostJson } from '../api'
 import { useSidebarState } from '../composables/useSidebarState'
@@ -28,6 +28,7 @@ interface HistoryEvent {
 interface ActivityResponse {
   jobs: JobRow[]
   history: HistoryEvent[]
+  paused?: boolean
 }
 
 const toast = useToast()
@@ -35,9 +36,14 @@ const { jobsVersion, sseConnected } = useSidebarState()
 
 const jobs = ref<JobRow[]>([])
 const history = ref<HistoryEvent[]>([])
+const paused = ref(false)
 const loading = ref(false)
 const error = ref('')
 const retryingId = ref<number | null>(null)
+const cancellingId = ref<number | null>(null)
+const clearingFailed = ref(false)
+const togglingPause = ref(false)
+const hasFailedJobs = computed(() => jobs.value.some((j) => j.status === 'failed'))
 
 const jobColumns: TableColumn<JobRow>[] = [
   { accessorKey: 'status', header: 'Status' },
@@ -107,6 +113,7 @@ async function loadActivity(silent = false) {
     const res = await apiGet<ActivityResponse>('/api/activity')
     jobs.value = res.jobs
     history.value = res.history
+    paused.value = Boolean(res.paused)
     syncPolling()
   } catch (err) {
     if (!silent) {
@@ -136,6 +143,64 @@ async function retryJob(id: number) {
   }
 }
 
+async function cancelJob(id: number) {
+  cancellingId.value = id
+  try {
+    await apiPostJson(`/api/jobs/${id}/cancel`)
+    toast.add({ title: 'Job cancelled', color: 'neutral' })
+    await loadActivity()
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Cancel failed',
+      color: 'error',
+    })
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+async function clearFailedJobs() {
+  clearingFailed.value = true
+  try {
+    const res = await apiPostJson<{ ok: boolean; cleared: number }>('/api/jobs/clear-failed')
+    toast.add({
+      title: res.cleared ? `Cleared ${res.cleared} failed job(s)` : 'No failed jobs to clear',
+      color: 'neutral',
+    })
+    await loadActivity()
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Clear failed',
+      color: 'error',
+    })
+  } finally {
+    clearingFailed.value = false
+  }
+}
+
+async function togglePause() {
+  togglingPause.value = true
+  const nextPaused = !paused.value
+  try {
+    const res = await apiPostJson<{ ok: boolean; paused: boolean }>(
+      nextPaused ? '/api/worker/pause' : '/api/worker/resume',
+    )
+    paused.value = res.paused
+    toast.add({
+      title: res.paused ? 'Download queue paused' : 'Download queue resumed',
+      color: res.paused ? 'warning' : 'success',
+    })
+    await loadActivity(true)
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to update queue state',
+      color: 'error',
+    })
+  } finally {
+    togglingPause.value = false
+  }
+}
+
 onMounted(loadActivity)
 </script>
 
@@ -144,16 +209,43 @@ onMounted(loadActivity)
     <template #header>
       <UDashboardNavbar title="Activity">
         <template #right>
-          <UButton
-            color="neutral"
-            variant="outline"
-            size="md"
-            icon="i-material-symbols:refresh-rounded"
-            :loading="loading"
-            @click="loadActivity(false)"
-          >
-            Refresh
-          </UButton>
+          <div class="flex items-center gap-2">
+            <UButton
+              :color="paused ? 'warning' : 'neutral'"
+              variant="outline"
+              size="md"
+              :icon="
+                paused
+                  ? 'i-material-symbols:play-arrow-rounded'
+                  : 'i-material-symbols:pause-rounded'
+              "
+              :loading="togglingPause"
+              @click="togglePause"
+            >
+              {{ paused ? 'Resume queue' : 'Pause queue' }}
+            </UButton>
+            <UButton
+              v-if="hasFailedJobs"
+              color="neutral"
+              variant="outline"
+              size="md"
+              icon="i-material-symbols:delete-sweep-rounded"
+              :loading="clearingFailed"
+              @click="clearFailedJobs"
+            >
+              Clear failed
+            </UButton>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="md"
+              icon="i-material-symbols:refresh-rounded"
+              :loading="loading"
+              @click="loadActivity(false)"
+            >
+              Refresh
+            </UButton>
+          </div>
         </template>
       </UDashboardNavbar>
     </template>
@@ -161,6 +253,12 @@ onMounted(loadActivity)
     <template #body>
       <div class="flex flex-col gap-4">
         <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert
+          v-if="paused"
+          color="warning"
+          variant="subtle"
+          description="Download queue is paused. Queued jobs will wait until you resume."
+        />
 
         <UCard>
           <template #header>
@@ -198,7 +296,17 @@ onMounted(loadActivity)
             </template>
 
             <template #actions-cell="{ row }">
-              <div class="flex justify-end">
+              <div class="flex justify-end gap-2">
+                <UButton
+                  v-if="isPulling(row.original.status)"
+                  size="sm"
+                  color="error"
+                  variant="outline"
+                  :loading="cancellingId === row.original.id"
+                  @click="cancelJob(row.original.id)"
+                >
+                  Cancel
+                </UButton>
                 <UButton
                   v-if="row.original.status === 'failed'"
                   size="sm"

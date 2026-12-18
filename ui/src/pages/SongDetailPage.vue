@@ -19,6 +19,8 @@ interface SongView {
   kind: 'spotify' | 'video' | 'song'
   spotify_id?: string
   video_id?: string
+  year?: string
+  genre?: string
   quality: string
   details: [string, string][]
 }
@@ -46,6 +48,8 @@ interface SongDetailResponse {
   song: SongView
   jobs: JobLine[]
   candidates: Candidate[]
+  lyrics?: string
+  lyrics_source?: 'lrc' | 'embedded' | ''
 }
 
 const route = useRoute()
@@ -62,6 +66,15 @@ const busy = ref('')
 const retryingId = ref<number | null>(null)
 const coverBroken = ref(false)
 const pendingDeleteScope = ref<'file' | 'library' | null>(null)
+const lyricsDraft = ref('')
+const savedLyrics = ref('')
+const lyricsSource = ref<'lrc' | 'embedded' | ''>('')
+const lyricsDirty = computed(() => lyricsDraft.value !== savedLyrics.value)
+const lyricsSourceLabel = computed(() => {
+  if (lyricsSource.value === 'lrc') return 'Synced (.lrc)'
+  if (lyricsSource.value === 'embedded') return 'Embedded'
+  return 'None'
+})
 
 const confirmDeleteOpen = computed({
   get: () => pendingDeleteScope.value !== null,
@@ -103,7 +116,7 @@ const trackIdentLabel = computed(() => {
 const heroMeta = computed(() => {
   const s = data.value?.song
   if (!s) return ''
-  return [s.quality, s.size_human].filter(Boolean).join(' · ')
+  return [s.year, s.genre, s.quality, s.size_human].filter(Boolean).join(' · ')
 })
 
 function formatTime(sec: number): string {
@@ -254,6 +267,9 @@ async function loadDetail(searchQ = '') {
       `/api/library/${encodeURIComponent(kind.value)}/${encodeURIComponent(ident.value)}${qs}`,
     )
     data.value = res
+    savedLyrics.value = res.lyrics ?? ''
+    lyricsDraft.value = savedLyrics.value
+    lyricsSource.value = res.lyrics_source ?? ''
     if (!linkArtist.value) linkArtist.value = res.song.artist
     if (!linkTitle.value) linkTitle.value = res.song.title
     if (!candidateQuery.value && res.song.kind === 'song') {
@@ -363,6 +379,56 @@ async function retryJob(jobId: number) {
     })
   } finally {
     retryingId.value = null
+  }
+}
+
+async function saveLyrics() {
+  if (!data.value) return
+  busy.value = 'lyrics-save'
+  try {
+    const res = await apiPostJson<{ ok: boolean; lyrics: string; lyrics_source: 'lrc' | 'embedded' | '' }>(
+      `/api/library/${encodeURIComponent(data.value.song.kind)}/${encodeURIComponent(data.value.song.ident)}/lyrics`,
+      { text: lyricsDraft.value },
+    )
+    savedLyrics.value = res.lyrics ?? ''
+    lyricsDraft.value = savedLyrics.value
+    lyricsSource.value = res.lyrics_source ?? ''
+    toast.add({
+      title: savedLyrics.value ? 'Lyrics saved' : 'Lyrics cleared',
+      color: 'success',
+    })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to save lyrics',
+      color: 'error',
+    })
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function fetchLyrics() {
+  if (!data.value) return
+  busy.value = 'lyrics-fetch'
+  try {
+    const res = await apiPostJson<{ found: boolean; lyrics: string; lyrics_source: 'lrc' | 'embedded' | '' }>(
+      `/api/library/${encodeURIComponent(data.value.song.kind)}/${encodeURIComponent(data.value.song.ident)}/lyrics/fetch`,
+    )
+    if (!res.found) {
+      toast.add({ title: 'No lyrics found on LRCLIB', color: 'neutral' })
+      return
+    }
+    savedLyrics.value = res.lyrics ?? ''
+    lyricsDraft.value = savedLyrics.value
+    lyricsSource.value = res.lyrics_source ?? ''
+    toast.add({ title: 'Lyrics fetched and saved', color: 'success' })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Failed to fetch lyrics',
+      color: 'error',
+    })
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -680,6 +746,58 @@ onMounted(() => {
             </div>
           </UCard>
         </div>
+
+        <UCard v-if="data && data.song.path">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <h2 class="font-medium text-sm">Lyrics</h2>
+                <UBadge
+                  :color="lyricsSource ? 'primary' : 'neutral'"
+                  variant="subtle"
+                >
+                  {{ lyricsSourceLabel }}
+                </UBadge>
+              </div>
+              <div class="flex items-center gap-2">
+                <UButton
+                  size="sm"
+                  variant="outline"
+                  color="neutral"
+                  icon="i-material-symbols:lyrics-outline-rounded"
+                  :loading="busy === 'lyrics-fetch'"
+                  :disabled="busy !== ''"
+                  @click="fetchLyrics"
+                >
+                  Fetch from LRCLIB
+                </UButton>
+                <UButton
+                  size="sm"
+                  color="primary"
+                  icon="i-material-symbols:save-rounded"
+                  :loading="busy === 'lyrics-save'"
+                  :disabled="!lyricsDirty || busy !== ''"
+                  @click="saveLyrics"
+                >
+                  Save
+                </UButton>
+              </div>
+            </div>
+          </template>
+
+          <div class="flex flex-col gap-2">
+            <UTextarea
+              v-model="lyricsDraft"
+              :rows="8"
+              autoresize
+              class="w-full"
+              placeholder="Paste plain lyrics or synced [mm:ss.xx] LRC lines, or click Fetch from LRCLIB…"
+            />
+            <p class="text-xs text-muted">
+              Synced <code>[mm:ss.xx]</code> lines save a <code>.lrc</code> sidecar and embed synced lyrics into the audio file. Leave empty and save to clear.
+            </p>
+          </div>
+        </UCard>
 
         <UCard v-if="data">
           <template #header>

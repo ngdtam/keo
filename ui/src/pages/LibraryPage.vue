@@ -19,6 +19,8 @@ interface LibraryRow {
   album_type: string
   track_number?: number | null
   disc_number?: number | null
+  year?: string
+  genre?: string
   path: string
   size: number | null
   size_human: string
@@ -38,6 +40,8 @@ interface LibraryAlbum {
   artist: string
   deezer_album_id: string
   album_type: string
+  year?: string
+  genre?: string
   cover: string
   cover_url: string
   track_count: number
@@ -256,6 +260,11 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
     },
   ],
   [
+    {
+      label: 'Duplicates',
+      icon: 'i-material-symbols:content-copy-rounded',
+      to: '/library/duplicates',
+    },
     {
       label: 'Trash',
       icon: 'i-material-symbols:delete-outline-rounded',
@@ -1678,7 +1687,8 @@ onMounted(() => {
                       {{ album.artist }}
                     </button>
                     <p class="truncate pt-0.5 text-xs text-muted tabular-nums capitalize">
-                      {{ album.owned_count }}/{{ album.track_count }} · {{ album.album_type || 'Album' }}
+                      {{ album.owned_count }}/{{ album.track_count }} · {{ album.album_type || 'Album'
+                      }}<template v-if="album.year"> · {{ album.year }}</template>
                     </p>
                   </div>
                 </div>

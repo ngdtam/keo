@@ -11,6 +11,7 @@ const router = createRouter({
     { path: '/setup', component: () => import('./pages/SetupPage.vue') },
     { path: '/login', component: () => import('./pages/LoginPage.vue') },
     { path: '/library', component: () => import('./pages/LibraryPage.vue') },
+    { path: '/library/duplicates', component: () => import('./pages/DuplicatesPage.vue') },
     { path: '/library/organize/preview', component: () => import('./pages/OrganizePreviewPage.vue') },
     { path: '/library/trash', component: () => import('./pages/TrashPage.vue') },
     { path: '/library/:kind/:ident', component: () => import('./pages/SongDetailPage.vue') },
