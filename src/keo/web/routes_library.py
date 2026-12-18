@@ -464,13 +464,24 @@ def _format_bytes(total: int) -> str:
 
 def _library_stats(rows: list[SimpleNamespace]) -> str:
     total_size = sum(r.size for r in rows if r.size)
+    owned = sum(1 for r in rows if r.color == "green")
+    bookmarked = sum(1 for r in rows if r.color == "blue")
+    missing = sum(1 for r in rows if r.color == "red")
+    active = sum(1 for r in rows if r.color == "yellow")
     formats: dict[str, int] = {}
     for r in rows:
         if r.quality:
             fmt = r.quality.split("·", 1)[0].strip()
             if fmt:
                 formats[fmt] = formats.get(fmt, 0) + 1
-    parts = [f"{len(rows)} songs", _format_bytes(total_size)]
+    parts = [f"{owned} on disk"]
+    if bookmarked:
+        parts.append(f"{bookmarked} bookmarked")
+    if missing:
+        parts.append(f"{missing} missing")
+    if active:
+        parts.append(f"{active} queued")
+    parts.append(_format_bytes(total_size))
     if formats:
         parts.append(" · ".join(f"{k}: {v}" for k, v in sorted(formats.items())))
     return " · ".join(parts)

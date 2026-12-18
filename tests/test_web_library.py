@@ -751,12 +751,28 @@ def test_library_stats_search_and_sort(logged_in, library, tmp_path):
     res = logged_in.get("/api/library?q=Alpha&sort=title")
     assert res.status_code == 200
     data = res.json()
-    assert "2 songs" in data["stats"]
+    assert "2 on disk" in data["stats"]
+    assert "bookmarked" not in data["stats"]
     assert "OPUS: 1" in data["stats"]
     assert "MP3: 1" in data["stats"]
     titles = [r["title"] for r in data["rows"]]
     assert "Gamma" in titles
     assert "Beta" not in titles
+
+
+def test_library_stats_separates_states():
+    from types import SimpleNamespace
+    from keo.web.routes_library import _library_stats
+
+    rows = [
+        SimpleNamespace(color="green", size=2048, quality="OPUS · 256 kbps"),
+        SimpleNamespace(color="blue", size=None, quality=""),
+        SimpleNamespace(color="red", size=None, quality=""),
+        SimpleNamespace(color="yellow", size=None, quality=""),
+    ]
+    stats = _library_stats(rows)
+    assert stats == "1 on disk · 1 bookmarked · 1 missing · 1 queued · 2 KB · OPUS: 1"
+    assert _library_stats([]) == "0 on disk · 0 KB"
 
 
 def test_library_search_ignores_vietnamese_diacritics_and_d_stroke(logged_in, library):
@@ -1895,7 +1911,8 @@ def test_library_filtered_counts_scope_to_artist_and_query(logged_in, library, t
     assert by_artist["artists_count"] == 1
     assert by_artist["scoped_size"] == 1024
     assert by_artist["scoped_size_human"] == "1 KB"
-    assert "4 songs" in by_artist["stats"]
+    assert "2 on disk" in by_artist["stats"]
+    assert "2 bookmarked" in by_artist["stats"]
 
     # Filter pill selection keeps scope counts for Artist A so pills stay switchable
     by_artist_missing = logged_in.get("/api/library?artist=Artist%20A&filter=missing").json()
