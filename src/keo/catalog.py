@@ -16,15 +16,16 @@ from ytmusicapi.navigation import (
     NAVIGATION_BROWSE_ID,
     SECTION_LIST,
     SINGLE_COLUMN_TAB,
+    THUMBNAIL_RENDERER,
     TITLE,
     TITLE_TEXT,
     nav,
 )
 
-from keo.records import HistoryItem, MoodRef, PlaylistRef, SongRow
+from keo.records import ChartArtistRef, HistoryItem, MoodRef, PlaylistRef, SongRow
 
 T = TypeVar("T")
-CHART_CAROUSELS = ("daily", "weekly", "videos")
+CHART_CAROUSELS = ("daily", "weekly", "videos", "genres", "languages")
 MOOD_SECTION_PATHS = (
     ("gridRenderer", GRID_ITEMS),
     ("musicCarouselShelfRenderer", CAROUSEL_CONTENTS),
@@ -77,15 +78,35 @@ class Catalog:
         ytm = self._require_ytm()
         return list(self._call(ytm.get_search_suggestions, query))
 
-    def charts(self, country: str = "VN") -> list[PlaylistRef]:
+    def charts_full(self, country: str = "VN") -> tuple[list[PlaylistRef], list[ChartArtistRef]]:
         ytm = self._require_ytm()
         data = self._call(ytm.get_charts, country or "VN")
-        return [
-            PlaylistRef(item["playlistId"], item.get("title") or "")
+        playlists = [
+            PlaylistRef(
+                item["playlistId"],
+                item.get("title") or "",
+                thumbnail_url=_best_thumb(item.get("thumbnails")),
+            )
             for key in CHART_CAROUSELS
             for item in data.get(key) or []
             if item.get("playlistId")
         ]
+        artists = [
+            ChartArtistRef(
+                channel_id=item["browseId"],
+                name=item.get("title") or "",
+                thumbnail_url=_best_thumb(item.get("thumbnails")),
+                subscribers=str(item.get("subscribers") or ""),
+                rank=str(item.get("rank") or ""),
+                trend=str(item.get("trend") or ""),
+            )
+            for item in data.get("artists") or []
+            if item.get("browseId")
+        ]
+        return playlists, artists
+
+    def charts(self, country: str = "VN") -> list[PlaylistRef]:
+        return self.charts_full(country)[0]
 
     def moods(self) -> dict[str, list[MoodRef]]:
         ytm = self._require_ytm()
@@ -106,7 +127,12 @@ class Catalog:
             )
             return _mood_playlists_from_browse(data)
         return [
-            PlaylistRef(item["playlistId"], item.get("title") or "")
+            PlaylistRef(
+                item["playlistId"],
+                item.get("title") or "",
+                thumbnail_url=_best_thumb(item.get("thumbnails")),
+                subtitle=str(item.get("description") or ""),
+            )
             for item in self._call(ytm.get_mood_playlists, params)
             if item.get("playlistId")
         ]
@@ -239,6 +265,13 @@ def _songs(items: Iterable[dict[str, Any]]) -> list[SongRow]:
     return [song for song in map(_song, items) if song is not None]
 
 
+def _best_thumb(thumbnails: Any) -> str | None:
+    if not isinstance(thumbnails, list) or not thumbnails:
+        return None
+    last = thumbnails[-1]
+    return last.get("url") if isinstance(last, dict) else None
+
+
 def _mood_playlists_from_browse(response: dict[str, Any]) -> list[PlaylistRef]:
     playlists: list[PlaylistRef] = []
     for section in nav(response, SINGLE_COLUMN_TAB + SECTION_LIST, none_if_absent=True) or []:
@@ -254,5 +287,11 @@ def _mood_playlists_from_browse(response: dict[str, Any]) -> list[PlaylistRef]:
             if not isinstance(browse_id, str) or not browse_id.startswith("VL"):
                 continue
             title = nav(renderer, TITLE_TEXT, none_if_absent=True) or ""
-            playlists.append(PlaylistRef(browse_id[2:], title))
+            thumb = _best_thumb(nav(renderer, THUMBNAIL_RENDERER, none_if_absent=True))
+            subtitle = "".join(
+                str(r.get("text") or "")
+                for r in (renderer.get("subtitle") or {}).get("runs") or []
+                if isinstance(r, dict)
+            ).strip()
+            playlists.append(PlaylistRef(browse_id[2:], title, thumbnail_url=thumb, subtitle=subtitle))
     return playlists

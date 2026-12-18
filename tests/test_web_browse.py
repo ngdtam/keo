@@ -20,13 +20,29 @@ def test_charts_api_lists_vietnam_playlists(client, auth, catalog):
     assert client.get("/api/charts", headers=auth).json() == {
         "country": "VN",
         "label": "Vietnam",
-        "playlists": [{"playlist_id": "PLvn", "title": "Top 100 Songs Vietnam"}],
+        "playlists": [
+            {
+                "playlist_id": "PLvn",
+                "title": "Top 100 Songs Vietnam",
+                "thumbnail_url": None,
+                "subtitle": "",
+            }
+        ],
+        "artists": [],
     }
     client.app.state.services.charts_country = "ZZ"
     assert client.get("/api/charts", headers=auth).json() == {
         "country": "ZZ",
         "label": "Global",
-        "playlists": [{"playlist_id": "PLvn", "title": "Top 100 Songs Vietnam"}],
+        "playlists": [
+            {
+                "playlist_id": "PLvn",
+                "title": "Top 100 Songs Vietnam",
+                "thumbnail_url": None,
+                "subtitle": "",
+            }
+        ],
+        "artists": [],
     }
     client.app.state.services.charts_country = "US"
     assert client.get("/api/charts", headers=auth).json()["label"] == "United States"
@@ -41,7 +57,12 @@ def test_moods_api(client, auth):
 
 def test_mood_playlists_api(client, auth):
     assert client.get("/api/moods/ggMchill", headers=auth).json() == [
-        {"playlist_id": "PLchill", "title": "Chill Vibes"}
+        {
+            "playlist_id": "PLchill",
+            "title": "Chill Vibes",
+            "thumbnail_url": None,
+            "subtitle": "",
+        }
     ]
 
 

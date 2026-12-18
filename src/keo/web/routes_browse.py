@@ -18,10 +18,16 @@ API = {"dependencies": [Depends(require_api)]}
 def api_charts(request: Request):
     services = get_services(request)
     country = services.charts_country
+    if hasattr(services.catalog, "charts_full"):
+        playlists, artists = services.catalog.charts_full(country)
+    else:
+        playlists = services.catalog.charts(country)
+        artists = []
     return {
         "country": country,
         "label": charts_country_label(country),
-        "playlists": [asdict(playlist) for playlist in services.catalog.charts(country)],
+        "playlists": [asdict(playlist) for playlist in playlists],
+        "artists": [asdict(artist) for artist in artists],
     }
 
 

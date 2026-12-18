@@ -78,6 +78,45 @@ def test_charts_are_vietnam_playlists(ytm):
     assert ytm.calls == [("charts", "VN")]
 
 
+def test_charts_full_extracts_thumbnails_and_artists():
+    class RichYTM:
+        def get_charts(self, country="ZZ"):
+            return {
+                "daily": [
+                    {
+                        "title": "Top Songs",
+                        "playlistId": "PLtop",
+                        "thumbnails": [{"url": "https://img/sm.jpg"}, {"url": "https://img/lg.jpg"}],
+                    }
+                ],
+                "artists": [
+                    {
+                        "title": "Sơn Tùng M-TP",
+                        "browseId": "UC123",
+                        "subscribers": "10.5M",
+                        "rank": "1",
+                        "trend": "up",
+                        "thumbnails": [{"url": "https://img/artist.jpg"}],
+                    }
+                ],
+            }
+
+    from keo.records import ChartArtistRef
+
+    playlists, artists = Catalog(RichYTM()).charts_full("VN")
+    assert playlists == [PlaylistRef("PLtop", "Top Songs", thumbnail_url="https://img/lg.jpg")]
+    assert artists == [
+        ChartArtistRef(
+            channel_id="UC123",
+            name="Sơn Tùng M-TP",
+            thumbnail_url="https://img/artist.jpg",
+            subscribers="10.5M",
+            rank="1",
+            trend="up",
+        )
+    ]
+
+
 def test_moods(ytm):
     assert Catalog(ytm).moods() == {"Moods & moments": [MoodRef("ggMchill", "Chill")]}
 
@@ -109,6 +148,73 @@ def test_ytmusicapi_errors_become_catalog_errors():
 
     with pytest.raises(CatalogError, match="network down"):
         Catalog(Broken()).search("x")
+
+
+def test_mood_playlists_from_browse_extracts_thumbnail_and_subtitle():
+    payload = {
+        "contents": {
+            "singleColumnBrowseResultsRenderer": {
+                "tabs": [
+                    {
+                        "tabRenderer": {
+                            "content": {
+                                "sectionListRenderer": {
+                                    "contents": [
+                                        {
+                                            "gridRenderer": {
+                                                "items": [
+                                                    {
+                                                        "musicTwoRowItemRenderer": {
+                                                            "title": {
+                                                                "runs": [
+                                                                    {
+                                                                        "text": "Chill Hits",
+                                                                        "navigationEndpoint": {
+                                                                            "browseEndpoint": {
+                                                                                "browseId": "VLPLchill1"
+                                                                            }
+                                                                        },
+                                                                    }
+                                                                ]
+                                                            },
+                                                            "subtitle": {
+                                                                "runs": [
+                                                                    {"text": "YouTube Music"},
+                                                                    {"text": " · "},
+                                                                    {"text": "50 songs"},
+                                                                ]
+                                                            },
+                                                            "thumbnailRenderer": {
+                                                                "musicThumbnailRenderer": {
+                                                                    "thumbnail": {
+                                                                        "thumbnails": [
+                                                                            {"url": "https://img/chill.jpg"}
+                                                                        ]
+                                                                    }
+                                                                }
+                                                            },
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                ]
+            }
+        }
+    }
+    assert _mood_playlists_from_browse(payload) == [
+        PlaylistRef(
+            "PLchill1",
+            "Chill Hits",
+            thumbnail_url="https://img/chill.jpg",
+            subtitle="YouTube Music · 50 songs",
+        )
+    ]
 
 
 def _two_row(title: str, browse_id: str | None) -> dict:

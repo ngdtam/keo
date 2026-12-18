@@ -27,6 +27,18 @@ class SongRow:
 class PlaylistRef:
     playlist_id: str
     title: str
+    thumbnail_url: str | None = None
+    subtitle: str = ""
+
+
+@dataclass(frozen=True)
+class ChartArtistRef:
+    channel_id: str
+    name: str
+    thumbnail_url: str | None = None
+    subscribers: str = ""
+    rank: str = ""
+    trend: str = ""
 
 
 @dataclass(frozen=True)
