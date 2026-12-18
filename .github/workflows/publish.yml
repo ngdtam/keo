@@ -31,9 +31,9 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Typecheck UI
+      - name: Build and typecheck UI
         working-directory: ui
-        run: npm install && npm run typecheck
+        run: npm install && npm run build && npm run typecheck
 
   publish:
     needs: test
