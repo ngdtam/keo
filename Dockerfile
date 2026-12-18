@@ -1,4 +1,4 @@
-FROM node:22-slim AS ui
+FROM --platform=$BUILDPLATFORM node:22-slim AS ui
 WORKDIR /ui
 COPY ui/package.json ui/package-lock.json* ui/bun.lock* ./
 RUN npm install
