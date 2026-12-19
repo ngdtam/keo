@@ -181,8 +181,11 @@ async function uploadCookie() {
   if (!cookieFile.value) return
   busy.value = 'cookie-upload'
   try {
-    await apiPostForm('/api/settings/cookie', { cookie: cookieFile.value })
-    toast.add({ title: 'Cookie uploaded', color: 'success' })
+    const res = await apiPostForm<{ ytm_connected?: boolean }>('/api/settings/cookie', { cookie: cookieFile.value })
+    toast.add({
+      title: res.ytm_connected ? 'Cookie uploaded & YouTube Music connected' : 'Cookie uploaded',
+      color: 'success',
+    })
     cookieFile.value = null
     await loadSettings()
   } catch (err) {
@@ -219,6 +222,20 @@ async function saveYtmAuth() {
     await loadSettings()
   } catch (err) {
     showError(err, 'Failed to update YouTube Music auth')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function useSavedCookieForYtm() {
+  busy.value = 'ytm-auth'
+  try {
+    await apiPostJson('/api/settings/ytm', { use_saved_cookie: true })
+    showYtmForm.value = false
+    toast.add({ title: 'YouTube Music connected from saved cookies.txt', color: 'success' })
+    await loadSettings()
+  } catch (err) {
+    showError(err, 'Failed to connect YouTube Music from cookies.txt')
   } finally {
     busy.value = ''
   }
@@ -472,6 +489,15 @@ onMounted(loadSettings)
 
                 <p class="text-sm text-muted">{{ data.cookie_line }}</p>
 
+                <div class="text-xs text-muted leading-relaxed space-y-1">
+                  <p>
+                    Upload a Netscape <code>cookies.txt</code> exported while signed in to <code>music.youtube.com</code> to connect both YouTube Music and Premium downloads.
+                  </p>
+                  <p>
+                    Tip: export from a fresh incognito window and close it so cookies last longer.
+                  </p>
+                </div>
+
                 <form class="flex flex-col gap-2" @submit.prevent="uploadCookie">
                   <UFileUpload
                     v-model="cookieFile"
@@ -497,6 +523,7 @@ onMounted(loadSettings)
                       Upload cookie
                     </UButton>
                     <UButton
+                      type="button"
                       size="sm"
                       color="neutral"
                       variant="outline"
@@ -504,6 +531,18 @@ onMounted(loadSettings)
                       @click="runAction('cookie-check', '/api/settings/cookie/check', undefined, 'Cookie checked')"
                     >
                       Check cookie now
+                    </UButton>
+                    <UButton
+                      v-if="data.cookie_line !== 'Cookie file missing'"
+                      type="button"
+                      size="sm"
+                      color="neutral"
+                      variant="outline"
+                      :loading="busy === 'ytm-auth'"
+                      :disabled="busy !== '' && busy !== 'ytm-auth'"
+                      @click="useSavedCookieForYtm"
+                    >
+                      Reconnect YTM from cookie
                     </UButton>
                   </div>
                 </form>
@@ -518,7 +557,7 @@ onMounted(loadSettings)
                       :aria-expanded="showYtmForm"
                       @click="showYtmForm = !showYtmForm"
                     >
-                      Update YouTube Music auth
+                      Advanced: manual YouTube Music auth
                     </UButton>
                   </div>
 
@@ -535,7 +574,7 @@ onMounted(loadSettings)
                         :variant="ytmMode === 'headers' ? 'solid' : 'outline'"
                         @click="ytmMode = 'headers'"
                       >
-                        Paste browser headers
+                        Paste headers
                       </UButton>
                       <UButton
                         type="button"

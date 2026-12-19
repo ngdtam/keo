@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 import ytmusicapi
 from ytmusicapi.exceptions import YTMusicError
 
-from keo.catalog import CatalogError, open_ytmusic
+from keo.catalog import CatalogError, browser_json_from_cookies_txt, open_ytmusic
 from keo.history import sync_followed_artists, sync_watched_playlists
 from keo.library import SetupAlreadyCompleteError
 from keo.match import edition_flags
@@ -803,10 +803,13 @@ def api_settings(request: Request):
     return ctx
 
 
-async def _parse_ytm_auth_json(request: Request) -> str:
+async def _parse_ytm_auth_json(request: Request, services) -> str:
     content_type = request.headers.get("content-type", "").lower()
     headers_raw = ""
     auth_file: Any = None
+    cookie_file: Any = None
+    use_saved_cookie = False
+    authuser = "0"
 
     if "application/json" in content_type:
         try:
@@ -819,20 +822,58 @@ async def _parse_ytm_auth_json(request: Request) -> str:
         if raw_val is not None and not isinstance(raw_val, str):
             raise HTTPException(status_code=400, detail="headers_raw must be a string")
         headers_raw = raw_val or ""
+        use_saved_cookie = bool(payload.get("use_saved_cookie"))
+        if payload.get("authuser") is not None:
+            authuser = str(payload.get("authuser"))
     elif "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
         form = await request.form()
         raw_val = form.get("headers_raw")
         headers_raw = raw_val if isinstance(raw_val, str) else ""
         file_val = form.get("auth_file")
         auth_file = file_val if hasattr(file_val, "read") else None
+        cookie_val = form.get("cookie_file")
+        cookie_file = cookie_val if hasattr(cookie_val, "read") else None
+        saved_val = form.get("use_saved_cookie")
+        use_saved_cookie = isinstance(saved_val, str) and saved_val.strip().lower() in ("true", "1", "yes")
+        authuser_val = form.get("authuser")
+        if isinstance(authuser_val, str) and authuser_val.strip():
+            authuser = authuser_val
     else:
-        raise HTTPException(status_code=400, detail="Provide headers_raw or auth_file")
+        raise HTTPException(status_code=400, detail="Provide headers_raw, auth_file, or cookie_file")
 
     if headers_raw.strip():
         try:
             return ytmusicapi.setup(headers_raw=headers_raw)
         except (YTMusicError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=f"Invalid YouTube Music headers: {exc}") from exc
+
+    if cookie_file is not None:
+        raw = await cookie_file.read(COOKIE_LIMIT + 1)
+        if len(raw) > COOKIE_LIMIT:
+            raise HTTPException(status_code=400, detail="Cookie file is too large")
+        if not raw.strip():
+            raise HTTPException(status_code=400, detail="Cookie file is empty")
+        try:
+            return browser_json_from_cookies_txt(raw.decode("utf-8"), authuser=authuser)
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if use_saved_cookie:
+        saved_path: Path | None = None
+        if services.spotdl.settings.cookie_file:
+            candidate = Path(services.spotdl.settings.cookie_file)
+            if candidate.is_file():
+                saved_path = candidate
+        if saved_path is None and services.data_dir is not None:
+            candidate = services.data_dir / "cookies.txt"
+            if candidate.is_file():
+                saved_path = candidate
+        if saved_path is None:
+            raise HTTPException(status_code=400, detail="No saved cookies.txt file found.")
+        try:
+            return browser_json_from_cookies_txt(saved_path.read_text(encoding="utf-8"), authuser=authuser)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if auth_file is not None:
         raw = await auth_file.read(_YTM_AUTH_MAX_BYTES + 1)
@@ -848,15 +889,12 @@ async def _parse_ytm_auth_json(request: Request) -> str:
             raise HTTPException(status_code=400, detail="Auth file must be a non-empty JSON object")
         return json.dumps(parsed, indent=2)
 
-    raise HTTPException(status_code=400, detail="Provide headers_raw or auth_file")
+    raise HTTPException(status_code=400, detail="Provide headers_raw, auth_file, or cookie_file")
 
 
-@router.post("/api/settings/ytm", **API, tags=["Settings"])
-async def api_settings_ytm(request: Request):
-    services = get_services(request)
+def _apply_ytm_auth_json(services, auth_json: str) -> None:
     if services.data_dir is None:
         raise HTTPException(status_code=400, detail="Kéo has no data directory.")
-    auth_json = await _parse_ytm_auth_json(request)
     parsed = json.loads(auth_json)
     if "refresh_token" in parsed and not (services.ytm_client_id and services.ytm_client_secret):
         raise HTTPException(
@@ -889,6 +927,15 @@ async def api_settings_ytm(request: Request):
             tmp_path.unlink(missing_ok=True)
     services.catalog.use(ytm)
     services.ytm_auth = dest
+
+
+@router.post("/api/settings/ytm", **API, tags=["Settings"])
+async def api_settings_ytm(request: Request):
+    services = get_services(request)
+    if services.data_dir is None:
+        raise HTTPException(status_code=400, detail="Kéo has no data directory.")
+    auth_json = await _parse_ytm_auth_json(request, services)
+    _apply_ytm_auth_json(services, auth_json)
     return {"ok": True, "ytm_configured": True}
 
 
@@ -920,7 +967,14 @@ async def api_upload_cookie(request: Request, cookie: UploadFile):
     services = get_services(request)
     raw = await cookie.read(COOKIE_LIMIT + 1)
     path = _save_cookie_bytes(services, raw)
-    return {"ok": True, "cookie_file": path}
+    ytm_connected = False
+    try:
+        auth_json = browser_json_from_cookies_txt(raw.decode("utf-8"))
+        _apply_ytm_auth_json(services, auth_json)
+        ytm_connected = True
+    except Exception:
+        pass
+    return {"ok": True, "cookie_file": path, "ytm_connected": ytm_connected}
 
 
 @router.post("/api/settings/cookie/check", **API, tags=["Settings"])

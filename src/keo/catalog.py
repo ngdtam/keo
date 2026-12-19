@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from ytmusicapi import OAuthCredentials, YTMusic
+from ytmusicapi.helpers import get_authorization, initialize_headers
 from ytmusicapi.navigation import (
     CAROUSEL_CONTENTS,
     GRID_ITEMS,
@@ -48,6 +49,51 @@ def open_ytmusic(auth_path: Path, client_id: str, client_secret: str) -> YTMusic
         credentials = OAuthCredentials(client_id=client_id, client_secret=client_secret)
         return YTMusic(str(auth_path), language="en", oauth_credentials=credentials)
     return YTMusic(str(auth_path), language="en")
+
+
+def browser_json_from_cookies_txt(raw: str, *, authuser: str = "0") -> str:
+    """Build ytmusicapi browser.json contents from a Netscape cookies.txt string."""
+    authuser_clean = authuser.strip() or "0"
+    if not authuser_clean.isdigit():
+        raise ValueError("authuser must be a non-negative integer")
+
+    pairs: dict[str, str] = {}
+    music_pairs: dict[str, str] = {}
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#HttpOnly_"):
+            stripped = stripped.removeprefix("#HttpOnly_")
+        elif stripped.startswith("#"):
+            continue
+        parts = stripped.split("\t")
+        if len(parts) < 7:
+            continue
+        domain = parts[0].strip().lstrip(".").lower()
+        if domain != "youtube.com" and not domain.endswith(".youtube.com"):
+            continue
+        name = parts[5].strip()
+        if not name:
+            continue
+        value = parts[6]
+        if domain == "music.youtube.com":
+            music_pairs[name] = value
+        else:
+            pairs[name] = value
+
+    merged = {**pairs, **music_pairs}
+    sapisid = merged.get("__Secure-3PAPISID")
+    if not sapisid:
+        raise ValueError(
+            "cookies.txt is missing __Secure-3PAPISID - export cookies from music.youtube.com while signed in."
+        )
+
+    headers = dict(initialize_headers())
+    headers["cookie"] = "; ".join(f"{k}={v}" for k, v in merged.items())
+    headers["x-goog-authuser"] = authuser_clean
+    headers["authorization"] = get_authorization(f"{sapisid} https://music.youtube.com")
+    return json.dumps(headers, indent=2, sort_keys=True)
 
 
 class Catalog:

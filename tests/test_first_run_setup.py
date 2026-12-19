@@ -608,3 +608,88 @@ def test_reset_password_cli_helper(tmp_path):
     assert lib.needs_setup() is False
     assert lib.verify_user("admin", "preset-secret") is not None
     assert lib.get_auth_user().api_key == saved_key
+
+
+_SAMPLE_COOKIES_TXT = (
+    "# Netscape HTTP Cookie File\n"
+    ".google.com\tTRUE\t/\tTRUE\t2147483647\tNID\tignore-me\n"
+    ".youtube.com\tTRUE\t/\tTRUE\t2147483647\t__Secure-3PAPISID\tbase-sapisid\n"
+    "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsid-val\n"
+    "music.youtube.com\tFALSE\t/\tTRUE\t2147483647\t__Secure-3PAPISID\tmusic-sapisid\n"
+)
+
+
+def test_browser_json_from_cookies_txt_parses_httponly_and_validates(tmp_path):
+    from keo.catalog import browser_json_from_cookies_txt
+    from keo.config import auth_gaps
+
+    raw_json = browser_json_from_cookies_txt(_SAMPLE_COOKIES_TXT, authuser="1")
+    parsed = json.loads(raw_json)
+    assert parsed["x-goog-authuser"] == "1"
+    assert parsed["authorization"].startswith("SAPISIDHASH ")
+    assert "NID=ignore-me" not in parsed["cookie"]
+    assert "SID=sid-val" in parsed["cookie"]
+    assert "__Secure-3PAPISID=music-sapisid" in parsed["cookie"]
+
+    browser_path = tmp_path / "browser.json"
+    browser_path.write_text(raw_json, encoding="utf-8")
+    assert auth_gaps(browser_path) == ()
+
+    with pytest.raises(ValueError, match="__Secure-3PAPISID"):
+        browser_json_from_cookies_txt(".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tx\n")
+
+    with pytest.raises(ValueError, match="authuser"):
+        browser_json_from_cookies_txt(_SAMPLE_COOKIES_TXT, authuser="abc")
+
+
+def test_ytm_setup_from_cookies_txt_and_saved_cookie(library, worker, spotdl, cookies, tmp_path):
+    data_dir = tmp_path / "data"
+    music_dir = tmp_path / "music"
+    music_dir.mkdir()
+    services = Services(
+        token="",
+        catalog=Catalog(None),
+        library=library,
+        worker=worker,
+        spotdl=spotdl,
+        cookies=cookies,
+        run_later=lambda fn: fn(),
+        data_dir=data_dir,
+        music_dir=music_dir,
+    )
+    with TestClient(create_app(services)) as client:
+        assert (
+            client.post(
+                "/api/auth/setup",
+                json={"username": "tam", "password": "secret", "password_confirmation": "secret"},
+            ).status_code
+            == 200
+        )
+
+        # Invalid cookies.txt rejected with 400 and leaves catalog unconfigured
+        bad = client.post(
+            "/api/settings/ytm",
+            files={"cookie_file": ("cookies.txt", b".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tx\n", "text/plain")},
+        )
+        assert bad.status_code == 400
+        assert "__Secure-3PAPISID" in bad.json()["detail"]
+        assert services.catalog.is_configured() is False
+
+        # Valid cookies.txt upload configures catalog and writes browser.json
+        ok = client.post(
+            "/api/settings/ytm",
+            files={"cookie_file": ("cookies.txt", _SAMPLE_COOKIES_TXT.encode("utf-8"), "text/plain")},
+        )
+        assert ok.status_code == 200
+        assert ok.json() == {"ok": True, "ytm_configured": True}
+        assert (data_dir / "browser.json").is_file()
+        assert services.catalog.is_configured() is True
+
+        # Using saved cookies.txt when none is saved returns 400, then succeeds once saved
+        missing_saved = client.post("/api/settings/ytm", json={"use_saved_cookie": True})
+        assert missing_saved.status_code == 400
+
+        (data_dir / "cookies.txt").write_text(_SAMPLE_COOKIES_TXT, encoding="utf-8")
+        saved_ok = client.post("/api/settings/ytm", json={"use_saved_cookie": True, "authuser": "2"})
+        assert saved_ok.status_code == 200
+        assert json.loads((data_dir / "browser.json").read_text(encoding="utf-8"))["x-goog-authuser"] == "2"

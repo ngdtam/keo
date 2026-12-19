@@ -84,7 +84,7 @@ Switch levels with `/ponytail lite|full|ultra|off` (or "stop ponytail" / "normal
 - `ponytail`: smallest complete change rules (always on, `full`).
 - `ce-compound`: capture solved problems in `docs/solutions/` and refresh stale learnings.
 - `design-taste-frontend`: visual polish and anti-slop UI review when redesigning pages.
-- `ce-plan`, `ce-debug`, `ce-code-review`: structured planning, diagnosis, and pre-ship review when relevant.
+- `ce-plan`, `ce-debug`: structured planning and diagnosis when relevant.
 
 ## 6. Capture problems, decisions, and feature specs
 

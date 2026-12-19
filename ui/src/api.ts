@@ -54,10 +54,10 @@ export async function apiDelete<T = void>(url: string): Promise<T> {
   return (text ? JSON.parse(text) : undefined) as T
 }
 
-export async function apiPostForm(
+export async function apiPostForm<T = void>(
   url: string,
   data?: Record<string, string | string[] | File | Blob>,
-): Promise<void> {
+): Promise<T> {
   const form = new FormData()
   if (data) {
     for (const [key, value] of Object.entries(data)) {
@@ -70,11 +70,13 @@ export async function apiPostForm(
       }
     }
   }
-  await handleResponse(
+  const res = await handleResponse(
     await fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
       body: form,
     }),
   )
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }

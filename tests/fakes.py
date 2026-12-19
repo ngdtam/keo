@@ -30,6 +30,9 @@ class FakeCatalog:
     def is_configured(self):
         return self.configured
 
+    def use(self, ytm):
+        self.configured = ytm is not None
+
     def _check(self):
         if self.fail:
             raise CatalogError("YouTube Music request failed: offline")

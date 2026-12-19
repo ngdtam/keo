@@ -263,3 +263,31 @@ def test_settings_saves_charts_country(page, config_file):
     assert 'charts_country = "US"' in config_file.read_text(encoding="utf-8")
     assert page.app.state.services.charts_country == "US"
 
+
+def test_cookie_upload_auto_connects_ytm_when_valid_and_keeps_dummy_compat(
+    page, config_file, probe
+):
+    probe.results.append(ProbeResult([{"format_id": "141"}], ""))
+    netscape = (
+        ".youtube.com\tTRUE\t/\tTRUE\t2147483647\t__Secure-3PAPISID\tsapisid-val\n"
+        ".youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\tsid-val\n"
+    ).encode("utf-8")
+    res = page.post(
+        "/api/settings/cookie",
+        files={"cookie": ("cookies.txt", netscape, "text/plain")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["ytm_connected"] is True
+    assert (config_file.parent / "browser.json").is_file()
+    assert page.app.state.services.catalog.is_configured() is True
+
+    probe.results.append(ProbeResult([{"format_id": "251"}], ""))
+    dummy_res = page.post(
+        "/api/settings/cookie",
+        files={"cookie": ("cookies.txt", b"not-netscape-cookies", "text/plain")},
+    )
+    assert dummy_res.status_code == 200
+    assert dummy_res.json()["ytm_connected"] is False
+
