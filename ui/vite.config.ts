@@ -8,9 +8,10 @@ export default defineConfig({
     ui({
       ui: {
         colors: {
-          primary: 'amber',
-          secondary: 'teal',
-          neutral: 'stone',
+          primary: 'orange',
+          secondary: 'emerald',
+          success: 'emerald',
+          neutral: 'slate',
         },
         icons: {
           arrowDown: 'i-material-symbols:arrow-downward-rounded',

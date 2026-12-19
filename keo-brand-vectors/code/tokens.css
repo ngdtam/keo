@@ -1,0 +1,30 @@
+/* Kéo Brand Book Design Tokens — Concept 03: The Split-Blade Groove */
+:root {
+  --keo-clay: #c2410c;
+  --keo-clay-bright: #f97316;
+  --keo-chiffon: #fef3c7;
+  --keo-paper: #faf7ef;
+  --keo-jade: #10b981;
+  --keo-jade-deep: #059669;
+  --keo-obsidian: #0f172a;
+  --keo-obsidian-elevated: #1e293b;
+
+  --keo-bg: var(--keo-paper);
+  --keo-surface: #fffdf7;
+  --keo-ink: var(--keo-obsidian);
+  --keo-accent: var(--keo-clay);
+  --keo-success: var(--keo-jade-deep);
+
+  --keo-font-sans: "Roboto", Arial, sans-serif;
+  --keo-font-display: "Archivo", Arial, sans-serif;
+  --keo-font-mono: "Roboto", Arial, sans-serif;
+}
+
+.dark,
+[data-theme="dark"] {
+  --keo-bg: var(--keo-obsidian);
+  --keo-surface: var(--keo-obsidian-elevated);
+  --keo-ink: #fef9ea;
+  --keo-accent: var(--keo-clay-bright);
+  --keo-success: var(--keo-jade);
+}
