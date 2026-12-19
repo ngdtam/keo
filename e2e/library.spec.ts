@@ -137,3 +137,73 @@ test('slideover audio preview does not show Failed to play on pause and replay',
   }
   expect(errors).toEqual([]);
 });
+
+test('library list view keeps table column layout fixed while scrolling across tabs', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+
+  await signIn(page);
+  await page.goto('/library');
+  await expect(page.getByRole('button', { name: 'Rescan' })).toBeVisible();
+  await page.getByRole('button', { name: 'List view' }).click();
+
+  const tabPatterns = [/^Albums/, /^Non-albums/, /^Artists/];
+  for (const pattern of tabPatterns) {
+    await page.getByRole('tab', { name: pattern }).click();
+    const table = page.locator('table').first();
+    await expect(table).toBeVisible();
+
+    const rowCount = await table.locator('tbody tr').count();
+    if (rowCount === 0) continue;
+
+    const tableLayout = await table.evaluate((el) => getComputedStyle(el).tableLayout);
+    expect(tableLayout).toBe('fixed');
+
+    const measureHeaders = async () =>
+      table.locator('thead th').evaluateAll((ths) =>
+        ths.map((th) => {
+          const r = th.getBoundingClientRect();
+          return { left: r.left, width: r.width };
+        }),
+      );
+
+    const setScrollRatio = async (ratio: number) =>
+      table.evaluate((el, r) => {
+        let cur: HTMLElement | null = el.parentElement;
+        while (cur) {
+          const oy = getComputedStyle(cur).overflowY;
+          if (oy === 'auto' || oy === 'scroll') {
+            const max = Math.max(0, cur.scrollHeight - cur.clientHeight);
+            cur.scrollTop = Math.round(max * r);
+            return max;
+          }
+          cur = cur.parentElement;
+        }
+        const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        window.scrollTo(0, Math.round(max * r));
+        return max;
+      }, ratio);
+
+    await setScrollRatio(0);
+    await page.waitForTimeout(150);
+    const baseline = await measureHeaders();
+    expect(baseline.length).toBeGreaterThan(0);
+
+    for (const ratio of [0.35, 0.7, 0]) {
+      await setScrollRatio(ratio);
+      await page.waitForTimeout(150);
+      const current = await measureHeaders();
+      expect(current.length).toBe(baseline.length);
+      for (let i = 0; i < baseline.length; i += 1) {
+        expect(Math.abs(current[i].left - baseline[i].left)).toBeLessThanOrEqual(1);
+        expect(Math.abs(current[i].width - baseline[i].width)).toBeLessThanOrEqual(1);
+      }
+    }
+  }
+
+  expect(errors).toEqual([]);
+});

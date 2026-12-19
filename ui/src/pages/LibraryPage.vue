@@ -274,30 +274,30 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
 ])
 
 const albumColumns: TableColumn<LibraryAlbum>[] = [
-  { id: 'select', header: '' },
-  { id: 'album', header: 'Album' },
-  { accessorKey: 'album_type', header: 'Type' },
-  { id: 'progress', header: 'Owned' },
-  { id: 'actions', header: '' },
+  { id: 'select', header: '', meta: { class: { th: 'w-11', td: 'w-11' } } },
+  { id: 'album', header: 'Album', meta: { class: { td: 'overflow-hidden' } } },
+  { accessorKey: 'album_type', header: 'Type', meta: { class: { th: 'w-28', td: 'w-28' } } },
+  { id: 'progress', header: 'Owned', meta: { class: { th: 'w-44', td: 'w-44' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-40', td: 'w-40' } } },
 ]
 
 const artistColumns: TableColumn<LibraryArtist>[] = [
-  { id: 'artist', header: 'Artist' },
-  { id: 'albums', header: 'Releases' },
-  { id: 'progress', header: 'Owned' },
-  { accessorKey: 'size_human', header: 'Size' },
-  { id: 'actions', header: '' },
+  { id: 'artist', header: 'Artist', meta: { class: { td: 'overflow-hidden' } } },
+  { id: 'albums', header: 'Releases', meta: { class: { th: 'w-48', td: 'w-48' } } },
+  { id: 'progress', header: 'Owned', meta: { class: { th: 'w-44', td: 'w-44' } } },
+  { accessorKey: 'size_human', header: 'Size', meta: { class: { th: 'w-28', td: 'w-28' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-36', td: 'w-36' } } },
 ]
 
 const nonAlbumColumns: TableColumn<LibraryRow>[] = [
-  { id: 'select', header: '' },
-  { id: 'song', header: 'Song' },
-  { id: 'album', header: 'Album' },
-  { accessorKey: 'quality', header: 'Quality' },
-  { accessorKey: 'size_human', header: 'Size' },
-  { id: 'source', header: 'Source' },
-  { id: 'status', header: 'Status' },
-  { id: 'actions', header: '' },
+  { id: 'select', header: '', meta: { class: { th: 'w-11', td: 'w-11' } } },
+  { id: 'song', header: 'Song', meta: { class: { td: 'overflow-hidden' } } },
+  { id: 'album', header: 'Album', meta: { class: { th: 'w-48', td: 'w-48' } } },
+  { accessorKey: 'quality', header: 'Quality', meta: { class: { th: 'w-32', td: 'w-32' } } },
+  { accessorKey: 'size_human', header: 'Size', meta: { class: { th: 'w-24', td: 'w-24' } } },
+  { id: 'source', header: 'Source', meta: { class: { th: 'w-28', td: 'w-28' } } },
+  { id: 'status', header: 'Status', meta: { class: { th: 'w-32', td: 'w-32' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-40', td: 'w-40' } } },
 ]
 
 const listContainerRef = ref<HTMLElement | null>(null)
@@ -1715,7 +1715,7 @@ onMounted(() => {
                 :data="section.albums"
                 :columns="albumColumns"
                 :loading="loading"
-                :ui="{ tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
+                :ui="{ base: 'table-fixed w-full min-w-[700px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
                 class="rounded-md border border-default"
                 @select="onAlbumRowSelect"
               >
@@ -1884,7 +1884,7 @@ onMounted(() => {
               :data="visibleArtists"
               :columns="artistColumns"
               :loading="loading"
-              :ui="{ tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
+              :ui="{ base: 'table-fixed w-full min-w-[820px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
               class="rounded-md border border-default"
               @select="onArtistRowSelect"
             >
@@ -2067,7 +2067,7 @@ onMounted(() => {
             :data="visibleRows"
             :columns="nonAlbumColumns"
             :loading="loading"
-            :ui="{ tr: 'hover:bg-elevated/50 transition-colors' }"
+            :ui="{ base: 'table-fixed w-full min-w-[1080px]', tr: 'hover:bg-elevated/50 transition-colors' }"
             class="rounded-md border border-default"
           >
             <template #select-header>
@@ -2124,7 +2124,7 @@ onMounted(() => {
             <template #album-cell="{ row }">
               <span
                 v-if="row.original.album"
-                class="block max-w-44 truncate text-xs text-muted"
+                class="block max-w-full truncate text-xs text-muted"
                 :title="row.original.album"
               >
                 {{ isSingleAlbum(row.original) ? 'Single' : row.original.album }}
