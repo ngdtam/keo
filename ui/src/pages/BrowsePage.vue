@@ -140,10 +140,10 @@ watch(() => route.fullPath, load, { immediate: true })
 
     <template #body>
       <div class="flex flex-col gap-6">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <div v-if="loading" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-          <USkeleton v-for="n in 10" :key="n" class="aspect-square w-full rounded-lg" />
+          <USkeleton v-for="n in 10" :key="n" class="aspect-square w-full rounded-[4px]" />
         </div>
 
         <template v-else-if="!error">
@@ -164,7 +164,7 @@ watch(() => route.fullPath, load, { immediate: true })
                     :to="`/playlists/${encodeURIComponent(p.playlist_id)}`"
                     class="group flex flex-col gap-2"
                   >
-                    <div class="relative aspect-square w-full overflow-hidden rounded-md bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+                    <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                       <img
                         v-if="p.thumbnail_url && !brokenThumbs[p.thumbnail_url]"
                         :src="p.thumbnail_url"
@@ -196,7 +196,7 @@ watch(() => route.fullPath, load, { immediate: true })
                     v-for="a in artists"
                     :key="a.channel_id"
                     :to="`/library?artist=${encodeURIComponent(a.name)}&check=1`"
-                    class="group flex flex-col items-center gap-2 rounded-lg border border-default p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/60"
+                    class="group flex flex-col items-center gap-2 rounded-[4px] border border-default p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/60"
                   >
                     <div class="relative size-24 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10">
                       <img

@@ -685,7 +685,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             </UButton>
           </div>
           <div v-else class="flex items-center gap-2">
-            <UBadge v-if="progress.active" color="primary" variant="subtle">
+            <UBadge v-if="progress.active" color="primary" variant="soft">
               {{ progressLabel }}
             </UBadge>
             <UButton
@@ -713,12 +713,12 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
 
     <template #body>
       <div class="flex flex-col gap-4">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <UAlert
           v-if="!videoId && lastPull?.status === 'failed'"
           color="warning"
-          variant="subtle"
+          variant="soft"
           :title="`Last history pull failed (${formatSyncTime(lastPull.started_at)})`"
           :description="lastPull.error || 'Unknown YouTube Music error'"
         />
@@ -772,7 +772,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   @submit.prevent="loadCandidates(videoId, pickQuery)"
                 >
                   <UInput
+                    id="review-pick-query"
                     v-model="pickQuery"
+                    name="pick_query"
                     placeholder="Search catalog..."
                     class="flex-1"
                   />
@@ -786,7 +788,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
             <UAlert
               v-if="pickData.error"
               color="error"
-              variant="subtle"
+              variant="soft"
               :description="pickData.error"
             />
 
@@ -827,7 +829,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                           v-for="flag in c.edition_flags || []"
                           :key="flag"
                           color="warning"
-                          variant="subtle"
+                          variant="soft"
                         >
                           {{ flag }}
                         </UBadge>
@@ -902,7 +904,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     </UButton>
                   </div>
                   <UInput
+                    id="review-search-query"
                     v-model="searchQuery"
+                    name="review_filter"
                     size="sm"
                     icon="i-material-symbols:search-rounded"
                     placeholder="Filter tracks..."
@@ -990,7 +994,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       <UBadge
                         v-if="activeJobs[item.video_id]"
                         color="warning"
-                        variant="subtle"
+                        variant="soft"
                       >
                         {{ activeJobs[item.video_id] === 'running' ? 'Downloading…' : 'Queued' }}
                       </UBadge>
@@ -1006,7 +1010,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
 
                 <div v-if="formatSource(item) || formatReason(item.reason)" class="flex items-center gap-2 text-xs text-muted shrink-0">
                   <span v-if="formatSource(item)">{{ formatSource(item) }}</span>
-                  <UBadge v-if="formatReason(item.reason)" color="neutral" variant="subtle">
+                  <UBadge v-if="formatReason(item.reason)" color="neutral" variant="soft">
                     {{ formatReason(item.reason) }}
                   </UBadge>
                 </div>
@@ -1084,7 +1088,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                 <form class="flex flex-col gap-2" @submit.prevent="watchPlaylist">
                   <div class="flex items-center gap-2">
                     <UInput
+                      id="review-playlist-input"
                       v-model="playlistInput"
+                      name="playlist_id"
                       placeholder="Playlist ID or URL"
                       class="flex-1"
                     />
@@ -1151,7 +1157,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                 <form class="flex flex-col gap-2" @submit.prevent="followArtist">
                   <div class="flex items-center gap-2">
                     <UInput
+                      id="review-artist-input"
                       v-model="artistInput"
+                      name="artist"
                       placeholder="Artist name or channel URL"
                       class="flex-1"
                     />

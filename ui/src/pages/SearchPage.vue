@@ -337,18 +337,18 @@ async function queueTrack(track: ReleaseGroupTrack) {
 
     <template #body>
       <div class="flex flex-col gap-6">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <div v-if="searching" class="space-y-4">
           <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             <div v-for="n in 5" :key="n" class="space-y-2">
-              <USkeleton class="aspect-square w-full rounded-lg" />
+              <USkeleton class="aspect-square w-full rounded-[4px]" />
               <USkeleton class="h-4 w-3/4" />
               <USkeleton class="h-3 w-1/2" />
             </div>
           </div>
           <div class="space-y-2">
-            <USkeleton v-for="n in 4" :key="n" class="h-14 w-full rounded-lg" />
+            <USkeleton v-for="n in 4" :key="n" class="h-14 w-full rounded-[4px]" />
           </div>
         </div>
 
@@ -371,7 +371,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                 v-for="artist in artists"
                 :key="artist.artist_id"
                 type="button"
-                class="group flex flex-col items-center gap-2 rounded-lg border border-default bg-elevated/40 p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 cursor-pointer"
+                class="group flex flex-col items-center gap-2 rounded-[4px] border border-default bg-elevated/40 p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 cursor-pointer"
                 @click="router.push({ path: '/library', query: { artist: artist.name, check: '1' } })"
               >
                 <div class="size-20 overflow-hidden rounded-full bg-muted shrink-0">
@@ -393,7 +393,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                     {{ artist.nb_album > 0 ? `${artist.nb_album} releases` : 'Artist' }}
                   </p>
                 </div>
-                <UBadge v-if="artist.in_library" color="success" variant="subtle">
+                <UBadge v-if="artist.in_library" color="success" variant="soft">
                   In library
                 </UBadge>
               </button>
@@ -409,7 +409,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
               <div
                 v-for="album in albums"
                 :key="album.rg_id"
-                class="group flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50"
+                class="group flex flex-col overflow-hidden rounded-[4px] border border-default bg-elevated/40 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50"
               >
                 <div class="aspect-square w-full overflow-hidden bg-muted">
                   <img
@@ -497,14 +497,14 @@ async function queueTrack(track: ReleaseGroupTrack) {
           <UBadge
             v-if="(track as typeof slideoverTracks[number]).raw.owned"
             color="success"
-            variant="subtle"
+            variant="soft"
           >
             Owned
           </UBadge>
           <UBadge
             v-else-if="(track as typeof slideoverTracks[number]).raw.active"
             color="warning"
-            variant="subtle"
+            variant="soft"
           >
             Queued
           </UBadge>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { BreadcrumbItem, DropdownMenuItem, TableColumn } from '@nuxt/ui'
 import { apiDelete, apiGet, apiPostJson } from '../api'
+import StatusDot from '../components/StatusDot.vue'
 
 interface SongView {
   href: string
@@ -470,12 +471,12 @@ onMounted(() => {
 
     <template #body>
       <div class="mx-auto flex w-full max-w-5xl flex-col gap-5">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <template v-if="loading && !data">
           <UCard>
             <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-              <USkeleton class="size-44 sm:size-48 rounded-lg shrink-0" />
+              <USkeleton class="size-44 sm:size-48 rounded-[4px] shrink-0" />
               <div class="flex-1 space-y-3">
                 <USkeleton class="h-6 w-56" />
                 <USkeleton class="h-4 w-36" />
@@ -493,7 +494,7 @@ onMounted(() => {
 
         <UCard v-else-if="data">
           <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-            <div class="size-44 sm:size-48 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-default shadow-sm">
+            <div class="size-44 sm:size-48 shrink-0 overflow-hidden rounded-[4px] bg-muted ring-1 ring-default shadow-sm">
               <img
                 v-if="data.song.cover && !coverBroken"
                 :src="data.song.cover"
@@ -532,9 +533,7 @@ onMounted(() => {
               </div>
 
               <div class="flex flex-wrap items-center gap-2.5">
-                <UBadge :color="statusColor(data.song.color)" variant="subtle">
-                  {{ data.song.label }}
-                </UBadge>
+                <StatusDot :tone="statusColor(data.song.color)" :label="data.song.label" />
                 <span v-if="heroMeta" class="text-xs text-muted tabular-nums">
                   {{ heroMeta }}
                 </span>
@@ -542,7 +541,8 @@ onMounted(() => {
 
               <div
                 v-if="streamUrl"
-                class="flex items-center gap-3 rounded-lg border border-default bg-elevated/50 px-3 py-2 max-w-lg"
+                class="flex items-center gap-3 rounded-[4px] border bg-elevated/50 px-3 py-2 max-w-lg transition-colors"
+                :class="isPlaying ? 'border-primary/50' : 'border-default'"
               >
                 <audio
                   ref="audioEl"
@@ -566,6 +566,9 @@ onMounted(() => {
                   class="rounded-full shrink-0"
                   @click="togglePlay"
                 />
+                <span v-if="isPlaying" class="keo-eq shrink-0" aria-hidden="true">
+                  <span /><span /><span />
+                </span>
                 <span class="w-10 text-right text-xs text-muted tabular-nums shrink-0">
                   {{ formatTime(currentTime) }}
                 </span>
@@ -754,7 +757,7 @@ onMounted(() => {
                 <h2 class="font-medium text-sm">Lyrics</h2>
                 <UBadge
                   :color="lyricsSource ? 'primary' : 'neutral'"
-                  variant="subtle"
+                  variant="soft"
                 >
                   {{ lyricsSourceLabel }}
                 </UBadge>
@@ -813,7 +816,7 @@ onMounted(() => {
 
           <UTable v-else :data="data.jobs" :columns="jobColumns">
             <template #status-cell="{ row }">
-              <UBadge :color="jobBadgeColor(row.original.status)" variant="subtle">
+              <UBadge :color="jobBadgeColor(row.original.status)" variant="soft">
                 {{ row.original.status }}
               </UBadge>
             </template>

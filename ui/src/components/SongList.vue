@@ -137,11 +137,12 @@ async function addToLibrary(song: SongItem) {
     variant="subtle"
   />
 
-  <div v-else class="divide-y divide-default rounded-lg border border-default bg-default">
+  <div v-else class="divide-y divide-default rounded-[4px] border border-default bg-default">
     <div
       v-for="song in songs"
       :key="songKey(song)"
-      class="flex flex-col gap-2 px-3 py-2.5 hover:bg-elevated/40 transition-colors"
+      class="flex flex-col gap-2 px-3 py-2.5 transition-colors"
+      :class="playingKey === songKey(song) ? 'bg-elevated/60' : 'hover:bg-elevated/40'"
     >
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0 flex-1">
@@ -160,7 +161,12 @@ async function addToLibrary(song: SongItem) {
           </div>
 
           <div class="min-w-0 flex-1">
-            <p class="font-track truncate">{{ song.title }}</p>
+            <p class="font-track truncate flex items-center gap-2">
+              <span v-if="playingKey === songKey(song)" class="keo-eq shrink-0" aria-hidden="true">
+                <span /><span /><span />
+              </span>
+              <span class="truncate">{{ song.title }}</span>
+            </p>
             <p class="text-sm text-muted truncate">
               {{ song.artists.length ? song.artists.join(', ') : song.artist }}
               <template v-if="song.album"> · {{ song.album }}</template>
@@ -199,10 +205,10 @@ async function addToLibrary(song: SongItem) {
           >
             {{ song.in_library || song.owned || added[songKey(song)] ? 'In library' : 'Add to library' }}
           </UButton>
-          <UBadge v-if="song.owned" color="success" variant="subtle">
+          <UBadge v-if="song.owned" color="success" variant="soft">
             Owned
           </UBadge>
-          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="subtle">
+          <UBadge v-else-if="song.active || queued[songKey(song)]" color="warning" variant="soft">
             Queued
           </UBadge>
           <UButton

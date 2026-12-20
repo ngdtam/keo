@@ -37,7 +37,8 @@ test('library management improvements: artists, scoped counts, sort, album bulk 
   // Artists tab & scoped counts on artist selection
   await page.getByRole('tab', { name: /^Artists/ }).click();
   await expect(page).toHaveURL(/view=artists/);
-  const firstArtistCard = page.locator('#dashboard-panel-library .grid > div').first();
+  const firstArtistCard = page.locator('#dashboard-panel-library .grid > div.group.cursor-pointer').first();
+  await expect(firstArtistCard).toBeVisible();
   if ((await firstArtistCard.count()) > 0) {
     await firstArtistCard.click();
     await expect(page.getByRole('button', { name: 'Check artist releases' })).toBeVisible();

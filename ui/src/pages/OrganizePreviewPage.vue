@@ -89,7 +89,7 @@ onMounted(loadPreview)
 
     <template #body>
       <div class="flex flex-col gap-4">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <UCard>
           <template v-if="template" #header>

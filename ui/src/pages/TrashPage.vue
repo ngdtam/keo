@@ -135,7 +135,7 @@ onMounted(loadTrash)
 
     <template #body>
       <div class="flex flex-col gap-4">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <p class="text-sm text-muted">
           <template v-if="recycleDays > 0">

@@ -118,9 +118,13 @@ test('desktop UI polish across core views', async ({ page }) => {
   await expect(page.getByText('Select cookies.txt')).toBeVisible();
   await assertNoHorizontalOverflow(page, '/settings/connections');
 
-  await page.goto('/settings/system');
+  await page.goto('/system/status');
+  await expect(page.getByText('Disk Space')).toBeVisible();
+  await assertNoHorizontalOverflow(page, '/system/status');
+
+  await page.goto('/system/tasks');
   await expect(page.getByText('Scheduled tasks')).toBeVisible();
-  await assertNoHorizontalOverflow(page, '/settings/system');
+  await assertNoHorizontalOverflow(page, '/system/tasks');
 
   await page.goto('/settings/security');
   await expect(page.getByRole('heading', { name: 'Security & API' })).toBeVisible();
@@ -146,7 +150,7 @@ test('mobile viewport has no horizontal overflow across core views', async ({ pa
 
   await signIn(page);
 
-  for (const route of ['/', '/library', '/search', '/settings/general', '/settings/connections', '/settings/system', '/settings/security', '/library/trash', '/activity', '/review']) {
+  for (const route of ['/', '/library', '/search', '/settings/general', '/settings/connections', '/settings/security', '/system/status', '/system/tasks', '/system/backups', '/system/events', '/system/logs', '/library/trash', '/activity', '/review']) {
     await page.goto(route);
     await expect(page.locator('body')).not.toBeEmpty();
     await assertNoHorizontalOverflow(page, route);

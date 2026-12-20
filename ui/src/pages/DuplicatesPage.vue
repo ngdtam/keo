@@ -117,7 +117,7 @@ onMounted(loadDuplicates)
 
     <template #body>
       <div class="flex flex-col gap-4">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <p v-if="!loading && groups.length > 0" class="text-sm text-muted tabular-nums">
           {{ groups.length }} duplicate group{{ groups.length === 1 ? '' : 's' }} ·
@@ -125,7 +125,7 @@ onMounted(loadDuplicates)
         </p>
 
         <div v-if="loading" class="flex flex-col gap-3">
-          <USkeleton v-for="n in 3" :key="n" class="h-32 w-full rounded-lg" />
+          <USkeleton v-for="n in 3" :key="n" class="h-32 w-full rounded-[4px]" />
         </div>
 
         <UEmpty
@@ -143,7 +143,7 @@ onMounted(loadDuplicates)
                   <p class="truncate font-track text-highlighted">{{ group.title }}</p>
                   <p class="truncate text-sm text-muted">{{ group.artist }}</p>
                 </div>
-                <UBadge color="neutral" variant="subtle">
+                <UBadge color="neutral" variant="soft">
                   {{ group.items.length }} copies
                 </UBadge>
               </div>
@@ -157,7 +157,7 @@ onMounted(loadDuplicates)
               >
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-2">
-                    <UBadge v-if="item.recommended" color="success" variant="subtle">
+                    <UBadge v-if="item.recommended" color="success" variant="soft">
                       Best quality
                     </UBadge>
                     <span class="text-sm font-medium text-highlighted">

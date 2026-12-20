@@ -63,7 +63,7 @@ watch(
       <div class="flex flex-col gap-4">
         <div class="flex items-start justify-between gap-3">
           <div class="flex items-center gap-3.5 min-w-0">
-            <div class="size-20 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-default">
+            <div class="size-20 shrink-0 overflow-hidden rounded-[4px] bg-muted ring-1 ring-default">
               <img
                 v-if="coverUrl && !coverBroken"
                 :src="coverUrl"
@@ -89,7 +89,7 @@ watch(
               <div v-if="progressPct !== undefined" class="pt-1 max-w-48">
                 <div class="h-1 w-full overflow-hidden rounded-full bg-muted">
                   <div
-                    class="h-full transition-all"
+                    class="h-full transition-[width] duration-300 ease-out"
                     :class="complete ? 'bg-success' : 'bg-primary'"
                     :style="{ width: `${Math.max(0, Math.min(100, progressPct))}%` }"
                   />
@@ -113,7 +113,7 @@ watch(
           <slot name="header-action" />
         </div>
 
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <div v-else-if="loading" class="space-y-2 py-2">
           <USkeleton v-for="n in 6" :key="n" class="h-10 w-full rounded-md" />
@@ -126,7 +126,7 @@ watch(
           variant="subtle"
         />
 
-        <div v-else class="divide-y divide-default rounded-lg border border-default">
+        <div v-else class="divide-y divide-default rounded-[4px] border border-default">
           <div
             v-for="(track, index) in tracks"
             :key="track.key"

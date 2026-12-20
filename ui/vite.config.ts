@@ -11,7 +11,7 @@ export default defineConfig({
           primary: 'orange',
           secondary: 'emerald',
           success: 'emerald',
-          neutral: 'slate',
+          neutral: 'stone',
         },
         icons: {
           arrowDown: 'i-material-symbols:arrow-downward-rounded',
@@ -58,8 +58,38 @@ export default defineConfig({
           upload: 'i-material-symbols:upload-file-outline-rounded',
           warning: 'i-material-symbols:warning-outline-rounded',
         },
-        button: { defaultVariants: { variant: 'outline', size: 'lg' } },
-        badge: { defaultVariants: { variant: 'outline', size: 'md' } },
+        button: {
+          slots: {
+            base: 'cursor-pointer active:scale-[0.98] transition-transform duration-100',
+          },
+          defaultVariants: { variant: 'outline', size: 'lg' },
+        },
+        badge: {
+          slots: {
+            base: 'font-medium inline-flex items-center rounded-[4px] text-[13px] leading-4',
+          },
+          defaultVariants: { variant: 'soft', size: 'md' },
+        },
+        card: {
+          slots: {
+            root: 'rounded-[4px] overflow-hidden',
+            header: 'px-4 py-3 sm:px-5',
+            body: 'p-4 sm:p-5',
+            footer: 'px-4 py-3 sm:px-5',
+          },
+        },
+        table: {
+          slots: {
+            th: 'px-4 py-2.5 text-[13px] text-muted text-start font-medium [&:has([role=checkbox])]:pe-0',
+            td: 'px-4 py-3 text-sm text-default [&:has([role=checkbox])]:pe-0',
+          },
+        },
+        alert: {
+          slots: {
+            root: 'relative overflow-hidden w-full rounded-[4px] px-4 py-3 flex gap-2.5',
+          },
+          defaultVariants: { variant: 'soft' },
+        },
         input: { defaultVariants: { variant: 'subtle', size: 'lg' } },
         select: { defaultVariants: { variant: 'subtle', size: 'lg' } },
         textarea: { defaultVariants: { variant: 'subtle', size: 'lg' } },

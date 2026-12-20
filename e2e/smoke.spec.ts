@@ -37,6 +37,12 @@ test('logs in and renders every deployed route without errors', async ({ page })
     '/settings/connections',
     '/settings/system',
     '/settings/security',
+    '/system',
+    '/system/status',
+    '/system/tasks',
+    '/system/backups',
+    '/system/events',
+    '/system/logs',
   ];
 
   for (const route of routes) {
@@ -64,7 +70,16 @@ test('logs in and renders every deployed route without errors', async ({ page })
   await page.goto('/settings/connections');
   await expect(page.getByText('YouTube Music & Cookies')).toBeVisible();
   await page.goto('/settings/system');
+  await expect(page).toHaveURL(/\/system\/status$/);
+  await expect(page.getByText('Disk Space')).toBeVisible();
+  await page.goto('/system/tasks');
   await expect(page.getByText('Scheduled tasks')).toBeVisible();
+  await page.goto('/system/backups');
+  await expect(page.getByRole('button', { name: 'Backup now' })).toBeVisible();
+  await page.goto('/system/events');
+  await expect(page.getByText(/Events \(/)).toBeVisible();
+  await page.goto('/system/logs');
+  await expect(page.getByText('Log files')).toBeVisible();
   await page.goto('/settings/security');
   await expect(page.getByRole('heading', { name: 'Security & API' })).toBeVisible();
 

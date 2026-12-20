@@ -86,7 +86,7 @@ async function onSubmit() {
             Forgot password?
           </a>
         </div>
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
       </form>
 
       <template #footer>

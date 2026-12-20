@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { apiGet, apiPostJson } from '../api'
 import { useSidebarState } from '../composables/useSidebarState'
+import StatusDot from '../components/StatusDot.vue'
 
 interface JobRow {
   id: number
@@ -65,6 +66,25 @@ function statusColor(status: string): 'success' | 'error' | 'primary' | 'neutral
   if (status === 'failed') return 'error'
   if (status === 'running') return 'primary'
   return 'neutral'
+}
+
+function sentenceCase(raw: string): string {
+  const clean = raw.replace(/_/g, ' ').trim()
+  if (!clean) return '—'
+  return clean.charAt(0).toUpperCase() + clean.slice(1)
+}
+
+function formatTimestamp(iso: string | null): string {
+  if (!iso) return '—'
+  const dt = new Date(iso)
+  if (Number.isNaN(dt.getTime())) return iso
+  return dt.toLocaleString(undefined, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function isPulling(status: string): boolean {
@@ -252,11 +272,11 @@ onMounted(loadActivity)
 
     <template #body>
       <div class="flex flex-col gap-4">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
         <UAlert
           v-if="paused"
           color="warning"
-          variant="subtle"
+          variant="soft"
           description="Download queue is paused. Queued jobs will wait until you resume."
         />
 
@@ -270,9 +290,7 @@ onMounted(loadActivity)
           </p>
           <UTable v-else :data="jobs" :columns="jobColumns" :loading="loading">
             <template #status-cell="{ row }">
-              <UBadge :color="statusColor(row.original.status)" variant="subtle">
-                {{ row.original.status }}
-              </UBadge>
+              <StatusDot :tone="statusColor(row.original.status)" :label="sentenceCase(row.original.status)" />
             </template>
 
             <template #song-cell="{ row }">
@@ -293,6 +311,12 @@ onMounted(loadActivity)
                   }}</pre>
                 </details>
               </div>
+            </template>
+
+            <template #updated_at-cell="{ row }">
+              <span class="text-[13px] text-muted tabular-nums whitespace-nowrap">
+                {{ formatTimestamp(row.original.updated_at) }}
+              </span>
             </template>
 
             <template #actions-cell="{ row }">
@@ -331,10 +355,18 @@ onMounted(loadActivity)
             No history events yet.
           </p>
           <UTable v-else :data="history" :columns="historyColumns" :loading="loading">
+            <template #time-cell="{ row }">
+              <span class="text-[13px] text-muted tabular-nums whitespace-nowrap">
+                {{ formatTimestamp(row.original.time) }}
+              </span>
+            </template>
             <template #kind-cell="{ row }">
-              <UBadge color="neutral" variant="subtle">
-                {{ row.original.kind }}
-              </UBadge>
+              <span
+                class="text-[13px] font-medium whitespace-nowrap"
+                :class="row.original.kind === 'failed' ? 'text-error' : 'text-default'"
+              >
+                {{ sentenceCase(row.original.kind) }}
+              </span>
             </template>
           </UTable>
         </UCard>

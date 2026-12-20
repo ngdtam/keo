@@ -202,7 +202,7 @@ async function skipForNow() {
 
         <UCheckbox v-model="remember" name="remember" label="Remember me" />
 
-        <UAlert v-if="step1Error" color="error" variant="subtle" :description="step1Error" />
+        <UAlert v-if="step1Error" color="error" variant="soft" :description="step1Error" />
 
         <UButton type="submit" color="primary" :loading="step1Loading" block>
           Create account &amp; continue
@@ -326,7 +326,7 @@ async function skipForNow() {
           </div>
         </div>
 
-        <UAlert v-if="step2Error" color="error" variant="subtle" :description="step2Error" />
+        <UAlert v-if="step2Error" color="error" variant="soft" :description="step2Error" />
 
         <div class="flex flex-col gap-2">
           <UButton type="submit" color="primary" :loading="step2Loading" block>

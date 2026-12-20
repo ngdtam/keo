@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { DropdownMenuItem, TableColumn, TableRow, TabsItem } from '@nuxt/ui'
 import { apiDelete, apiGet, apiPostJson } from '../api'
 import SourceBadge from '../components/SourceBadge.vue'
+import StatusDot from '../components/StatusDot.vue'
 import AlbumDetailSlideover, { type AlbumSlideoverTrack } from '../components/AlbumDetailSlideover.vue'
 
 interface LibraryRow {
@@ -1453,7 +1454,7 @@ onMounted(() => {
 
     <template #body>
       <div class="flex flex-col gap-5">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <!-- Status filter strip & legend -->
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1535,7 +1536,7 @@ onMounted(() => {
                 <div class="flex items-center gap-2">
                   <div class="w-24 h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
-                      class="h-full transition-all"
+                      class="h-full transition-[width] duration-300 ease-out"
                       :class="progressBarClass(data.scoped_owned_count, data.total_count, 0, data.missing_count)"
                       :style="{ width: `${artistSummaryPct}%` }"
                     />
@@ -1580,7 +1581,7 @@ onMounted(() => {
           }"
         >
           <div v-for="n in 10" :key="n" class="flex flex-col gap-2">
-            <USkeleton class="aspect-square w-full rounded-lg" />
+            <USkeleton class="aspect-square w-full rounded-[4px]" />
             <USkeleton class="h-4 w-3/4" />
             <USkeleton class="h-3 w-1/2" />
           </div>
@@ -1604,10 +1605,10 @@ onMounted(() => {
           >
             <div v-for="section in albumSections" :key="section.type" class="flex flex-col gap-3">
               <div v-if="section.label" class="flex items-center justify-between border-b border-default pb-2">
-                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">
+                <h3 class="text-[13px] font-medium text-muted">
                   {{ section.label }}
                 </h3>
-                <UBadge color="neutral" variant="subtle" class="tabular-nums">
+                <UBadge color="neutral" variant="soft" class="tabular-nums">
                   {{ section.albums.length }}
                 </UBadge>
               </div>
@@ -1624,7 +1625,7 @@ onMounted(() => {
                   class="group relative flex cursor-pointer flex-col"
                   @click="selectedAlbumKey = album.key"
                 >
-                  <div class="relative aspect-square w-full overflow-hidden rounded-md bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+                  <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                     <div
                       class="absolute top-2 left-2 z-10 rounded bg-default/90 p-0.5 shadow-xs backdrop-blur-xs transition-opacity"
                       :class="isAlbumSelected(album) || selectedAlbums.length > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'"
@@ -1667,7 +1668,7 @@ onMounted(() => {
 
                     <div class="absolute inset-x-0 bottom-0 h-1 bg-black/20 dark:bg-black/40">
                       <div
-                        class="h-full transition-all"
+                        class="h-full transition-[width] duration-300 ease-out"
                         :class="progressBarClass(album.owned_count, album.track_count, album.active_count, album.missing_count)"
                         :style="{ width: `${albumProgressPct(album)}%` }"
                       />
@@ -1704,10 +1705,10 @@ onMounted(() => {
           >
             <div v-for="section in albumSections" :key="section.type" class="flex flex-col gap-2.5">
               <div v-if="section.label" class="flex items-center justify-between border-b border-default pb-2">
-                <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">
+                <h3 class="text-[13px] font-medium text-muted">
                   {{ section.label }}
                 </h3>
-                <UBadge color="neutral" variant="subtle" class="tabular-nums">
+                <UBadge color="neutral" variant="soft" class="tabular-nums">
                   {{ section.albums.length }}
                 </UBadge>
               </div>
@@ -1782,7 +1783,7 @@ onMounted(() => {
                     <div class="flex items-center gap-2.5 whitespace-nowrap">
                       <div class="w-20 h-1.5 overflow-hidden rounded-full bg-muted">
                         <div
-                          class="h-full transition-all"
+                          class="h-full transition-[width] duration-300 ease-out"
                           :class="progressBarClass(row.original.owned_count, row.original.track_count, row.original.active_count, row.original.missing_count)"
                           :style="{ width: `${albumProgressPct(row.original)}%` }"
                         />
@@ -1841,7 +1842,7 @@ onMounted(() => {
                 class="group relative flex cursor-pointer flex-col"
                 @click="openArtistFromList(artist)"
               >
-                <div class="relative aspect-square w-full overflow-hidden rounded-md bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+                <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                   <img
                     v-if="artist.cover && !brokenCovers[artist.cover]"
                     :src="artist.cover"
@@ -1856,7 +1857,7 @@ onMounted(() => {
 
                   <div class="absolute inset-x-0 bottom-0 h-1 bg-black/20 dark:bg-black/40">
                     <div
-                      class="h-full transition-all"
+                      class="h-full transition-[width] duration-300 ease-out"
                       :class="progressBarClass(artist.owned_count, artist.track_count, artist.active_count, artist.missing_count)"
                       :style="{ width: `${artistProgressPct(artist)}%` }"
                     />
@@ -1917,7 +1918,7 @@ onMounted(() => {
                 <div class="flex items-center gap-2.5 whitespace-nowrap">
                   <div class="w-20 h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
-                      class="h-full transition-all"
+                      class="h-full transition-[width] duration-300 ease-out"
                       :class="progressBarClass(row.original.owned_count, row.original.track_count, row.original.active_count, row.original.missing_count)"
                       :style="{ width: `${artistProgressPct(row.original)}%` }"
                     />
@@ -1977,7 +1978,7 @@ onMounted(() => {
               :key="itemKey(row)"
               class="group relative flex flex-col"
             >
-              <div class="relative aspect-square w-full overflow-hidden rounded-md bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+              <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                 <div
                   class="absolute top-2 left-2 z-10 rounded bg-default/90 p-0.5 shadow-xs backdrop-blur-xs transition-opacity"
                   :class="isSelected(row) || selected.length > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'"
@@ -2129,7 +2130,7 @@ onMounted(() => {
               >
                 {{ isSingleAlbum(row.original) ? 'Single' : row.original.album }}
               </span>
-              <UBadge v-else color="neutral" variant="subtle">No album</UBadge>
+              <span v-else class="text-[13px] text-muted">No album</span>
             </template>
 
             <template #quality-cell="{ row }">
@@ -2149,9 +2150,7 @@ onMounted(() => {
             </template>
 
             <template #status-cell="{ row }">
-              <UBadge :color="statusBadgeColor(row.original.color)" variant="subtle">
-                {{ row.original.label }}
-              </UBadge>
+              <StatusDot :tone="statusBadgeColor(row.original.color)" :label="row.original.label" />
             </template>
 
             <template #actions-cell="{ row }">
@@ -2181,72 +2180,76 @@ onMounted(() => {
           </div>
         </template>
 
-        <div
-          v-if="libraryView === 'albums' && selectedAlbums.length > 0"
-          class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
-        >
-          <span class="text-sm font-medium tabular-nums">{{ selectedAlbums.length }} album(s) selected</span>
-          <div class="flex flex-wrap items-center gap-2">
-            <UButton size="md" variant="ghost" color="neutral" @click="selectedAlbums = []">
-              Clear
-            </UButton>
-            <UButton
-              size="md"
-              color="primary"
-              :loading="busy === 'bulk-album-redownload'"
-              @click="runBulkAlbums('redownload')"
-            >
-              Download missing
-            </UButton>
-            <UButton
-              size="md"
-              color="neutral"
-              variant="outline"
-              :loading="busy === 'bulk-album-sync'"
-              @click="runBulkAlbums('sync')"
-            >
-              Sync from Deezer
-            </UButton>
-            <UButton
-              size="md"
-              color="error"
-              variant="outline"
-              :disabled="busy === 'bulk-album-delete'"
-              @click="confirmBulkAlbumDeleteOpen = true"
-            >
-              Delete selected
-            </UButton>
+        <Transition name="keo-bar">
+          <div
+            v-if="libraryView === 'albums' && selectedAlbums.length > 0"
+            class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
+          >
+            <span class="text-sm font-medium tabular-nums">{{ selectedAlbums.length }} album(s) selected</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton size="md" variant="ghost" color="neutral" @click="selectedAlbums = []">
+                Clear
+              </UButton>
+              <UButton
+                size="md"
+                color="primary"
+                :loading="busy === 'bulk-album-redownload'"
+                @click="runBulkAlbums('redownload')"
+              >
+                Download missing
+              </UButton>
+              <UButton
+                size="md"
+                color="neutral"
+                variant="outline"
+                :loading="busy === 'bulk-album-sync'"
+                @click="runBulkAlbums('sync')"
+              >
+                Sync from Deezer
+              </UButton>
+              <UButton
+                size="md"
+                color="error"
+                variant="outline"
+                :disabled="busy === 'bulk-album-delete'"
+                @click="confirmBulkAlbumDeleteOpen = true"
+              >
+                Delete selected
+              </UButton>
+            </div>
           </div>
-        </div>
+        </Transition>
 
-        <div
-          v-if="selected.length > 0"
-          class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
-        >
-          <span class="text-sm font-medium tabular-nums">{{ selected.length }} selected</span>
-          <div class="flex flex-wrap items-center gap-2">
-            <UButton size="md" variant="ghost" color="neutral" @click="selected = []">
-              Clear
-            </UButton>
-            <UButton
-              size="md"
-              color="primary"
-              :loading="busy === 'bulk-redownload'"
-              @click="runBulk('redownload')"
-            >
-              Re-download selected
-            </UButton>
-            <UButton
-              size="md"
-              color="error"
-              variant="outline"
-              :disabled="busy === 'bulk-delete'"
-              @click="confirmBulkDeleteOpen = true"
-            >
-              Delete selected
-            </UButton>
+        <Transition name="keo-bar">
+          <div
+            v-if="selected.length > 0"
+            class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
+          >
+            <span class="text-sm font-medium tabular-nums">{{ selected.length }} selected</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <UButton size="md" variant="ghost" color="neutral" @click="selected = []">
+                Clear
+              </UButton>
+              <UButton
+                size="md"
+                color="primary"
+                :loading="busy === 'bulk-redownload'"
+                @click="runBulk('redownload')"
+              >
+                Re-download selected
+              </UButton>
+              <UButton
+                size="md"
+                color="error"
+                variant="outline"
+                :disabled="busy === 'bulk-delete'"
+                @click="confirmBulkDeleteOpen = true"
+              >
+                Delete selected
+              </UButton>
+            </div>
           </div>
-        </div>
+        </Transition>
 
         <div
           class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-default pt-3 pr-14 pb-2 text-xs text-muted"
@@ -2367,7 +2370,7 @@ onMounted(() => {
             />
             <UBadge
               :color="statusBadgeColor((track as typeof selectedAlbumTracks[number]).raw.color)"
-              variant="subtle"
+              variant="soft"
             >
               {{ (track as typeof selectedAlbumTracks[number]).raw.label }}
             </UBadge>
@@ -2406,7 +2409,7 @@ onMounted(() => {
         >
           <template #body>
             <div class="flex flex-col gap-3">
-              <UAlert v-if="artistCheckError" color="error" variant="subtle" :description="artistCheckError" />
+              <UAlert v-if="artistCheckError" color="error" variant="soft" :description="artistCheckError" />
               <div v-else-if="artistCheckLoading" class="space-y-2 py-2">
                 <USkeleton v-for="n in 6" :key="n" class="h-12 w-full rounded-md" />
               </div>
@@ -2426,7 +2429,7 @@ onMounted(() => {
                   title="No release groups found"
                   variant="subtle"
                 />
-                <div v-else class="divide-y divide-default rounded-lg border border-default">
+                <div v-else class="divide-y divide-default rounded-[4px] border border-default">
                   <div
                     v-for="rg in artistCheckData.release_groups"
                     :key="rg.rg_id"
@@ -2459,7 +2462,7 @@ onMounted(() => {
                         <UBadge
                           v-if="rg.in_library || addedRg[rg.rg_id]"
                           color="success"
-                          variant="subtle"
+                          variant="soft"
                         >
                           {{ rgTracks[rg.rg_id]?.length && rgTracks[rg.rg_id].every((t) => t.owned) ? 'Owned' : 'In library' }}
                         </UBadge>
@@ -2490,7 +2493,7 @@ onMounted(() => {
                       v-if="expandedRgIds[rg.rg_id]"
                       class="border-t border-default bg-elevated/30 px-3 py-2"
                     >
-                      <UAlert v-if="rgErrors[rg.rg_id]" color="error" variant="subtle" :description="rgErrors[rg.rg_id]" />
+                      <UAlert v-if="rgErrors[rg.rg_id]" color="error" variant="soft" :description="rgErrors[rg.rg_id]" />
                       <div v-else-if="rgLoading[rg.rg_id]" class="space-y-1.5 py-1">
                         <USkeleton v-for="n in 3" :key="n" class="h-6 w-full" />
                       </div>
@@ -2510,10 +2513,10 @@ onMounted(() => {
                             </p>
                           </div>
                           <div class="flex items-center gap-1.5 shrink-0">
-                            <UBadge v-if="track.owned" color="success" variant="subtle">
+                            <UBadge v-if="track.owned" color="success" variant="soft">
                               Owned
                             </UBadge>
-                            <UBadge v-else-if="track.active" color="warning" variant="subtle">
+                            <UBadge v-else-if="track.active" color="warning" variant="soft">
                               Queued
                             </UBadge>
                             <template v-else>
@@ -2574,7 +2577,7 @@ onMounted(() => {
                   </UFieldGroup>
                 </div>
 
-                <div class="divide-y divide-default rounded-lg border border-default">
+                <div class="divide-y divide-default rounded-[4px] border border-default">
                   <div
                     v-if="filteredArtistTracks.length === 0"
                     class="py-6 text-center text-sm text-muted"
@@ -2594,10 +2597,10 @@ onMounted(() => {
                         <span v-else class="italic">No album / single</span>
                       </p>
                     </div>
-                    <UBadge v-if="track.owned" color="success" variant="subtle">
+                    <UBadge v-if="track.owned" color="success" variant="soft">
                       Owned
                     </UBadge>
-                    <UBadge v-else-if="track.active" color="warning" variant="subtle">
+                    <UBadge v-else-if="track.active" color="warning" variant="soft">
                       Queued
                     </UBadge>
                     <UButton

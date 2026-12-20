@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { apiGet } from '../api'
+import StatusDot from '../components/StatusDot.vue'
 
 interface AttentionItem {
   href: string
@@ -46,7 +47,7 @@ onMounted(async () => {
 
     <template #body>
       <div class="flex flex-col gap-5">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <UAlert
           v-if="data && totalIssues > 0"
@@ -66,92 +67,93 @@ onMounted(async () => {
         <!-- Loading KPI strip -->
         <div
           v-if="!data && !error"
-          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-md divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/40 overflow-hidden"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/50 overflow-hidden"
         >
           <div v-for="n in 4" :key="n" class="p-5 flex flex-col gap-3">
-            <USkeleton class="size-9 rounded-full" />
-            <USkeleton class="h-3 w-20" />
-            <USkeleton class="h-8 w-24" />
+            <div class="flex items-center justify-between">
+              <USkeleton class="h-3.5 w-16" />
+              <USkeleton class="size-4" />
+            </div>
+            <div class="flex items-baseline justify-between">
+              <USkeleton class="h-8 w-16" />
+              <USkeleton class="h-3.5 w-14" />
+            </div>
           </div>
         </div>
 
-        <!-- Connected 4-KPI strip matching theme dashboard -->
+        <!-- Connected 4-KPI strip -->
         <div
           v-else-if="data"
-          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-md divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/40 overflow-hidden"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/50 overflow-hidden"
         >
           <RouterLink
             to="/library"
-            class="p-5 flex flex-col gap-3 hover:bg-elevated/70 transition-colors"
+            class="p-5 flex flex-col gap-2 hover:bg-elevated transition-colors"
           >
-            <span class="size-9 rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25 text-primary flex items-center justify-center">
-              <UIcon name="i-material-symbols:library-music-outline-rounded" class="size-5" />
-            </span>
-            <span class="text-xs font-medium uppercase tracking-wider text-muted">Library</span>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[13px] font-medium text-muted">Library</span>
+              <UIcon name="i-material-symbols:library-music-outline-rounded" class="size-4 text-muted shrink-0" />
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.library_count }}
               </span>
-              <UBadge color="neutral" variant="subtle" class="tabular-nums">
+              <span class="text-[13px] text-muted tabular-nums">
                 {{ data.library_size }}
-              </UBadge>
+              </span>
             </div>
           </RouterLink>
 
           <RouterLink
             to="/review"
-            class="p-5 flex flex-col gap-3 hover:bg-elevated/70 transition-colors"
+            class="p-5 flex flex-col gap-2 hover:bg-elevated transition-colors"
           >
-            <span class="size-9 rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25 text-primary flex items-center justify-center">
-              <UIcon name="i-material-symbols:inbox-outline-rounded" class="size-5" />
-            </span>
-            <span class="text-xs font-medium uppercase tracking-wider text-muted">Review</span>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[13px] font-medium text-muted">Review</span>
+              <UIcon name="i-material-symbols:inbox-outline-rounded" class="size-4 text-muted shrink-0" />
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.review_count }}
               </span>
-              <UBadge :color="data.review_count > 0 ? 'primary' : 'neutral'" variant="subtle">
-                waiting
-              </UBadge>
+              <StatusDot v-if="data.review_count > 0" tone="primary" label="waiting" />
+              <span v-else class="text-[13px] text-muted">waiting</span>
             </div>
           </RouterLink>
 
           <RouterLink
             to="/activity"
-            class="p-5 flex flex-col gap-3 hover:bg-elevated/70 transition-colors"
+            class="p-5 flex flex-col gap-2 hover:bg-elevated transition-colors"
           >
-            <span class="size-9 rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25 text-primary flex items-center justify-center">
-              <UIcon name="i-material-symbols:monitoring-rounded" class="size-5" />
-            </span>
-            <span class="text-xs font-medium uppercase tracking-wider text-muted">Jobs</span>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[13px] font-medium text-muted">Jobs</span>
+              <UIcon name="i-material-symbols:monitoring-rounded" class="size-4 text-muted shrink-0" />
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.active_count }}
               </span>
-              <UBadge v-if="data.failed_count > 0" color="error" variant="subtle" class="tabular-nums">
-                {{ data.failed_count }} failed
-              </UBadge>
-              <UBadge v-else color="success" variant="subtle">
-                active
-              </UBadge>
+              <StatusDot v-if="data.failed_count > 0" tone="error" :label="`${data.failed_count} failed`" class="tabular-nums" />
+              <StatusDot v-else :tone="data.active_count > 0 ? 'primary' : 'success'" label="active" />
             </div>
           </RouterLink>
 
           <RouterLink
             to="/library?filter=missing"
-            class="p-5 flex flex-col gap-3 hover:bg-elevated/70 transition-colors"
+            class="p-5 flex flex-col gap-2 hover:bg-elevated transition-colors"
           >
-            <span class="size-9 rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25 text-primary flex items-center justify-center">
-              <UIcon name="i-material-symbols:warning-outline-rounded" class="size-5" />
-            </span>
-            <span class="text-xs font-medium uppercase tracking-wider text-muted">Missing</span>
-            <div class="flex items-center gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[13px] font-medium text-muted">Missing</span>
+              <UIcon name="i-material-symbols:warning-outline-rounded" class="size-4 text-muted shrink-0" />
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
               <span class="text-2xl font-semibold text-highlighted tabular-nums">
                 {{ data.missing_count }}
               </span>
-              <UBadge :color="data.missing_count > 0 ? 'warning' : 'success'" variant="subtle">
-                {{ data.missing_count > 0 ? 'tracks' : 'complete' }}
-              </UBadge>
+              <StatusDot
+                :tone="data.missing_count > 0 ? 'warning' : 'success'"
+                :label="data.missing_count > 0 ? 'tracks' : 'complete'"
+              />
             </div>
           </RouterLink>
         </div>
@@ -180,9 +182,7 @@ onMounted(async () => {
                 <p class="truncate font-track group-hover:text-primary transition-colors">{{ item.title }}</p>
                 <p class="truncate text-sm text-muted">{{ item.artist }}</p>
               </RouterLink>
-              <UBadge color="warning" variant="subtle" class="shrink-0">
-                Check
-              </UBadge>
+              <StatusDot tone="warning" label="Check" class="shrink-0" />
             </div>
           </div>
           <p v-else class="text-sm text-muted">
