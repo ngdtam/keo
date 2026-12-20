@@ -516,9 +516,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/SongDetailPage.vue": {
-    "mtime": 1797728545.0143557,
-    "seen": 1797728609.5684683,
-    "ast_hash": "8434940d70f945f21fb2cb0c2dda8a9d",
+    "mtime": 1797768690.1354885,
+    "seen": 1797769195.8153017,
+    "ast_hash": "b439d23b75604659b55f1e55df7e284c",
     "semantic_hash": ""
   },
   "ui/src/pages/TrashPage.vue": {
@@ -858,9 +858,9 @@
     "semantic_hash": ""
   },
   "ui/src/pages/SystemPage.vue": {
-    "mtime": 1797728022.284703,
-    "seen": 1797728050.1038487,
-    "ast_hash": "f6613f2a9d59161d8011e1cedf37fe32",
+    "mtime": 1797768156.9600315,
+    "seen": 1797769195.8153028,
+    "ast_hash": "42d21b35c8473c5cfd752df45fa70c86",
     "semantic_hash": ""
   },
   "ui/src/components/StatusDot.vue": {
