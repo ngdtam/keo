@@ -134,6 +134,15 @@ const busy = ref('')
 
 // Status
 const diagnostics = ref<DiagnosticsResponse | null>(null)
+const diagnosticsFetchedAt = ref(0)
+const nowMs = ref(Date.now())
+let uptimeTimer: ReturnType<typeof setInterval> | undefined
+
+const liveUptimeSeconds = computed(() => {
+  if (!diagnostics.value) return 0
+  const elapsed = Math.max(0, Math.floor((nowMs.value - diagnosticsFetchedAt.value) / 1000))
+  return diagnostics.value.about.uptime_seconds + elapsed
+})
 
 // Tasks
 const tasks = ref<TaskRow[]>([])
@@ -318,6 +327,22 @@ function showError(err: unknown, fallback: string) {
   })
 }
 
+function stopUptimeTicker() {
+  if (uptimeTimer !== undefined) {
+    clearInterval(uptimeTimer)
+    uptimeTimer = undefined
+  }
+}
+
+function startUptimeTicker() {
+  stopUptimeTicker()
+  uptimeTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      nowMs.value = Date.now()
+    }
+  }, 1000)
+}
+
 function stopTaskPolling() {
   if (taskPollTimer !== undefined) {
     clearInterval(taskPollTimer)
@@ -343,6 +368,9 @@ async function loadDiagnostics() {
   error.value = ''
   try {
     diagnostics.value = await apiGet<DiagnosticsResponse>('/api/system/diagnostics')
+    diagnosticsFetchedAt.value = Date.now()
+    nowMs.value = diagnosticsFetchedAt.value
+    if (activeSection.value === 'status') startUptimeTicker()
     void refreshSidebar(route.path)
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load system diagnostics'
@@ -526,6 +554,7 @@ async function clearLogsNow() {
 
 function loadActiveSection() {
   stopTaskPolling()
+  stopUptimeTicker()
   if (activeSection.value === 'status') void loadDiagnostics()
   else if (activeSection.value === 'tasks') void loadTasks()
   else if (activeSection.value === 'backups') void loadBackups()
@@ -540,7 +569,10 @@ watch([eventLevel, eventComponent], () => {
 })
 
 onMounted(loadActiveSection)
-onBeforeUnmount(stopTaskPolling)
+onBeforeUnmount(() => {
+  stopTaskPolling()
+  stopUptimeTicker()
+})
 </script>
 
 <template>
@@ -725,10 +757,10 @@ onBeforeUnmount(stopTaskPolling)
                 </div>
                 <div>
                   <dt class="text-xs text-muted">Uptime</dt>
-                  <dd class="font-medium tabular-nums">{{ formatUptime(diagnostics.about.uptime_seconds) }}</dd>
+                  <dd class="font-medium font-mono tabular-nums">{{ formatUptime(liveUptimeSeconds) }}</dd>
                 </div>
                 <div>
-                  <dt class="text-xs text-muted">ffmpeg</dt>
+                  <dt class="text-xs text-muted">FFmpeg</dt>
                   <dd>
                     <StatusDot
                       :tone="diagnostics.about.ffmpeg_found ? 'success' : 'warning'"
@@ -738,8 +770,12 @@ onBeforeUnmount(stopTaskPolling)
                 </div>
                 <div class="sm:col-span-2 lg:col-span-3">
                   <dt class="text-xs text-muted">Directories</dt>
-                  <dd class="text-xs text-muted break-all">
-                    Music: {{ diagnostics.about.music_dir || '—' }} · Data: {{ diagnostics.about.data_dir || '—' }}
+                  <dd class="font-medium break-all">
+                    <span class="text-muted font-normal">Music:</span>
+                    <span class="font-mono ml-1">{{ diagnostics.about.music_dir || '—' }}</span>
+                    <span class="text-muted font-normal mx-1.5">·</span>
+                    <span class="text-muted font-normal">Data:</span>
+                    <span class="font-mono ml-1">{{ diagnostics.about.data_dir || '—' }}</span>
                   </dd>
                 </div>
               </dl>
