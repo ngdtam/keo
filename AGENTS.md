@@ -83,7 +83,8 @@ Switch levels with `/ponytail lite|full|ultra|off` (or "stop ponytail" / "normal
 - `graphify`: codebase exploration and graph updates (always).
 - `ponytail`: smallest complete change rules (always on, `full`).
 - `ce-compound`: capture solved problems in `docs/solutions/` and refresh stale learnings.
-- `design-taste-frontend`: visual polish and anti-slop UI review when redesigning pages.
+- `frontend-design`: distinctive, restrained UI taste, typography, layout, and UX copy when designing, restyling, or reviewing pages.
+- `ui-ux-pro-max`: Nuxt UI stack guidance, accessibility checks, and compact-component/motion lookups paired with `frontend-design`.
 - `ce-plan`, `ce-debug`: structured planning and diagnosis when relevant.
 
 ## 6. Capture problems, decisions, and feature specs
