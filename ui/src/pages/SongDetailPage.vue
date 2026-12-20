@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { BreadcrumbItem, DropdownMenuItem, TableColumn } from '@nuxt/ui'
+import type { BreadcrumbItem, DropdownMenuItem, TableColumn, TabsItem } from '@nuxt/ui'
 import { apiDelete, apiGet, apiPostJson } from '../api'
 import StatusDot from '../components/StatusDot.vue'
 
@@ -10,6 +10,7 @@ interface SongView {
   color: 'green' | 'red' | 'yellow' | 'blue'
   label: string
   artist: string
+  album?: string
   title: string
   path: string
   size: number | null
@@ -75,6 +76,36 @@ const lyricsSourceLabel = computed(() => {
   if (lyricsSource.value === 'lrc') return 'Synced (.lrc)'
   if (lyricsSource.value === 'embedded') return 'Embedded'
   return 'None'
+})
+
+type DetailTab = 'overview' | 'lyrics' | 'jobs' | 'link'
+const activeTab = ref<DetailTab>('overview')
+
+const detailTabs = computed<TabsItem[]>(() => {
+  const items: TabsItem[] = [{ label: 'Overview', value: 'overview' }]
+  if (data.value?.song.path) {
+    items.push({
+      label: 'Lyrics',
+      value: 'lyrics',
+      badge: lyricsDirty.value
+        ? 'Unsaved'
+        : lyricsSource.value === 'lrc'
+          ? 'LRC'
+          : lyricsSource.value === 'embedded'
+            ? 'Embedded'
+            : undefined,
+    })
+  }
+  const jobCount = data.value?.jobs.length ?? 0
+  items.push({
+    label: 'Jobs',
+    value: 'jobs',
+    badge: jobCount > 0 ? String(jobCount) : undefined,
+  })
+  if (data.value?.song.kind === 'song') {
+    items.push({ label: 'Link', value: 'link' })
+  }
+  return items
 })
 
 const confirmDeleteOpen = computed({
@@ -268,6 +299,12 @@ async function loadDetail(searchQ = '') {
       `/api/library/${encodeURIComponent(kind.value)}/${encodeURIComponent(ident.value)}${qs}`,
     )
     data.value = res
+    if (
+      (activeTab.value === 'lyrics' && !res.song.path) ||
+      (activeTab.value === 'link' && res.song.kind !== 'song')
+    ) {
+      activeTab.value = 'overview'
+    }
     savedLyrics.value = res.lyrics ?? ''
     lyricsDraft.value = savedLyrics.value
     lyricsSource.value = res.lyrics_source ?? ''
@@ -434,6 +471,7 @@ async function fetchLyrics() {
 }
 
 watch([kind, ident], () => {
+  activeTab.value = 'overview'
   linkVideoId.value = ''
   linkArtist.value = ''
   linkTitle.value = ''
@@ -470,78 +508,93 @@ onMounted(() => {
     </template>
 
     <template #body>
-      <div class="mx-auto flex w-full max-w-5xl flex-col gap-5">
+      <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 py-2">
         <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <template v-if="loading && !data">
-          <UCard>
-            <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-              <USkeleton class="size-44 sm:size-48 rounded-[4px] shrink-0" />
-              <div class="flex-1 space-y-3">
-                <USkeleton class="h-6 w-56" />
-                <USkeleton class="h-4 w-36" />
-                <div class="flex gap-2">
-                  <USkeleton class="h-6 w-20" />
-                  <USkeleton class="h-6 w-24" />
-                </div>
-              </div>
+          <div class="flex flex-col gap-5 sm:flex-row sm:items-end">
+            <USkeleton class="size-36 sm:size-44 rounded-md shrink-0" />
+            <div class="flex-1 space-y-3">
+              <USkeleton class="h-8 w-64" />
+              <USkeleton class="h-4 w-44" />
+              <USkeleton class="h-4 w-36" />
+              <USkeleton class="h-9 w-full max-w-md rounded-md" />
             </div>
-          </UCard>
-          <UCard>
-            <USkeleton class="h-28 w-full" />
-          </UCard>
+          </div>
+          <div class="flex gap-4 border-b border-default pb-2.5">
+            <USkeleton class="h-5 w-16" />
+            <USkeleton class="h-5 w-14" />
+            <USkeleton class="h-5 w-14" />
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-6">
+            <USkeleton class="h-10 w-full" />
+            <USkeleton class="h-10 w-full" />
+            <USkeleton class="h-10 w-full" />
+            <USkeleton class="h-10 w-full" />
+          </div>
         </template>
 
-        <UCard v-else-if="data">
-          <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-            <div class="size-44 sm:size-48 shrink-0 overflow-hidden rounded-[4px] bg-muted ring-1 ring-default shadow-sm">
-              <img
-                v-if="data.song.cover && !coverBroken"
-                :src="data.song.cover"
-                :alt="data.song.title"
-                class="h-full w-full object-cover"
-                @error="coverBroken = true"
-              />
-              <div v-else class="flex h-full w-full items-center justify-center text-muted">
-                <UIcon name="i-material-symbols:music-note-rounded" class="size-12" />
-              </div>
+        <section v-else-if="data" class="flex flex-col gap-5 sm:flex-row sm:items-end">
+          <div class="size-36 sm:size-44 shrink-0 overflow-hidden rounded-md bg-muted ring-1 ring-default shadow-sm">
+            <img
+              v-if="data.song.cover && !coverBroken"
+              :src="data.song.cover"
+              :alt="data.song.title"
+              class="h-full w-full object-cover"
+              @error="coverBroken = true"
+            />
+            <div v-else class="flex h-full w-full items-center justify-center text-muted">
+              <UIcon name="i-material-symbols:music-note-rounded" class="size-12" />
             </div>
+          </div>
 
-            <div class="flex flex-1 flex-col gap-3 min-w-0">
-              <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <h1 class="font-track-display tracking-tight break-words">{{ data.song.title }}</h1>
+          <div class="flex flex-1 flex-col gap-3 min-w-0">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h1 class="font-track-display text-2xl sm:text-3xl tracking-tight break-words leading-tight">
+                  {{ data.song.title }}
+                </h1>
+                <div class="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-muted">
                   <RouterLink
                     v-if="primaryArtist"
                     :to="`/library?artist=${encodeURIComponent(primaryArtist)}`"
-                    class="text-sm text-muted hover:text-highlighted hover:underline"
+                    class="font-medium text-toned hover:text-highlighted hover:underline"
                   >
                     {{ data.song.artist }}
                   </RouterLink>
+                  <template v-if="data.song.album">
+                    <span aria-hidden="true">·</span>
+                    <span class="truncate">{{ data.song.album }}</span>
+                  </template>
                 </div>
-
-                <UDropdownMenu v-if="data.song.can_delete" :items="moreMenuItems">
-                  <UButton
-                    variant="ghost"
-                    color="neutral"
-                    size="sm"
-                    icon="i-material-symbols:more-horiz"
-                    aria-label="More actions"
-                    class="shrink-0"
-                  />
-                </UDropdownMenu>
               </div>
 
-              <div class="flex flex-wrap items-center gap-2.5">
-                <StatusDot :tone="statusColor(data.song.color)" :label="data.song.label" />
-                <span v-if="heroMeta" class="text-xs text-muted tabular-nums">
-                  {{ heroMeta }}
-                </span>
-              </div>
+              <UDropdownMenu v-if="data.song.can_delete" :items="moreMenuItems">
+                <UButton
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  icon="i-material-symbols:more-horiz"
+                  aria-label="More actions"
+                  class="shrink-0"
+                />
+              </UDropdownMenu>
+            </div>
 
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <StatusDot :tone="statusColor(data.song.color)" :label="data.song.label" />
+              <span v-if="heroMeta" class="text-xs text-muted tabular-nums">
+                {{ heroMeta }}
+              </span>
+            </div>
+
+            <div
+              v-if="streamUrl || data.song.label === 'Missing' || data.song.label === 'Bookmarked' || radioVideoId"
+              class="flex flex-wrap items-center gap-2.5 pt-1"
+            >
               <div
                 v-if="streamUrl"
-                class="flex items-center gap-3 rounded-[4px] border bg-elevated/50 px-3 py-2 max-w-lg transition-colors"
+                class="flex flex-1 min-w-[240px] max-w-md items-center gap-2.5 rounded-md border bg-elevated/40 px-3 py-1.5 transition-colors"
                 :class="isPlaying ? 'border-primary/50' : 'border-default'"
               >
                 <audio
@@ -598,215 +651,149 @@ onMounted(() => {
                 />
               </div>
 
-              <div
-                v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked' || radioVideoId"
-                class="flex flex-wrap items-center gap-2 pt-0.5"
+              <UButton
+                v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
+                size="md"
+                color="primary"
+                icon="i-material-symbols:download-rounded"
+                :loading="busy === 'download'"
+                @click="downloadSong"
               >
-                <UButton
-                  v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
-                  size="md"
-                  color="primary"
-                  icon="i-material-symbols:download-rounded"
-                  :loading="busy === 'download'"
-                  @click="downloadSong"
-                >
-                  Download
-                </UButton>
-                <UButton
-                  v-if="radioVideoId"
-                  :to="`/songs/${encodeURIComponent(radioVideoId)}/radio`"
-                  variant="outline"
-                  color="neutral"
-                  size="md"
-                  icon="i-material-symbols:radio-rounded"
-                >
-                  Radio
-                </UButton>
-              </div>
+                Download
+              </UButton>
+              <UButton
+                v-if="radioVideoId"
+                :to="`/songs/${encodeURIComponent(radioVideoId)}/radio`"
+                variant="outline"
+                color="neutral"
+                size="md"
+                icon="i-material-symbols:radio-rounded"
+              >
+                Radio
+              </UButton>
             </div>
           </div>
-        </UCard>
+        </section>
 
-        <div
-          v-if="data"
-          :class="data.song.kind === 'song' ? 'grid grid-cols-1 gap-5 lg:grid-cols-2' : ''"
-        >
-          <UCard>
-            <template #header>
-              <h2 class="font-medium text-sm">Audio details</h2>
-            </template>
-
-            <div class="flex flex-col gap-5">
-              <dl
-                v-if="data.song.details.length"
-                class="grid grid-cols-2 gap-x-6 gap-y-4"
-                :class="data.song.kind === 'song' ? 'sm:grid-cols-3' : 'sm:grid-cols-3 md:grid-cols-5'"
-              >
-                <div v-for="[label, value] in data.song.details" :key="label" class="min-w-0">
-                  <dt class="text-xs text-muted truncate">{{ label }}</dt>
-                  <dd class="mt-1 text-sm font-medium tabular-nums truncate" :title="value">
-                    {{ value }}
-                  </dd>
-                </div>
-              </dl>
-
-              <dl
-                v-if="data.song.path || trackIdent"
-                class="divide-y divide-default text-xs"
-                :class="data.song.details.length ? 'border-t border-default pt-1' : ''"
-              >
-                <div v-if="data.song.path" class="flex items-center justify-between gap-3 py-2.5 first:pt-2 last:pb-0">
-                  <div class="min-w-0">
-                    <dt class="text-xs text-muted">Path</dt>
-                    <dd class="mt-0.5 font-mono text-xs text-toned break-all">{{ data.song.path }}</dd>
-                  </div>
-                  <UButton
-                    size="sm"
-                    variant="ghost"
-                    color="neutral"
-                    icon="i-material-symbols:content-copy-rounded"
-                    aria-label="Copy path"
-                    class="shrink-0"
-                    @click="copyText(data.song.path, 'Path')"
-                  />
-                </div>
-                <div
-                  v-if="trackIdent"
-                  class="flex items-center justify-between gap-3 py-2.5 first:pt-2 last:pb-0"
-                >
-                  <div class="min-w-0">
-                    <dt class="text-xs text-muted">{{ trackIdentLabel }}</dt>
-                    <dd class="mt-0.5 font-mono text-xs text-toned truncate">{{ trackIdent }}</dd>
-                  </div>
-                  <UButton
-                    size="sm"
-                    variant="ghost"
-                    color="neutral"
-                    icon="i-material-symbols:content-copy-rounded"
-                    :aria-label="`Copy ${trackIdentLabel}`"
-                    class="shrink-0"
-                    @click="copyText(trackIdent, trackIdentLabel)"
-                  />
-                </div>
-              </dl>
-            </div>
-          </UCard>
-
-          <UCard v-if="data.song.kind === 'song'">
-            <template #header>
-              <h2 class="font-medium text-sm">Link to YouTube Music song</h2>
-            </template>
-
-            <div class="flex flex-col gap-3">
-              <form class="flex gap-2" @submit.prevent="searchCandidates">
-                <UInput
-                  v-model="candidateQuery"
-                  placeholder="Search YouTube Music..."
-                  icon="i-material-symbols:search-rounded"
-                  size="md"
-                  class="flex-1"
-                />
-                <UButton type="submit" size="md" variant="outline" color="neutral" :loading="loading">
-                  Find
-                </UButton>
-              </form>
-
-              <div v-if="data.candidates.length" class="space-y-1.5">
-                <button
-                  v-for="cand in data.candidates"
-                  :key="cand.video_id"
-                  type="button"
-                  class="flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
-                  :class="linkVideoId === cand.video_id ? 'border-primary bg-primary/5' : 'border-default'"
-                  @click="selectCandidate(cand)"
-                >
-                  <div class="min-w-0">
-                    <p class="truncate font-track">{{ cand.title }}</p>
-                    <p class="truncate text-xs text-muted">
-                      {{ cand.artists.join(', ') }}<span v-if="cand.album"> · {{ cand.album }}</span>
-                    </p>
-                  </div>
-                  <span class="ms-2 shrink-0 text-xs text-muted">{{ cand.video_id }}</span>
-                </button>
-              </div>
-
-              <form class="flex flex-col gap-2.5" @submit.prevent="linkSong">
-                <UFormField label="YouTube video ID" size="md">
-                  <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="md" required class="w-full" />
-                </UFormField>
-                <UFormField label="Artist" size="md">
-                  <UInput v-model="linkArtist" placeholder="Artist" size="md" required class="w-full" />
-                </UFormField>
-                <UFormField label="Title" size="md">
-                  <UInput v-model="linkTitle" placeholder="Title" size="md" required class="w-full" />
-                </UFormField>
-                <div>
-                  <UButton type="submit" size="md" :loading="busy === 'link'">
-                    Link
-                  </UButton>
-                </div>
-              </form>
-            </div>
-          </UCard>
+        <div v-if="data" class="border-b border-default">
+          <UTabs
+            v-model="activeTab"
+            :items="detailTabs"
+            :content="false"
+            variant="link"
+            color="primary"
+            size="md"
+            :ui="{
+              root: 'w-full',
+              list: 'border-b-0 -mb-px gap-1',
+              trigger: 'px-3 py-2.5 text-sm',
+            }"
+          />
         </div>
 
-        <UCard v-if="data && data.song.path">
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <h2 class="font-medium text-sm">Lyrics</h2>
-                <UBadge
-                  :color="lyricsSource ? 'primary' : 'neutral'"
-                  variant="soft"
-                >
-                  {{ lyricsSourceLabel }}
-                </UBadge>
-              </div>
-              <div class="flex items-center gap-2">
-                <UButton
-                  size="sm"
-                  variant="outline"
-                  color="neutral"
-                  icon="i-material-symbols:lyrics-outline-rounded"
-                  :loading="busy === 'lyrics-fetch'"
-                  :disabled="busy !== ''"
-                  @click="fetchLyrics"
-                >
-                  Fetch from LRCLIB
-                </UButton>
-                <UButton
-                  size="sm"
-                  color="primary"
-                  icon="i-material-symbols:save-rounded"
-                  :loading="busy === 'lyrics-save'"
-                  :disabled="!lyricsDirty || busy !== ''"
-                  @click="saveLyrics"
-                >
-                  Save
-                </UButton>
-              </div>
-            </div>
-          </template>
+        <div v-if="data && activeTab === 'overview'" class="flex flex-col gap-6">
+          <section>
+            <h2 class="mb-3 text-sm font-medium text-highlighted">Audio details</h2>
 
-          <div class="flex flex-col gap-2">
-            <UTextarea
-              v-model="lyricsDraft"
-              :rows="8"
-              autoresize
-              class="w-full"
-              placeholder="Paste plain lyrics or synced [mm:ss.xx] LRC lines, or click Fetch from LRCLIB…"
-            />
-            <p class="text-xs text-muted">
-              Synced <code>[mm:ss.xx]</code> lines save a <code>.lrc</code> sidecar and embed synced lyrics into the audio file. Leave empty and save to clear.
+            <dl
+              v-if="data.song.details.length"
+              class="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3 md:grid-cols-4"
+            >
+              <div v-for="[label, value] in data.song.details" :key="label" class="min-w-0">
+                <dt class="text-xs text-muted truncate">{{ label }}</dt>
+                <dd class="mt-0.5 text-sm font-medium tabular-nums truncate" :title="value">
+                  {{ value }}
+                </dd>
+              </div>
+            </dl>
+            <p v-else-if="!data.song.path && !trackIdent" class="text-sm text-muted">
+              No audio file details yet.
             </p>
+          </section>
+
+          <section v-if="data.song.path || trackIdent" class="border-t border-default pt-5">
+            <dl class="divide-y divide-default">
+              <div v-if="data.song.path" class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div class="min-w-0">
+                  <dt class="text-xs text-muted">Path</dt>
+                  <dd class="mt-0.5 font-mono text-sm font-medium text-highlighted break-all">
+                    {{ data.song.path }}
+                  </dd>
+                </div>
+                <UButton
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-material-symbols:content-copy-rounded"
+                  aria-label="Copy path"
+                  class="shrink-0"
+                  @click="copyText(data.song.path, 'Path')"
+                />
+              </div>
+              <div v-if="trackIdent" class="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div class="min-w-0">
+                  <dt class="text-xs text-muted">{{ trackIdentLabel }}</dt>
+                  <dd class="mt-0.5 font-mono text-sm font-medium text-highlighted truncate">
+                    {{ trackIdent }}
+                  </dd>
+                </div>
+                <UButton
+                  size="sm"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-material-symbols:content-copy-rounded"
+                  :aria-label="`Copy ${trackIdentLabel}`"
+                  class="shrink-0"
+                  @click="copyText(trackIdent, trackIdentLabel)"
+                />
+              </div>
+            </dl>
+          </section>
+        </div>
+
+        <div v-else-if="data && activeTab === 'lyrics' && data.song.path" class="flex flex-col gap-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm text-muted">
+              Source: <span class="font-medium text-highlighted">{{ lyricsSourceLabel }}</span>
+            </span>
+            <div class="flex items-center gap-2">
+              <UButton
+                size="sm"
+                variant="outline"
+                color="neutral"
+                icon="i-material-symbols:lyrics-outline-rounded"
+                :loading="busy === 'lyrics-fetch'"
+                :disabled="busy !== ''"
+                @click="fetchLyrics"
+              >
+                Fetch from LRCLIB
+              </UButton>
+              <UButton
+                size="sm"
+                color="primary"
+                icon="i-material-symbols:save-rounded"
+                :loading="busy === 'lyrics-save'"
+                :disabled="!lyricsDirty || busy !== ''"
+                @click="saveLyrics"
+              >
+                Save
+              </UButton>
+            </div>
           </div>
-        </UCard>
 
-        <UCard v-if="data">
-          <template #header>
-            <h2 class="font-medium text-sm">Download jobs</h2>
-          </template>
+          <UTextarea
+            v-model="lyricsDraft"
+            :rows="12"
+            autoresize
+            class="w-full"
+            placeholder="Paste plain lyrics or synced [mm:ss.xx] LRC lines, or click Fetch from LRCLIB…"
+          />
+          <p class="text-xs text-muted">
+            Synced <code>[mm:ss.xx]</code> lines save a <code>.lrc</code> sidecar and embed synced lyrics into the audio file. Leave empty and save to clear.
+          </p>
+        </div>
 
+        <div v-else-if="data && activeTab === 'jobs'">
           <UEmpty
             v-if="data.jobs.length === 0"
             icon="i-material-symbols:download-rounded"
@@ -816,9 +803,10 @@ onMounted(() => {
 
           <UTable v-else :data="data.jobs" :columns="jobColumns">
             <template #status-cell="{ row }">
-              <UBadge :color="jobBadgeColor(row.original.status)" variant="soft">
-                {{ row.original.status }}
-              </UBadge>
+              <StatusDot
+                :tone="jobBadgeColor(row.original.status)"
+                :label="row.original.status"
+              />
             </template>
 
             <template #line-cell="{ row }">
@@ -871,7 +859,58 @@ onMounted(() => {
               </UButton>
             </template>
           </UTable>
-        </UCard>
+        </div>
+
+        <div v-else-if="data && activeTab === 'link' && data.song.kind === 'song'" class="flex max-w-xl flex-col gap-4">
+          <form class="flex gap-2" @submit.prevent="searchCandidates">
+            <UInput
+              v-model="candidateQuery"
+              placeholder="Search YouTube Music..."
+              icon="i-material-symbols:search-rounded"
+              size="md"
+              class="flex-1"
+            />
+            <UButton type="submit" size="md" variant="outline" color="neutral" :loading="loading">
+              Find
+            </UButton>
+          </form>
+
+          <div v-if="data.candidates.length" class="space-y-1.5">
+            <button
+              v-for="cand in data.candidates"
+              :key="cand.video_id"
+              type="button"
+              class="flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-elevated"
+              :class="linkVideoId === cand.video_id ? 'border-primary bg-primary/5' : 'border-default'"
+              @click="selectCandidate(cand)"
+            >
+              <div class="min-w-0">
+                <p class="truncate font-track">{{ cand.title }}</p>
+                <p class="truncate text-xs text-muted">
+                  {{ cand.artists.join(', ') }}<span v-if="cand.album"> · {{ cand.album }}</span>
+                </p>
+              </div>
+              <span class="ms-2 shrink-0 text-xs text-muted">{{ cand.video_id }}</span>
+            </button>
+          </div>
+
+          <form class="flex flex-col gap-2.5" @submit.prevent="linkSong">
+            <UFormField label="YouTube video ID" size="md">
+              <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="md" required class="w-full" />
+            </UFormField>
+            <UFormField label="Artist" size="md">
+              <UInput v-model="linkArtist" placeholder="Artist" size="md" required class="w-full" />
+            </UFormField>
+            <UFormField label="Title" size="md">
+              <UInput v-model="linkTitle" placeholder="Title" size="md" required class="w-full" />
+            </UFormField>
+            <div>
+              <UButton type="submit" size="md" :loading="busy === 'link'">
+                Link
+              </UButton>
+            </div>
+          </form>
+        </div>
 
         <!-- Delete Confirmation Modal -->
         <UModal
