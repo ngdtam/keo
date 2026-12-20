@@ -134,3 +134,26 @@ The task isn't done until the container is running the new code and the browser 
 - **Match repo commit style:** use Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `docs:`, `test:`, `chore:`) with a concise imperative summary explaining what and why.
 - **Stage intentionally** (`git add <paths>` or `git add -p`), never blind `git add -A`. Never commit secrets or local runtime artifacts (`.env`, `keo.toml`, `secrets/`, `data/`, `music/`, `src/keo/web/ui_dist/`).
 - **Only commit and push when asked by the user.**
+
+## 9. Releases
+
+When asked to cut a release (`vX.Y.Z`):
+1. Bump `version = "X.Y.Z"` in `pyproject.toml`, commit (`chore: bump version to X.Y.Z`), and push `main`.
+2. Create an annotated tag (`git tag -a vX.Y.Z -m "Release vX.Y.Z"`) and push it (`git push origin vX.Y.Z`), which triggers `.github/workflows/publish.yml`.
+3. Publish the GitHub Release with `gh release create vX.Y.Z --title "vX.Y.Z" --notes-file <path>` (write notes in plain `/humanizer` prose — no em dashes, no sales fluff, no bold labels) so `publish.yml` preserves the custom notes instead of auto-generating them.
+
+**Release note format:**
+```markdown
+## What's Changed
+
+### <Short one-line headline.>
+
+> <1-2 sentence plain-English summary of what changed.>
+
+* <type>(<scope>): <summary> <7-char-hash>
+  * <optional sub-bullet for grouped/related changes or commit hash>
+
+**Full Changelog**: https://github.com/ngdtam/keo/compare/v<prev>...v<next>
+```
+- Include user-facing commits only (skip internal `chore(graph)` and local doc churn).
+- Leave bare 7-char commit hashes and the full compare URL so GitHub auto-renders clickable pills.
