@@ -1252,5 +1252,71 @@ def test_migrate_from_v23_adds_year_and_genre_preserving_songs(tmp_path):
     migrated._db.close()
 
 
+def test_migrate_v24_to_v25_preserves_events_and_tasks(tmp_path):
+    from keo.library import LATEST_VERSION
+
+    db = tmp_path / "keo.db"
+    lib = Library(db, tmp_path / "archive.txt")
+    with lib._db:
+        lib._db.execute("DROP TABLE events")
+        lib._db.execute(
+            "CREATE TABLE events ("
+            " id INTEGER PRIMARY KEY,"
+            " created_at TEXT NOT NULL,"
+            " song TEXT NOT NULL,"
+            " kind TEXT NOT NULL,"
+            " detail TEXT NOT NULL DEFAULT ''"
+            ")"
+        )
+        lib._db.execute(
+            "INSERT INTO events (created_at, song, kind, detail)"
+            " VALUES ('2026-12-01T00:00:00+00:00', 'A - B', 'downloaded', 'yt-dlp')"
+        )
+        lib._db.execute("DROP TABLE scheduled_tasks")
+        lib._db.execute(
+            "CREATE TABLE scheduled_tasks ("
+            " name TEXT PRIMARY KEY,"
+            " interval_hours INTEGER NOT NULL,"
+            " last_run TEXT"
+            ")"
+        )
+        lib._db.execute(
+            "INSERT INTO scheduled_tasks (name, interval_hours, last_run)"
+            " VALUES ('housekeeping', 24, '2026-12-01T00:00:00+00:00')"
+        )
+        lib._db.execute("PRAGMA user_version = 24")
+    lib._db.close()
+
+    migrated = Library(db, tmp_path / "archive.txt")
+    assert migrated.schema_version() == LATEST_VERSION
+    events, total = migrated.query_events()
+    assert total == 1
+    assert events[0].song == "A - B"
+    assert events[0].level == "info"
+    assert events[0].component == "activity"
+
+    tasks = {t.name: t for t in migrated.list_tasks()}
+    assert tasks["housekeeping"].last_run == "2026-12-01T00:00:00+00:00"
+    assert tasks["housekeeping"].last_duration_ms is None
+    assert tasks["housekeeping"].last_summary == ""
+
+    migrated.record_event("Worker", "backoff", "rate limit", level="warn", component="worker")
+    migrated.record_event("Login", "rate_limited", "127.0.0.1", level="error", component="auth")
+    filtered, ftotal = migrated.query_events(level="warn", component="worker")
+    assert ftotal == 1
+    assert filtered[0].kind == "backoff"
+
+    page1, ptotal = migrated.query_events(limit=2, offset=0)
+    page2, _ = migrated.query_events(limit=2, offset=2)
+    assert ptotal == 3
+    assert len(page1) == 2
+    assert len(page2) == 1
+
+    cleared = migrated.clear_events()
+    assert cleared == 3
+    assert migrated.query_events()[1] == 0
+    migrated._db.close()
+
+
 
 

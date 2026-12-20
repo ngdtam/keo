@@ -169,12 +169,16 @@ CREATE TABLE IF NOT EXISTS events (
     created_at TEXT NOT NULL,
     song TEXT NOT NULL,
     kind TEXT NOT NULL,
-    detail TEXT NOT NULL DEFAULT ''
+    detail TEXT NOT NULL DEFAULT '',
+    level TEXT NOT NULL DEFAULT 'info',
+    component TEXT NOT NULL DEFAULT 'activity'
 );
 CREATE TABLE IF NOT EXISTS scheduled_tasks (
     name TEXT PRIMARY KEY,
     interval_hours INTEGER NOT NULL,
-    last_run TEXT
+    last_run TEXT,
+    last_duration_ms INTEGER,
+    last_summary TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS auth_user (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -307,6 +311,8 @@ class Event:
     song: str
     kind: str
     detail: str
+    level: str = "info"
+    component: str = "activity"
 
 
 @dataclass(frozen=True)
@@ -322,6 +328,8 @@ class ScheduledTask:
     name: str
     interval_hours: int
     last_run: str | None
+    last_duration_ms: int | None = None
+    last_summary: str = ""
 
 
 @dataclass(frozen=True)
@@ -377,7 +385,7 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
     return bool(artist_norm) and f" {artist_norm} " in f" {filename_norm} "
 
 
-LATEST_VERSION = 24
+LATEST_VERSION = 25
 
 
 def _row_to_song(row: sqlite3.Row) -> Song:
@@ -811,6 +819,19 @@ class Library:
                 if "genre" not in song_columns:
                     self._db.execute("ALTER TABLE songs ADD COLUMN genre TEXT")
                 self._db.execute("PRAGMA user_version = 24")
+        if version < 25:
+            event_cols = {row[1] for row in self._db.execute("PRAGMA table_info(events)")}
+            task_cols = {row[1] for row in self._db.execute("PRAGMA table_info(scheduled_tasks)")}
+            with self._db:
+                if "level" not in event_cols:
+                    self._db.execute("ALTER TABLE events ADD COLUMN level TEXT NOT NULL DEFAULT 'info'")
+                if "component" not in event_cols:
+                    self._db.execute("ALTER TABLE events ADD COLUMN component TEXT NOT NULL DEFAULT 'activity'")
+                if "last_duration_ms" not in task_cols:
+                    self._db.execute("ALTER TABLE scheduled_tasks ADD COLUMN last_duration_ms INTEGER")
+                if "last_summary" not in task_cols:
+                    self._db.execute("ALTER TABLE scheduled_tasks ADD COLUMN last_summary TEXT NOT NULL DEFAULT ''")
+                self._db.execute("PRAGMA user_version = 25")
         self._ensure_indexes_and_triggers()
 
     def _merge_unlinked_album_tracks(self) -> int:
@@ -2063,20 +2084,66 @@ class Library:
 
     # Activity events
 
-    def record_event(self, song: str, kind: str, detail: str = "") -> None:
+    def record_event(
+        self,
+        song: str,
+        kind: str,
+        detail: str = "",
+        *,
+        level: str = "info",
+        component: str = "activity",
+    ) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "INSERT INTO events (created_at, song, kind, detail) VALUES (?, ?, ?, ?)",
-                (_now(), song, kind, detail),
+                "INSERT INTO events (created_at, song, kind, detail, level, component)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (_now(), song, kind, detail, level, component),
             )
 
     def list_events(self, limit: int = 200) -> list[Event]:
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, created_at, song, kind, detail FROM events ORDER BY id DESC LIMIT ?",
+                "SELECT id, created_at, song, kind, detail, level, component"
+                " FROM events ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [Event(**dict(row)) for row in rows]
+
+    def query_events(
+        self,
+        *,
+        level: str = "all",
+        component: str = "all",
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[Event], int]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if level and level != "all":
+            clauses.append("level = ?")
+            params.append(level)
+        if component and component != "all":
+            clauses.append("component = ?")
+            params.append(component)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._lock:
+            total = int(
+                self._db.execute(f"SELECT COUNT(*) FROM events{where}", params).fetchone()[0]
+            )
+            rows = self._db.execute(
+                f"SELECT id, created_at, song, kind, detail, level, component"
+                f" FROM events{where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                [*params, limit, offset],
+            ).fetchall()
+        return [Event(**dict(row)) for row in rows], total
+
+    def clear_events(self) -> int:
+        with self._lock, self._db:
+            return self._db.execute("DELETE FROM events").rowcount
+
+    def schema_version(self) -> int:
+        with self._lock:
+            return int(self._db.execute("PRAGMA user_version").fetchone()[0])
 
     def housekeep(
         self,
@@ -2169,15 +2236,24 @@ class Library:
             ).fetchall()
         return [HeardCount(**dict(row)) for row in rows]
 
-    def record_task_run(self, name: str, interval_hours: int) -> None:
+    def record_task_run(
+        self,
+        name: str,
+        interval_hours: int,
+        *,
+        duration_ms: int | None = None,
+        summary: str = "",
+    ) -> None:
         with self._lock, self._db:
             self._db.execute(
-                "INSERT INTO scheduled_tasks (name, interval_hours, last_run)"
-                " VALUES (?, ?, ?)"
+                "INSERT INTO scheduled_tasks (name, interval_hours, last_run, last_duration_ms, last_summary)"
+                " VALUES (?, ?, ?, ?, ?)"
                 " ON CONFLICT(name) DO UPDATE SET"
                 " interval_hours = excluded.interval_hours,"
-                " last_run = excluded.last_run",
-                (name, interval_hours, _now()),
+                " last_run = excluded.last_run,"
+                " last_duration_ms = excluded.last_duration_ms,"
+                " last_summary = excluded.last_summary",
+                (name, interval_hours, _now(), duration_ms, summary),
             )
 
     def list_tasks(self) -> list[ScheduledTask]:
@@ -2192,8 +2268,16 @@ class Library:
         ]
         with self._lock:
             rows = {
-                row["name"]: ScheduledTask(row["name"], row["interval_hours"], row["last_run"])
-                for row in self._db.execute("SELECT name, interval_hours, last_run FROM scheduled_tasks")
+                row["name"]: ScheduledTask(
+                    row["name"],
+                    row["interval_hours"],
+                    row["last_run"],
+                    row["last_duration_ms"],
+                    row["last_summary"] or "",
+                )
+                for row in self._db.execute(
+                    "SELECT name, interval_hours, last_run, last_duration_ms, last_summary FROM scheduled_tasks"
+                )
             }
         return [
             rows.get(name, ScheduledTask(name, hours, None))

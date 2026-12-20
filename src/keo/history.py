@@ -109,6 +109,7 @@ def run_pull(
         except CatalogError as exc:
             log.warning("History pull failed: %s", exc)
             library.record_pull(started_at, "failed", str(exc), [])
+            library.record_event("History pull", "pull_failed", str(exc), level="warn", component="scheduler")
             return None
         pull_id = library.record_pull(started_at, "ok", None, items)
         recent = library.count_recent(pull_id)

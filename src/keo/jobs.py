@@ -184,6 +184,7 @@ class Worker:
             delay = BACKOFF_STEPS[min(self._backoff_failures - 1, len(BACKOFF_STEPS) - 1)]
             self._backoff_until = self._mono_clock() + delay
             self._backoff_reason = "rate limit or refused cookie"
+            self._library.record_event("Worker", "backoff", self._backoff_reason, level="warn", component="worker")
 
     def _reset_backoff(self) -> None:
         self._backoff_failures = 0

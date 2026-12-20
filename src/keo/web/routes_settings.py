@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Annotated
+from datetime import datetime, timedelta, timezone
+import time
+from typing import Annotated, Any
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -34,6 +35,7 @@ from keo.replaygain import backfill_replaygain
 from keo.scan import scan
 from keo.system import (
     backup_data,
+    backup_zip,
     check_package_updates,
     last_backup_date,
     run_health_checks,
@@ -240,7 +242,71 @@ def _check_updates(services):
     return services.package_updates
 
 
-def _run_scheduled_task(services, name: str) -> None:
+TASK_META: dict[str, dict[str, str]] = {
+    "history_pull": {
+        "label": "History Pull",
+        "description": "Fetch recent YouTube Music plays and add qualifying tracks to Review.",
+    },
+    "library_scan": {
+        "label": "Library Scan",
+        "description": "Walk the music folder and refresh cached metadata in SQLite.",
+    },
+    "housekeeping": {
+        "label": "Housekeeping",
+        "description": "Prune old history pulls, events, finished jobs, expired sessions, and orphan covers.",
+    },
+    "recycle_sweep": {
+        "label": "Trash Sweep",
+        "description": "Delete recycled audio files older than the retention window.",
+    },
+    "backup": {
+        "label": "Backup",
+        "description": "Create a snapshot of keo.db and keo.toml in data/backups/.",
+    },
+    "search_reindex": {
+        "label": "Search Reindex",
+        "description": "Rebuild the FTS5 full-text search index over library tracks.",
+    },
+    "replaygain_backfill": {
+        "label": "ReplayGain Backfill",
+        "description": "Measure and tag loudness for on-disk tracks missing ReplayGain metadata.",
+    },
+}
+
+
+def format_tasks_payload(services) -> list[dict[str, Any]]:
+    with services.tasks_lock:
+        running = set(services.running_tasks)
+    items: list[dict[str, Any]] = []
+    for task in services.library.list_tasks():
+        meta = TASK_META.get(task.name, {"label": task.name, "description": ""})
+        next_run: str | None = None
+        if task.last_run:
+            try:
+                dt = datetime.fromisoformat(task.last_run)
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                next_run = (dt + timedelta(hours=task.interval_hours)).isoformat(timespec="seconds")
+            except ValueError:
+                next_run = None
+        items.append(
+            {
+                "name": task.name,
+                "label": meta["label"],
+                "description": meta["description"],
+                "interval_hours": task.interval_hours,
+                "last_run": task.last_run,
+                "last_duration_ms": task.last_duration_ms,
+                "last_summary": task.last_summary,
+                "next_run": next_run,
+                "running": task.name in running,
+            }
+        )
+    return items
+
+
+def _execute_task(services, name: str) -> None:
+    started = time.monotonic()
     if name == "history_pull":
         pull_id = run_pull(
             catalog=services.catalog,
@@ -251,34 +317,97 @@ def _run_scheduled_task(services, name: str) -> None:
             now=datetime.now(ZoneInfo(services.timezone)),
             progress=services.history_progress,
         )
+        duration_ms = int((time.monotonic() - started) * 1000)
         if pull_id is not None:
-            services.library.record_task_run("history_pull", 24)
+            services.library.record_task_run(
+                "history_pull", 24, duration_ms=duration_ms, summary="History pull completed"
+            )
     elif name == "library_scan":
+        summary = "No music folder configured"
         if services.music_dir is not None:
-            scan(services.music_dir, services.library)
-        services.library.record_task_run("library_scan", 24)
+            res = scan(services.music_dir, services.library)
+            if isinstance(res, dict):
+                summary = f"Scanned {res.get('scanned', 0)} file(s)"
+            else:
+                summary = "Library scan completed"
+        duration_ms = int((time.monotonic() - started) * 1000)
+        services.library.record_task_run("library_scan", 24, duration_ms=duration_ms, summary=summary)
     elif name == "recycle_sweep":
+        summary = "No music folder configured"
         if services.music_dir is not None:
-            cleanup_recycle(services.music_dir, services.recycle_days, library=services.library)
-        services.library.record_task_run("recycle_sweep", 24)
+            removed = cleanup_recycle(services.music_dir, services.recycle_days, library=services.library)
+            count = len(removed) if isinstance(removed, (list, tuple, set)) else (removed if isinstance(removed, int) else 0)
+            summary = f"Removed {count} expired file(s)"
+        duration_ms = int((time.monotonic() - started) * 1000)
+        services.library.record_task_run("recycle_sweep", 24, duration_ms=duration_ms, summary=summary)
     elif name == "housekeeping":
-        services.library.housekeep()
+        pulls_del, jobs_del = services.library.housekeep()
+        covers_del = 0
         if services.data_dir is not None:
-            services.library.gc_covers(services.data_dir / "covers")
-        services.library.record_task_run("housekeeping", 24)
+            res = services.library.gc_covers(services.data_dir / "covers")
+            if isinstance(res, int):
+                covers_del = res
+        duration_ms = int((time.monotonic() - started) * 1000)
+        summary = f"Pruned {pulls_del} pull(s), {jobs_del} job(s), {covers_del} cover(s)"
+        services.library.record_task_run("housekeeping", 24, duration_ms=duration_ms, summary=summary)
     elif name == "backup":
+        summary = "No data folder configured"
         if services.data_dir is not None:
-            backup_data(services.data_dir, services.config_path)
-        services.library.record_task_run("backup", 168)
+            dest = backup_zip(services.data_dir, services.config_path, trigger="scheduled")
+            summary = f"Saved {dest.name}"
+        duration_ms = int((time.monotonic() - started) * 1000)
+        services.library.record_task_run("backup", 168, duration_ms=duration_ms, summary=summary)
     elif name == "search_reindex":
         services.library.rebuild_search_index()
-        services.library.record_task_run("search_reindex", 168)
+        duration_ms = int((time.monotonic() - started) * 1000)
+        services.library.record_task_run(
+            "search_reindex", 168, duration_ms=duration_ms, summary="Search index rebuilt"
+        )
     elif name == "replaygain_backfill":
-        def _run_rg_backfill() -> None:
-            if services.music_dir is not None:
-                backfill_replaygain(services.music_dir, services.library)
-            services.library.record_task_run("replaygain_backfill", 168)
-
-        services.run_later(_run_rg_backfill)
+        summary = "No music folder configured"
+        if services.music_dir is not None:
+            res = backfill_replaygain(services.music_dir, services.library)
+            if isinstance(res, int):
+                summary = f"Tagged {res} track(s)"
+            else:
+                summary = "ReplayGain backfill completed"
+        duration_ms = int((time.monotonic() - started) * 1000)
+        services.library.record_task_run(
+            "replaygain_backfill", 168, duration_ms=duration_ms, summary=summary
+        )
     else:
         raise HTTPException(status_code=404, detail="Unknown task")
+
+
+def start_task_async(services, name: str) -> bool:
+    """Start a scheduled task in the background. Returns True if already running."""
+    if name not in TASK_META:
+        raise HTTPException(status_code=404, detail="Unknown task")
+    with services.tasks_lock:
+        if name in services.running_tasks:
+            return True
+        services.running_tasks.add(name)
+
+    def _runner() -> None:
+        try:
+            _execute_task(services, name)
+        except Exception as exc:
+            label = TASK_META.get(name, {}).get("label", name)
+            services.library.record_event(
+                label, "task_failed", str(exc)[:300], level="error", component="scheduler"
+            )
+        finally:
+            with services.tasks_lock:
+                services.running_tasks.discard(name)
+
+    services.run_later(_runner)
+    return False
+
+
+def _run_scheduled_task(services, name: str) -> None:
+    if name not in TASK_META:
+        raise HTTPException(status_code=404, detail="Unknown task")
+    if name == "replaygain_backfill":
+        start_task_async(services, name)
+        return
+    _execute_task(services, name)

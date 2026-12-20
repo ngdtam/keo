@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -28,6 +29,7 @@ from keo.match import (
     titles_subsequence_match,
 )
 from keo.records import SongRow
+from keo.system import run_health_checks_structured
 from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
 
 def _sidebar_status(request: Request) -> dict[str, Any]:
@@ -37,17 +39,27 @@ def _sidebar_status(request: Request) -> dict[str, Any]:
             "nav_review_count": 0,
             "nav_active_jobs_count": 0,
             "nav_settings_warn": False,
+            "nav_health_count": 0,
+            "nav_health_level": "ok",
             "username": "",
         }
     review_count = services.library.count_review()
     active_jobs_count = services.library.count_active_jobs()
     backoff = services.worker.backoff_status()
     warn = bool(backoff.get("active")) or services.ytm_auth is None
+    issues = run_health_checks_structured(services)
+    health_level = (
+        "error" if any(i["level"] == "error" for i in issues)
+        else "warn" if issues
+        else "ok"
+    )
     auth_user = services.library.get_auth_user()
     return {
         "nav_review_count": review_count,
         "nav_active_jobs_count": active_jobs_count,
         "nav_settings_warn": warn,
+        "nav_health_count": len(issues),
+        "nav_health_level": health_level,
         "username": auth_user.username if auth_user else "admin",
     }
 
@@ -80,6 +92,10 @@ class Services:
     charts_country: str = "VN"
     history_progress: HistoryProgress = field(default_factory=HistoryProgress)
     deezer: Deezer = field(default_factory=Deezer)
+    started_at: float = field(default_factory=time.time)
+    running_tasks: set[str] = field(default_factory=set)
+    tasks_lock: threading.Lock = field(default_factory=threading.Lock)
+    app_update: tuple[str, str | None, bool, str | None] | None = None
 
 
 class LoginRequired(Exception):

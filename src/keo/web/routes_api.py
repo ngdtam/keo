@@ -6,15 +6,18 @@ import asyncio
 from collections import OrderedDict
 from dataclasses import asdict, is_dataclass
 from datetime import date, datetime
+import io
 import json
+import logging
 import os
 from pathlib import Path
 import tempfile
 import time
 from typing import Any
+import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 import ytmusicapi
 from ytmusicapi.exceptions import YTMusicError
@@ -26,7 +29,22 @@ from keo.match import edition_flags
 from keo.notify import trigger_media_refresh
 from keo.recycle import list_recycle
 from keo.scan import refresh_song_cache
-from keo.system import _pkg_version, run_health_checks
+from keo.system import (
+    _pkg_version,
+    about_info,
+    backup_zip,
+    check_app_update,
+    clear_log_files,
+    delete_backup,
+    disk_space_info,
+    last_backup_date,
+    list_backups,
+    list_log_files,
+    resolve_backup_entry,
+    resolve_log_file,
+    run_health_checks,
+    run_health_checks_structured,
+)
 from keo.youtube_dl import fetch_lrclib_lyrics, read_audio_duration, read_lyrics, save_lyrics
 from keo.web.auth import (
     COOKIE_MAX_AGE,
@@ -74,6 +92,8 @@ from keo.web.routes_settings import (
     _run_scheduled_task,
     _save_cookie_bytes,
     _save_integrations_setting,
+    format_tasks_payload,
+    start_task_async,
 )
 
 router = APIRouter()
@@ -279,6 +299,13 @@ def api_login(request: Request, body: LoginRequest, response: Response):
         if recent_ip:
             failures[ip_key] = recent_ip
             failures.move_to_end(ip_key)
+        services.library.record_event(
+            "Login",
+            "rate_limited",
+            f"{client_ip} ({body.username})",
+            level="warn",
+            component="auth",
+        )
         raise HTTPException(
             status_code=429,
             detail="Too many failed login attempts. Try again in a minute.",
@@ -1012,3 +1039,203 @@ def api_check_updates(request: Request):
             for pkg, (cur, latest, outdated) in updates.items()
         ],
     }
+
+
+@router.get("/api/system/diagnostics", **API, tags=["System"])
+def api_system_diagnostics(request: Request):
+    services = get_services(request)
+    return {
+        "health_issues": run_health_checks_structured(services),
+        "health_checks": run_health_checks(services),
+        "disk_space": disk_space_info(services),
+        "about": about_info(services),
+    }
+
+
+@router.post("/api/system/check-updates", **API, tags=["System"])
+def api_system_check_updates(request: Request):
+    services = get_services(request)
+    updates = _check_updates(services)
+    app_update = check_app_update()
+    services.app_update = app_update
+    installed, latest, outdated, release_url = app_update
+    return {
+        "ok": True,
+        "app_update": {
+            "installed": installed,
+            "latest": latest,
+            "update_available": outdated,
+            "release_url": release_url,
+        },
+        "updates": [
+            {
+                "package": pkg,
+                "installed": cur,
+                "latest": lat,
+                "update_available": out,
+            }
+            for pkg, (cur, lat, out) in updates.items()
+        ],
+        "about": about_info(services),
+    }
+
+
+@router.get("/api/system/tasks", **API, tags=["System"])
+def api_system_tasks(request: Request):
+    return {"tasks": format_tasks_payload(get_services(request))}
+
+
+@router.post("/api/system/tasks/{name}/run", **API, tags=["System"])
+def api_system_run_task(request: Request, name: str):
+    already_running = start_task_async(get_services(request), name)
+    return {"ok": True, "task": name, "running": True, "already_running": already_running}
+
+
+@router.get("/api/system/backups", **API, tags=["System"])
+def api_system_backups(request: Request):
+    services = get_services(request)
+    if services.data_dir is None:
+        return {"backups": [], "last_backup": None}
+    last = last_backup_date(services.data_dir)
+    return {
+        "backups": list_backups(services.data_dir),
+        "last_backup": last.isoformat() if last else None,
+    }
+
+
+@router.post("/api/system/backups", **API, tags=["System"])
+def api_system_create_backup(request: Request):
+    services = get_services(request)
+    if services.data_dir is None:
+        raise HTTPException(status_code=400, detail="Kéo has no data directory.")
+    started = time.monotonic()
+    dest = backup_zip(services.data_dir, services.config_path, trigger="manual")
+    duration_ms = int((time.monotonic() - started) * 1000)
+    services.library.record_task_run(
+        "backup", 168, duration_ms=duration_ms, summary=f"Saved {dest.name}"
+    )
+    last = last_backup_date(services.data_dir)
+    return {
+        "ok": True,
+        "backup": dest.name,
+        "backups": list_backups(services.data_dir),
+        "last_backup": last.isoformat() if last else None,
+    }
+
+
+@router.get("/api/system/backups/{name}/download", **API, tags=["System"])
+def api_system_download_backup(request: Request, name: str):
+    services = get_services(request)
+    if services.data_dir is None:
+        raise HTTPException(status_code=404, detail="Backup not found")
+    try:
+        target = resolve_backup_entry(services.data_dir, name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if target.is_file():
+        return FileResponse(target, media_type="application/zip", filename=target.name)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for child in target.rglob("*"):
+            if child.is_file():
+                zf.write(child, arcname=str(child.relative_to(target)))
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="keo_backup_{target.name}.zip"'},
+    )
+
+
+@router.delete("/api/system/backups/{name}", **API, tags=["System"])
+def api_system_delete_backup(request: Request, name: str):
+    services = get_services(request)
+    if services.data_dir is None:
+        raise HTTPException(status_code=404, detail="Backup not found")
+    try:
+        delete_backup(services.data_dir, name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@router.get("/api/system/events", **API, tags=["System"])
+def api_system_events(
+    request: Request,
+    level: str = "all",
+    component: str = "all",
+    page: int = 1,
+    page_size: int = 50,
+):
+    services = get_services(request)
+    safe_page = max(1, page)
+    safe_size = max(10, min(200, page_size))
+    offset = (safe_page - 1) * safe_size
+    rows, total = services.library.query_events(
+        level=level.strip().lower() or "all",
+        component=component.strip().lower() or "all",
+        limit=safe_size,
+        offset=offset,
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "time": row.created_at,
+                "song": row.song,
+                "kind": row.kind,
+                "detail": row.detail,
+                "level": row.level,
+                "component": row.component,
+            }
+            for row in rows
+        ],
+        "total": total,
+        "page": safe_page,
+        "page_size": safe_size,
+    }
+
+
+@router.delete("/api/system/events", **API, tags=["System"])
+def api_system_clear_events(request: Request):
+    cleared = get_services(request).library.clear_events()
+    return {"ok": True, "cleared": cleared}
+
+
+@router.get("/api/system/logs", **API, tags=["System"])
+def api_system_logs(request: Request):
+    services = get_services(request)
+    log_dir = str(services.data_dir / "logs") if services.data_dir is not None else ""
+    files = list_log_files(services.data_dir) if services.data_dir is not None else []
+    return {
+        "log_dir": log_dir,
+        "level": logging.getLevelName(logging.getLogger().getEffectiveLevel()),
+        "files": files,
+    }
+
+
+@router.get("/api/system/logs/{name}/download", **API, tags=["System"])
+def api_system_download_log(request: Request, name: str):
+    services = get_services(request)
+    if services.data_dir is None:
+        raise HTTPException(status_code=404, detail="Log file not found")
+    try:
+        target = resolve_log_file(services.data_dir, name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(target, media_type="text/plain", filename=target.name)
+
+
+@router.delete("/api/system/logs", **API, tags=["System"])
+def api_system_clear_logs(request: Request):
+    services = get_services(request)
+    if services.data_dir is None:
+        return {"ok": True, "cleared": 0}
+    cleared = clear_log_files(services.data_dir)
+    return {"ok": True, "cleared": cleared}

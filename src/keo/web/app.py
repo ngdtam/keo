@@ -55,6 +55,12 @@ SPA_ROUTES = (
     "/settings/connections",
     "/settings/system",
     "/settings/security",
+    "/system",
+    "/system/status",
+    "/system/tasks",
+    "/system/backups",
+    "/system/events",
+    "/system/logs",
 )
 
 
@@ -144,7 +150,7 @@ def create_app(
                 and not is_authorized(request, services)
             ):
                 return RedirectResponse("/login", status_code=303)
-            return FileResponse(index_html)
+            return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
 
         for path in SPA_ROUTES:
             app.get(path, include_in_schema=False)(spa_index)

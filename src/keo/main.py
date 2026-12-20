@@ -20,6 +20,7 @@ from keo.history import Scheduler
 from keo.jobs import Worker
 from keo.library import Library
 from keo.notify import send_notification, trigger_media_refresh
+from keo.system import setup_file_logging
 from keo.web import Services, create_app
 
 
@@ -30,6 +31,7 @@ def build_app() -> FastAPI:
     except ConfigError as exc:
         sys.exit(f"Kéo cannot start: {exc}")
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    setup_file_logging(settings.data_dir)
     library = Library(settings.data_dir / "keo.db")
     library.requeue_running()
     spotdl = DownloadConfig(settings.spotdl)
