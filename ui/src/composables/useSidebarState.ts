@@ -5,6 +5,8 @@ interface SidebarDashboard {
   nav_review_count?: number
   nav_active_jobs_count?: number
   nav_settings_warn?: boolean
+  nav_health_count?: number
+  nav_health_level?: 'ok' | 'warn' | 'error'
   username?: string
   latest_job_sig?: string
 }
@@ -12,6 +14,8 @@ interface SidebarDashboard {
 const reviewCount = ref(0)
 const activeJobsCount = ref(0)
 const settingsWarn = ref(false)
+const healthCount = ref(0)
+const healthLevel = ref<'ok' | 'warn' | 'error'>('ok')
 const username = ref('')
 const jobsVersion = ref(0)
 const sseConnected = ref(false)
@@ -53,6 +57,8 @@ function connectEvents() {
       reviewCount.value = nextReview
       activeJobsCount.value = nextActive
       settingsWarn.value = Boolean(data.nav_settings_warn)
+      healthCount.value = data.nav_health_count ?? 0
+      healthLevel.value = data.nav_health_level ?? 'ok'
       if (data.username) username.value = data.username
       if (lastJobSig !== null && nextSig !== lastJobSig) {
         jobsVersion.value += 1
@@ -82,6 +88,8 @@ export function useSidebarState() {
       reviewCount.value = data.nav_review_count ?? 0
       activeJobsCount.value = data.nav_active_jobs_count ?? 0
       settingsWarn.value = Boolean(data.nav_settings_warn)
+      healthCount.value = data.nav_health_count ?? 0
+      healthLevel.value = data.nav_health_level ?? 'ok'
       if (data.username) username.value = data.username
     } catch {
       // 401 redirects to /login; other errors leave prior badge state
@@ -100,6 +108,8 @@ export function useSidebarState() {
     reviewCount,
     activeJobsCount,
     settingsWarn,
+    healthCount,
+    healthLevel,
     username,
     jobsVersion,
     sseConnected,

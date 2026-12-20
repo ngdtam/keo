@@ -18,12 +18,6 @@ interface SettingGroup {
   choices: SettingChoice[]
 }
 
-interface ScheduledTask {
-  name: string
-  interval_hours: number
-  last_run: string | null
-}
-
 interface SettingsResponse {
   auth_error: string
   gaps: string[]
@@ -31,9 +25,6 @@ interface SettingsResponse {
   backoff_line: string
   notify_url: string
   media_refresh_url: string
-  health_checks: [string, string][]
-  last_backup: string | null
-  tasks: ScheduledTask[]
   warnings: string[]
   groups: SettingGroup[]
   error: string | null
@@ -43,14 +34,14 @@ interface SettingsResponse {
   api_key: string
 }
 
-type SettingsSection = 'general' | 'connections' | 'system' | 'security'
+type SettingsSection = 'general' | 'connections' | 'security'
 
 const route = useRoute()
 const toast = useToast()
 
 const activeSection = computed<SettingsSection>(() => {
   const sec = route.meta.section
-  if (sec === 'connections' || sec === 'system' || sec === 'security') return sec
+  if (sec === 'connections' || sec === 'security') return sec
   return 'general'
 })
 
@@ -66,11 +57,6 @@ const settingsNav = computed<NavigationMenuItem[][]>(() => [
       label: 'Connections',
       icon: 'i-material-symbols:cable-rounded',
       to: '/settings/connections',
-    },
-    {
-      label: 'System',
-      icon: 'i-material-symbols:memory-outline-rounded',
-      to: '/settings/system',
     },
     {
       label: 'Security',
@@ -115,13 +101,6 @@ const recycleGroup = computed(() =>
   (data.value?.groups ?? []).find((g) => g.choices[0]?.name === 'recycle_days'),
 )
 
-function healthColor(level: string): 'error' | 'warning' | 'success' | 'neutral' {
-  if (level === 'error') return 'error'
-  if (level === 'warn' || level === 'warning') return 'warning'
-  if (level === 'ok') return 'success'
-  return 'neutral'
-}
-
 function showError(err: unknown, fallback: string) {
   toast.add({
     title: err instanceof Error ? err.message : fallback,
@@ -156,19 +135,6 @@ async function runAction(
   try {
     await apiPostJson(url, body)
     if (msg) toast.add({ title: msg, color: 'success' })
-    await loadSettings()
-  } catch (err) {
-    showError(err, 'Request failed')
-  } finally {
-    busy.value = ''
-  }
-}
-
-async function runJsonTask(taskName: string) {
-  busy.value = `task:${taskName}`
-  try {
-    await apiPostJson(`/api/settings/tasks/${encodeURIComponent(taskName)}/run`)
-    toast.add({ title: `Ran ${taskName}`, color: 'success' })
     await loadSettings()
   } catch (err) {
     showError(err, 'Request failed')
@@ -351,7 +317,7 @@ onMounted(loadSettings)
 
     <template #body>
       <div class="flex flex-col gap-6 max-w-3xl w-full mx-auto py-2">
-        <UAlert v-if="error" color="error" variant="subtle" :description="error" />
+        <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
         <div v-if="loading && !data" class="flex flex-col gap-4">
           <UCard v-for="n in 2" :key="n">
@@ -463,27 +429,27 @@ onMounted(loadSettings)
                 <UAlert
                   v-if="data.auth_error"
                   color="error"
-                  variant="subtle"
+                  variant="soft"
                   :description="data.auth_error"
                 />
                 <UAlert
                   v-for="gap in data.gaps"
                   :key="gap"
                   color="warning"
-                  variant="subtle"
+                  variant="soft"
                   :description="gap"
                 />
                 <UAlert
                   v-for="warn in data.warnings"
                   :key="warn"
                   color="warning"
-                  variant="subtle"
+                  variant="soft"
                   :description="warn"
                 />
                 <UAlert
                   v-if="data.backoff_line"
                   color="warning"
-                  variant="subtle"
+                  variant="soft"
                   :description="data.backoff_line"
                 />
 
@@ -679,101 +645,6 @@ onMounted(loadSettings)
                   </UButton>
                 </div>
               </form>
-            </UCard>
-          </template>
-
-          <!-- System -->
-          <template v-else-if="activeSection === 'system'">
-            <div>
-              <h2 class="text-base font-semibold text-highlighted">System &amp; Maintenance</h2>
-              <p class="text-sm text-muted">
-                Inspect health checks, trigger backups or package update checks, and run scheduled jobs.
-              </p>
-            </div>
-
-            <UCard>
-              <template #header>
-                <span class="font-medium text-sm">Health &amp; Diagnostics</span>
-              </template>
-
-              <div class="flex flex-col gap-3">
-                <div v-if="data.health_checks.length > 0" class="flex flex-col gap-2">
-                  <UAlert
-                    v-for="([level, msg], idx) in data.health_checks"
-                    :key="idx"
-                    :color="healthColor(level)"
-                    variant="subtle"
-                    :description="msg"
-                  />
-                </div>
-                <p v-else class="text-xs text-muted">No health warnings reported.</p>
-              </div>
-            </UCard>
-
-            <UCard>
-              <template #header>
-                <span class="font-medium text-sm">Backups &amp; Updates</span>
-              </template>
-
-              <div class="flex flex-col gap-3">
-                <p class="text-xs text-muted tabular-nums">
-                  Last backup: {{ data.last_backup ?? 'Never' }}
-                </p>
-
-                <div class="flex flex-wrap items-center gap-2">
-                  <UButton
-                    size="sm"
-                    color="neutral"
-                    variant="outline"
-                    :loading="busy === 'backup'"
-                    @click="runAction('backup', '/api/settings/backup', undefined, 'Backup created')"
-                  >
-                    Run backup now
-                  </UButton>
-                  <UButton
-                    size="sm"
-                    color="neutral"
-                    variant="outline"
-                    :loading="busy === 'updates'"
-                    @click="runAction('updates', '/api/settings/check-updates', undefined, 'Checked for updates')"
-                  >
-                    Check yt-dlp updates
-                  </UButton>
-                </div>
-              </div>
-            </UCard>
-
-            <UCard>
-              <template #header>
-                <span class="font-medium text-sm">Scheduled tasks</span>
-              </template>
-
-              <p v-if="data.tasks.length === 0" class="text-xs text-muted">
-                No scheduled tasks recorded.
-              </p>
-              <div v-else class="divide-y divide-default">
-                <div
-                  v-for="task in data.tasks"
-                  :key="task.name"
-                  class="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <p class="text-sm font-medium">{{ task.name }}</p>
-                    <p class="text-xs text-muted tabular-nums">
-                      Every {{ task.interval_hours }}h · Last run: {{ task.last_run ?? 'Never' }}
-                    </p>
-                  </div>
-                  <UButton
-                    size="sm"
-                    color="neutral"
-                    variant="outline"
-                    :loading="busy === `task:${task.name}`"
-                    @click="runJsonTask(task.name)"
-                  >
-                    Run now
-                  </UButton>
-                </div>
-              </div>
             </UCard>
           </template>
 

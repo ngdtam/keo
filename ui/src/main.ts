@@ -27,8 +27,14 @@ const router = createRouter({
     { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'general' } },
     { path: '/settings/general', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'general' } },
     { path: '/settings/connections', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'connections' } },
-    { path: '/settings/system', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'system' } },
+    { path: '/settings/system', redirect: '/system/status' },
     { path: '/settings/security', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'security' } },
+    { path: '/system', redirect: '/system/status' },
+    { path: '/system/status', component: () => import('./pages/SystemPage.vue'), meta: { section: 'status' } },
+    { path: '/system/tasks', component: () => import('./pages/SystemPage.vue'), meta: { section: 'tasks' } },
+    { path: '/system/backups', component: () => import('./pages/SystemPage.vue'), meta: { section: 'backups' } },
+    { path: '/system/events', component: () => import('./pages/SystemPage.vue'), meta: { section: 'events' } },
+    { path: '/system/logs', component: () => import('./pages/SystemPage.vue'), meta: { section: 'logs' } },
   ],
 })
 

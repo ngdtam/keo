@@ -16,6 +16,8 @@ const {
   reviewCount,
   activeJobsCount,
   settingsWarn,
+  healthCount,
+  healthLevel,
   username,
   searchOpen,
   openSearch,
@@ -82,13 +84,39 @@ const navItems = computed<NavigationMenuItem[]>(() => [
     label: 'Settings',
     icon: 'i-material-symbols:settings-outline-rounded',
     to: '/settings/general',
-    defaultOpen: true,
+    active: route.path.startsWith('/settings'),
+    defaultOpen: route.path.startsWith('/settings'),
     badge: settingsWarn.value ? { label: '!', color: 'warning' } : undefined,
     children: [
       { label: 'General', to: '/settings/general', active: route.path === '/settings' || route.path === '/settings/general' },
       { label: 'Connections', to: '/settings/connections' },
-      { label: 'System', to: '/settings/system' },
       { label: 'Security', to: '/settings/security' },
+    ],
+  },
+  {
+    label: 'System',
+    icon: 'i-material-symbols:dns-outline-rounded',
+    to: '/system/status',
+    active: route.path.startsWith('/system'),
+    defaultOpen: route.path.startsWith('/system'),
+    badge:
+      healthCount.value > 0
+        ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning' }
+        : undefined,
+    children: [
+      {
+        label: 'Status',
+        to: '/system/status',
+        active: route.path === '/system' || route.path === '/system/status',
+        badge:
+          healthCount.value > 0
+            ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning' }
+            : undefined,
+      },
+      { label: 'Tasks', to: '/system/tasks' },
+      { label: 'Backups', to: '/system/backups' },
+      { label: 'Events', to: '/system/events' },
+      { label: 'Logs', to: '/system/logs' },
     ],
   },
 ])
@@ -229,7 +257,11 @@ async function signOut() {
         </template>
       </UDashboardSidebar>
 
-      <RouterView />
+      <RouterView v-slot="{ Component }">
+        <Transition name="keo-fade" mode="out-in">
+          <component :is="Component" />
+        </Transition>
+      </RouterView>
 
       <UButton
         color="primary"
