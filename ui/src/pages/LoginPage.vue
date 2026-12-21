@@ -78,7 +78,7 @@ async function onSubmit() {
         </UButton>
         <div class="flex justify-center">
           <a
-            href="https://github.com/ngdtam/keo/blob/main/docs/README.md#resetting-your-password"
+            href="https://keo-1.gitbook.io/keo-docs/security#resetting-your-password"
             target="_blank"
             rel="noreferrer"
             class="text-xs text-muted hover:underline"
