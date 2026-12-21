@@ -12,9 +12,11 @@ secrets/
 ._*
 .context/compound-engineering/
 docs/project-overview.md
+docs/decisions/
 docs/plans/
 docs/solutions/
 docs/superpowers/
+graphify-out/
 .worktrees/
 node_modules/
 test-results/
