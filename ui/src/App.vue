@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { apiPostJson } from './api'
 import { useSidebarState } from './composables/useSidebarState'
 import GlobalSearchModal from './components/GlobalSearchModal.vue'
 import KeoLogo from './components/KeoLogo.vue'
+import LaunchSplash from './components/LaunchSplash.vue'
 
 type AppearanceMode = 'system' | 'light' | 'dark'
 const COLOR_SCHEME_KEY = 'vueuse-color-scheme'
@@ -36,14 +37,14 @@ function applyAppearance(mode: AppearanceMode) {
   document.documentElement.classList.toggle('dark', isDark)
 }
 
-onMounted(() => {
+if (typeof window !== 'undefined') {
   const saved = localStorage.getItem(COLOR_SCHEME_KEY)
   if (saved === 'light' || saved === 'dark') {
     applyAppearance(saved)
   } else {
     applyAppearance('system')
   }
-})
+}
 
 const isAuthScreen = computed(() => route.path === '/login' || route.path === '/setup')
 
@@ -195,6 +196,7 @@ async function signOut() {
 
 <template>
   <UApp>
+    <LaunchSplash />
     <RouterView v-if="isAuthScreen" />
 
     <UDashboardGroup v-else>

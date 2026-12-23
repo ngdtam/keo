@@ -7,6 +7,7 @@ export interface Props {
   monochrome?: boolean
   opticalSmall?: boolean
   active?: boolean
+  intro?: boolean
   label?: string
 }
 
@@ -16,6 +17,7 @@ const props = withDefaults(defineProps<Props>(), {
   monochrome: false,
   opticalSmall: true,
   active: false,
+  intro: false,
   label: 'Kéo',
 })
 
@@ -58,7 +60,7 @@ const markTransform = computed(() =>
       :aria-label="!isTextVariant && label ? label : undefined"
       :aria-hidden="isTextVariant || !label ? 'true' : undefined"
       class="shrink-0 origin-center transition-transform duration-500 ease-out"
-      :class="active ? 'motion-safe:animate-[spin_8s_linear_infinite]' : 'motion-safe:group-hover:rotate-[18deg]'"
+      :class="intro ? 'keo-intro-disc' : active ? 'motion-safe:animate-[spin_8s_linear_infinite]' : 'motion-safe:group-hover:rotate-[18deg]'"
     >
       <rect v-if="variant === 'tile'" width="512" height="512" rx="112" class="fill-[#12110f]" />
       <g :transform="markTransform">
@@ -74,16 +76,17 @@ const markTransform = computed(() =>
           :stroke-width="grooveWidth"
           stroke-linecap="round"
         >
-          <path d="M74.92 245.21A181.09 181.09 0 0 1 254.82 65.10" />
-          <path d="M107.69 245.22A148.33 148.33 0 0 1 254.75 97.87" />
-          <path d="M140.59 245.36A115.43 115.43 0 0 1 254.45 130.77" />
-          <path d="M351.27 313.37A116.57 116.57 0 0 1 257.00 362.75" />
+          <path pathLength="1" :class="intro ? 'keo-intro-groove' : undefined" d="M74.92 245.21A181.09 181.09 0 0 1 254.82 65.10" />
+          <path pathLength="1" :class="intro ? 'keo-intro-groove' : undefined" d="M107.69 245.22A148.33 148.33 0 0 1 254.75 97.87" />
+          <path pathLength="1" :class="intro ? 'keo-intro-groove' : undefined" d="M140.59 245.36A115.43 115.43 0 0 1 254.45 130.77" />
+          <path pathLength="1" :class="intro ? 'keo-intro-groove' : undefined" d="M351.27 313.37A116.57 116.57 0 0 1 257.00 362.75" />
         </g>
       </g>
     </svg>
     <span
       v-if="isTextVariant"
       class="font-display font-bold tracking-[-0.03em] leading-none"
+      :class="intro ? 'keo-intro-wordmark' : undefined"
       :style="{
         fontSize: `${Math.round(numericSize * 0.72)}px`,
       }"

@@ -161,6 +161,81 @@
   transform: translateY(8px);
 }
 
+@keyframes keo-intro-disc {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) rotate(-32deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.keo-intro-disc {
+  animation: keo-intro-disc 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes keo-intro-groove {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0.25;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.keo-intro-groove {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: keo-intro-groove 780ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.keo-intro-groove:nth-child(1) {
+  animation-delay: 180ms;
+}
+
+.keo-intro-groove:nth-child(2) {
+  animation-delay: 280ms;
+}
+
+.keo-intro-groove:nth-child(3) {
+  animation-delay: 380ms;
+}
+
+.keo-intro-groove:nth-child(4) {
+  animation-delay: 480ms;
+}
+
+@keyframes keo-intro-wordmark {
+  0% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.keo-intro-wordmark {
+  animation: keo-intro-wordmark 700ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both;
+  will-change: transform, opacity;
+}
+
+.keo-splash {
+  transition: opacity 520ms cubic-bezier(0.16, 1, 0.3, 1), transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.keo-splash-leave {
+  opacity: 0;
+  transform: scale(1.018);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -183,5 +258,9 @@
 
   .keo-eq > span:nth-child(3) {
     transform: scaleY(0.65);
+  }
+
+  .keo-intro-groove {
+    stroke-dashoffset: 0;
   }
 }
