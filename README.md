@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-  A self-hosted music library manager and automated downloader for YouTube Music and Deezer.
+  A self-hosted music library manager and automated downloader for YouTube Music and Deezer.<br>
+  <sub><b>Kéo</b> /kɛw˧˥/ - Vietnamese for <i>"to pull"</i> and <i>"scissors"</i>.</sub>
 </p>
 
 <p align="center">
