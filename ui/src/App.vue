@@ -61,65 +61,85 @@ defineShortcuts({
 
 watch(() => route.path, syncSidebar, { immediate: true })
 
-const navItems = computed<NavigationMenuItem[]>(() => [
-  { label: 'Home', icon: 'i-material-symbols:home-outline-rounded', to: '/' },
-  { label: 'Library', icon: 'i-material-symbols:library-music-outline-rounded', to: '/library' },
-  { label: 'Charts', icon: 'i-material-symbols:trending-up-rounded', to: '/charts' },
-  { label: 'Moods', icon: 'i-material-symbols:auto-awesome-outline-rounded', to: '/moods' },
-  {
-    label: 'Review',
-    icon: 'i-material-symbols:inbox-outline-rounded',
-    to: '/review',
-    badge: reviewCount.value > 0 ? String(reviewCount.value) : undefined,
-  },
-  {
-    label: 'Activity',
-    icon: 'i-material-symbols:monitoring-rounded',
-    to: '/activity',
-    badge:
-      activeJobsCount.value > 0
-        ? { label: String(activeJobsCount.value), color: 'primary' }
-        : undefined,
-  },
-  {
-    label: 'Settings',
-    icon: 'i-material-symbols:settings-outline-rounded',
-    to: '/settings/general',
-    active: route.path.startsWith('/settings'),
-    defaultOpen: route.path.startsWith('/settings'),
-    badge: settingsWarn.value ? { label: '!', color: 'warning' } : undefined,
-    children: [
-      { label: 'General', to: '/settings/general', active: route.path === '/settings' || route.path === '/settings/general' },
-      { label: 'Connections', to: '/settings/connections' },
-      { label: 'Security', to: '/settings/security' },
-    ],
-  },
-  {
-    label: 'System',
-    icon: 'i-material-symbols:dns-outline-rounded',
-    to: '/system/status',
-    active: route.path.startsWith('/system'),
-    defaultOpen: route.path.startsWith('/system'),
-    badge:
-      healthCount.value > 0
-        ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning' }
-        : undefined,
-    children: [
-      {
-        label: 'Status',
-        to: '/system/status',
-        active: route.path === '/system' || route.path === '/system/status',
-        badge:
-          healthCount.value > 0
-            ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning' }
-            : undefined,
-      },
-      { label: 'Tasks', to: '/system/tasks' },
-      { label: 'Backups', to: '/system/backups' },
-      { label: 'Events', to: '/system/events' },
-      { label: 'Logs', to: '/system/logs' },
-    ],
-  },
+const sidebarNavUi = {
+  link: 'py-2.5 px-3 text-[15px] leading-6 gap-3 before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  linkLeadingIcon: 'size-5',
+  linkTrailingBadge: 'px-2 py-0.5 text-xs leading-4 font-medium tabular-nums rounded-[4px]',
+  childLink: 'py-2 px-3 text-sm before:rounded-[4px]',
+  separator: 'my-2',
+}
+
+const footerNavUi = {
+  link: 'py-2 px-3 text-sm leading-5 gap-2.5 text-muted before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  linkLeadingIcon: 'size-4',
+}
+
+const navItems = computed<NavigationMenuItem[][]>(() => [
+  [
+    { label: 'Home', icon: 'i-material-symbols:home-outline-rounded', to: '/' },
+    { label: 'Library', icon: 'i-material-symbols:library-music-outline-rounded', to: '/library' },
+    { label: 'Charts', icon: 'i-material-symbols:trending-up-rounded', to: '/charts' },
+    { label: 'Moods', icon: 'i-material-symbols:auto-awesome-outline-rounded', to: '/moods' },
+  ],
+  [
+    {
+      label: 'Review',
+      icon: 'i-material-symbols:inbox-outline-rounded',
+      to: '/review',
+      badge:
+        reviewCount.value > 0
+          ? { label: String(reviewCount.value), color: 'neutral', variant: 'soft', size: 'md' }
+          : undefined,
+    },
+    {
+      label: 'Activity',
+      icon: 'i-material-symbols:monitoring-rounded',
+      to: '/activity',
+      badge:
+        activeJobsCount.value > 0
+          ? { label: String(activeJobsCount.value), color: 'primary', variant: 'soft', size: 'md' }
+          : undefined,
+    },
+    {
+      label: 'Settings',
+      icon: 'i-material-symbols:settings-outline-rounded',
+      to: '/settings/general',
+      active: route.path.startsWith('/settings'),
+      defaultOpen: route.path.startsWith('/settings'),
+      badge: settingsWarn.value ? { label: '!', color: 'warning', variant: 'soft', size: 'md' } : undefined,
+      children: [
+        { label: 'General', to: '/settings/general', active: route.path === '/settings' || route.path === '/settings/general' },
+        { label: 'Connections', to: '/settings/connections' },
+        { label: 'Security', to: '/settings/security' },
+      ],
+    },
+    {
+      label: 'System',
+      icon: 'i-material-symbols:dns-outline-rounded',
+      to: '/system/status',
+      active: route.path.startsWith('/system'),
+      defaultOpen: route.path.startsWith('/system'),
+      badge:
+        healthCount.value > 0
+          ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning', variant: 'soft', size: 'md' }
+          : undefined,
+      children: [
+        {
+          label: 'Status',
+          to: '/system/status',
+          active: route.path === '/system' || route.path === '/system/status',
+          badge:
+            healthCount.value > 0
+              ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning', variant: 'soft', size: 'md' }
+              : undefined,
+        },
+        { label: 'Tasks', to: '/system/tasks' },
+        { label: 'Backups', to: '/system/backups' },
+        { label: 'Events', to: '/system/events' },
+        { label: 'Logs', to: '/system/logs' },
+      ],
+    },
+  ],
 ])
 
 const footerNavItems: NavigationMenuItem[] = [
@@ -200,7 +220,14 @@ async function signOut() {
     <RouterView v-if="isAuthScreen" />
 
     <UDashboardGroup v-else>
-      <UDashboardSidebar collapsible resizable :ui="{ footer: 'border-t border-default' }">
+      <UDashboardSidebar
+        collapsible
+        resizable
+        :default-size="18"
+        :min-size="15"
+        :max-size="22"
+        :ui="{ footer: 'border-t border-default' }"
+      >
         <template #header="{ collapsed }">
           <RouterLink
             v-if="!collapsed"
@@ -208,20 +235,30 @@ async function signOut() {
             class="group flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
             aria-label="Kéo"
           >
-            <KeoLogo variant="lockup" :size="28" :active="activeJobsCount > 0" class="text-highlighted" />
+            <KeoLogo variant="lockup" :size="32" :active="activeJobsCount > 0" class="text-highlighted" />
           </RouterLink>
           <UDashboardSidebarCollapse :class="collapsed ? 'mx-auto' : 'ms-auto'" />
         </template>
 
         <template #default="{ collapsed }">
-          <UDashboardSearchButton :collapsed="collapsed" class="mb-2" @click="openSearch" />
+          <UDashboardSearchButton
+            :collapsed="collapsed"
+            size="lg"
+            label="Search songs…"
+            aria-label="Search library and new songs"
+            class="mb-3"
+            :ui="{ base: 'h-10', leadingIcon: 'size-5', label: 'text-sm' }"
+            @click="openSearch"
+          />
 
           <UNavigationMenu
             :collapsed="collapsed"
             :items="navItems"
             orientation="vertical"
+            highlight
             tooltip
             popover
+            :ui="sidebarNavUi"
           />
 
           <UNavigationMenu
@@ -229,6 +266,7 @@ async function signOut() {
             :items="footerNavItems"
             orientation="vertical"
             tooltip
+            :ui="footerNavUi"
             class="mt-auto"
           />
         </template>
@@ -244,11 +282,11 @@ async function signOut() {
               variant="ghost"
               block
               :square="collapsed"
-              class="justify-start data-[state=open]:bg-elevated"
+              class="justify-start py-2 data-[state=open]:bg-elevated"
               :aria-label="`User menu (${displayUsername})`"
             >
-              <UAvatar :text="userInitial" size="xs" class="shrink-0" />
-              <span v-if="!collapsed" class="truncate text-sm font-medium">{{ displayUsername }}</span>
+              <UAvatar :text="userInitial" size="sm" class="shrink-0" />
+              <span v-if="!collapsed" class="truncate text-[15px] font-medium">{{ displayUsername }}</span>
               <UIcon
                 v-if="!collapsed"
                 name="i-material-symbols:unfold-more-rounded"
@@ -264,16 +302,6 @@ async function signOut() {
           <component :is="Component" />
         </Transition>
       </RouterView>
-
-      <UButton
-        color="primary"
-        variant="solid"
-        size="xl"
-        icon="i-material-symbols:search-rounded"
-        aria-label="Search library and new songs"
-        class="fixed bottom-6 right-6 z-40 rounded-full shadow-lg"
-        @click="openSearch"
-      />
 
       <GlobalSearchModal v-model:open="searchOpen" />
     </UDashboardGroup>

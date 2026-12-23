@@ -38,7 +38,7 @@ test('desktop UI polish across core views', async ({ page }) => {
 
   await signIn(page);
 
-  // Home: Jobs card links to /activity + floating search modal + bottom user menu
+  // Home: Jobs card links to /activity + sidebar search modal + bottom user menu
   const home = page.locator('#dashboard-panel-home');
   await expect(home.getByRole('link', { name: 'Open activity' })).toHaveAttribute('href', '/activity');
   await expect(page.getByRole('button', { name: /User menu/ })).toBeVisible();
