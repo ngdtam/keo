@@ -28,11 +28,14 @@ def write_config(env, text):
 
 
 def test_defaults_suit_a_regular_account(env):
+    from keo.config import DEFAULT_OUTPUT_TEMPLATE
+
     settings = load_settings(env)
     assert settings.spotdl == SpotdlSettings()
     assert settings.spotdl.format == "mp3"
     assert settings.spotdl.bitrate == "128k"
     assert settings.spotdl.cookie_file == ""
+    assert settings.spotdl.output_template == DEFAULT_OUTPUT_TEMPLATE
     assert settings.history_timezone == "Asia/Ho_Chi_Minh"
     assert settings.history_hour == 22
     assert settings.data_dir == Path(env["KEO_DATA_DIR"])
@@ -216,6 +219,19 @@ def test_charts_country_validation_and_persistence(env, tmp_path):
     cfg.write_text('charts_country = "INVALID"\n', encoding="utf-8")
     with pytest.raises(ConfigError, match="charts_country"):
         load_settings(env)
+
+
+def test_output_template_validation_and_persistence(env):
+    from keo.config import save_output_template
+
+    cfg = Path(env["KEO_CONFIG"])
+    updated = save_output_template(cfg, SpotdlSettings(), " {artists} - {title}.{output-ext} ")
+    assert updated.output_template == "{artists} - {title}.{output-ext}"
+    assert load_settings(env).spotdl.output_template == "{artists} - {title}.{output-ext}"
+
+    for bad in ("", "   ", "/abs/{title}.{output-ext}", "../{title}.{output-ext}", "{artist}/{album}.{output-ext}"):
+        with pytest.raises(ConfigError, match="output_template"):
+            save_output_template(cfg, updated, bad)
 
 
 def test_atomic_write_bytes_falls_back_in_place_for_single_file_bind_mounts(tmp_path, monkeypatch):

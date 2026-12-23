@@ -28,7 +28,7 @@ dont_filter_results = false
 skip_explicit = false
 
 # File names inside the music folder
-output_template = "{artists} - {title}.{output-ext}"
+output_template = "{album-artist}/{album}/{track-number} - {title}.{output-ext}"
 restrict = ""                  # "", "strict", "ascii", or "none"
 max_filename_length = 0        # 0 leaves the limit to spotDL and the OS
 

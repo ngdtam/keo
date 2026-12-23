@@ -27,7 +27,7 @@ def test_build_yt_dlp_args_default(tmp_path):
     assert "mp3" in args
     assert "-f" not in args
     assert args[args.index("--audio-quality") + 1] == "0"
-    assert str(music_dir / "Low G - An Thần.%(ext)s") in args
+    assert str(music_dir / "Low G" / "Singles" / "An Thần.%(ext)s") in args
     assert "https://www.youtube.com/watch?v=abc1234" == args[-1]
     assert "--cookies" not in args
 

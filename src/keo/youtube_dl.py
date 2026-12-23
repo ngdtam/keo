@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from keo.config import DEFAULT_OUTPUT_TEMPLATE
 from keo.match import is_synthetic_id
 
 log = logging.getLogger(__name__)
@@ -230,7 +231,7 @@ def resolve_yt_dlp_output(
     track_number: int | None = None,
     disc_number: int | None = None,
     audio_format: str = "mp3",
-    output_template: str = "{artists} - {title}.{output-ext}",
+    output_template: str = DEFAULT_OUTPUT_TEMPLATE,
     max_filename_length: int = 0,
 ) -> Path | None:
     root = music_dir.resolve()
@@ -275,7 +276,7 @@ def build_yt_dlp_args(
     audio_format: str = "mp3",
     bitrate: str = "auto",
     cookie_file: str | None = None,
-    output_template: str = "{artists} - {title}.{output-ext}",
+    output_template: str = DEFAULT_OUTPUT_TEMPLATE,
     max_filename_length: int = 0,
     max_duration: int = 0,
     skip_album_art: bool = False,
@@ -364,7 +365,7 @@ def download_youtube_audio(
     audio_format: str = "mp3",
     bitrate: str = "auto",
     cookie_file: str | None = None,
-    output_template: str = "{artists} - {title}.{output-ext}",
+    output_template: str = DEFAULT_OUTPUT_TEMPLATE,
     max_filename_length: int = 0,
     max_duration: int = 0,
     skip_album_art: bool = False,

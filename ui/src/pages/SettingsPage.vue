@@ -25,6 +25,8 @@ interface SettingsResponse {
   backoff_line: string
   notify_url: string
   media_refresh_url: string
+  output_template: string
+  default_output_template: string
   warnings: string[]
   groups: SettingGroup[]
   error: string | null
@@ -93,6 +95,7 @@ const ytmHeadersRaw = ref('')
 const ytmAuthFile = ref<File | null>(null)
 const notifyUrl = ref('')
 const mediaRefreshUrl = ref('')
+const outputTemplate = ref('')
 
 const spotdlGroups = computed(() =>
   (data.value?.groups ?? []).filter((g) => g.choices[0]?.name !== 'recycle_days'),
@@ -118,6 +121,7 @@ async function loadSettings() {
     confirmResetKey.value = false
     notifyUrl.value = res.notify_url
     mediaRefreshUrl.value = res.media_refresh_url
+    outputTemplate.value = res.output_template
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Failed to load settings'
   } finally {
@@ -141,6 +145,23 @@ async function runAction(
   } finally {
     busy.value = ''
   }
+}
+
+async function saveOutputTemplate() {
+  const value = outputTemplate.value.trim()
+  if (!value) return
+  await runAction(
+    'output_template',
+    '/api/settings',
+    { name: 'output_template', value },
+    'Output template saved',
+  )
+}
+
+async function resetOutputTemplate() {
+  if (!data.value?.default_output_template) return
+  outputTemplate.value = data.value.default_output_template
+  await saveOutputTemplate()
 }
 
 async function uploadCookie() {
@@ -375,6 +396,56 @@ onMounted(loadSettings)
                   </UFieldGroup>
                 </div>
               </div>
+            </UCard>
+
+            <UCard>
+              <template #header>
+                <span class="font-medium text-sm">File naming</span>
+              </template>
+
+              <form class="flex flex-col gap-3" @submit.prevent="saveOutputTemplate">
+                <UFormField
+                  label="Output template"
+                  help="Tokens: {album-artist}, {album}, {artist}, {artists}, {track-number}, {disc-number}, {title}, {output-ext}"
+                >
+                  <UInput
+                    v-model="outputTemplate"
+                    placeholder="{album-artist}/{album}/{track-number} - {title}.{output-ext}"
+                    :disabled="!data.config_writable || busy !== ''"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    type="submit"
+                    size="sm"
+                    color="primary"
+                    :loading="busy === 'output_template'"
+                    :disabled="!data.config_writable || busy !== '' || !outputTemplate.trim() || outputTemplate.trim() === data.output_template"
+                  >
+                    Save
+                  </UButton>
+                  <UButton
+                    type="button"
+                    size="sm"
+                    color="neutral"
+                    variant="outline"
+                    :disabled="!data.config_writable || busy !== '' || data.output_template === data.default_output_template"
+                    @click="resetOutputTemplate"
+                  >
+                    Reset default
+                  </UButton>
+                  <UButton
+                    to="/library/organize/preview"
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                  >
+                    Preview rename
+                  </UButton>
+                </div>
+              </form>
             </UCard>
 
             <UCard v-if="recycleGroup">

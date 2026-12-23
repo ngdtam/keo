@@ -809,7 +809,7 @@ def test_library_preview_rename_shows_planned_moves_without_moving(logged_in, li
     moves = res.json()["moves"]
     assert len(moves) == 1
     assert moves[0]["src"] == "messy_name.mp3"
-    assert moves[0]["dst"] == "Son Tung - Lac Troi.mp3"
+    assert moves[0]["dst"] == str(Path("Son Tung") / "Singles" / "Lac Troi.mp3")
     assert src.is_file()
 
 

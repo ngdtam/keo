@@ -48,6 +48,7 @@ DEFAULT_RECYCLE_DAYS = 7
 DEFAULT_MAX_FALLBACK_DURATION = 600
 DEFAULT_PLAYLIST_SYNC_LIMIT = 200
 DEFAULT_CHARTS_COUNTRY = "VN"
+DEFAULT_OUTPUT_TEMPLATE = "{album-artist}/{album}/{track-number} - {title}.{output-ext}"
 RECYCLE_DAYS = ("0", "3", "7", "14", "30", "90")
 CHARTS_COUNTRIES = ("VN", "US", "GB", "JP", "KR", "ZZ")
 CHARTS_COUNTRY_LABELS: dict[str, str] = {
@@ -78,7 +79,7 @@ class SpotdlSettings:
     cookie_file: str = ""
     generate_lrc: bool = False
     skip_album_art: bool = False
-    output_template: str = "{artists} - {title}.{output-ext}"
+    output_template: str = DEFAULT_OUTPUT_TEMPLATE
     restrict: str = ""
     max_filename_length: int = 0
     proxy: str = ""
@@ -293,6 +294,21 @@ def _validate_charts_country(raw: str) -> str:
     return code
 
 
+def _validate_output_template(raw: str) -> str:
+    value = raw.strip()
+    if not value:
+        raise ConfigError("keo.toml: output_template must not be empty")
+    if any(ch in value for ch in ("\x00", "\n", "\r")):
+        raise ConfigError("keo.toml: output_template contains invalid control characters")
+    if value.startswith(("/", "\\")):
+        raise ConfigError("keo.toml: output_template must be a relative path")
+    if any(part.strip() == ".." for part in value.replace("\\", "/").split("/")):
+        raise ConfigError("keo.toml: output_template must not contain '..'")
+    if "{title}" not in value:
+        raise ConfigError("keo.toml: output_template must include {title}")
+    return value
+
+
 def _coerce(name: str, value: Any, default: Any) -> Any:
     if isinstance(default, bool):
         if not isinstance(value, bool):
@@ -321,6 +337,7 @@ def _check_spotdl(settings: SpotdlSettings) -> None:
         raise ConfigError("keo.toml: max_retries must be 0 or more")
     if settings.max_filename_length < 0:
         raise ConfigError("keo.toml: max_filename_length must be 0 or more")
+    _validate_output_template(settings.output_template)
 
 
 def _one_of(name: str, value: str, choices: tuple[str, ...]) -> None:
@@ -459,6 +476,16 @@ def save_charts_country(path: Path, value: str) -> str:
         content = _replace_assignment(text, "charts_country", _render("charts_country", code))
         atomic_write_bytes(path, content.encode("utf-8"), mode=0o600)
     return code
+
+
+def save_output_template(path: Path, settings: SpotdlSettings, value: str) -> SpotdlSettings:
+    cleaned = _validate_output_template(value)
+    updated = replace(settings, output_template=cleaned)
+    with _CONFIG_LOCK:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        content = _replace_assignment(text, "output_template", _render("output_template", cleaned))
+        atomic_write_bytes(path, content.encode("utf-8"), mode=0o600)
+    return updated
 
 
 def save_integrations(path: Path, notify_url: str, media_refresh_url: str) -> tuple[str, str]:

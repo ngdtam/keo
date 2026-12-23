@@ -173,7 +173,9 @@ def test_youtube_source_job_downloads_via_youtube_and_marks_owned(library, spotd
 
     def fake_youtube_runner(args, **kwargs):
         calls.append(args)
-        (music / "Low G - An Thần.mp3").write_bytes(b"dummy audio")
+        target = music / "Low G" / "Singles" / "An Thần.mp3"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"dummy audio")
         return subprocess.CompletedProcess(args, 0, stdout="Downloaded", stderr="")
 
     yt_worker = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=fake_youtube_runner)
@@ -186,7 +188,7 @@ def test_youtube_source_job_downloads_via_youtube_and_marks_owned(library, spotd
     assert len(calls) == 1
     assert library.is_owned("vid_yt", "Low G", "An Thần")
     assert library.list_review() == []
-    assert library.audio_path("vid_yt") == str(music / "Low G - An Thần.mp3")
+    assert library.audio_path("vid_yt") == str(music / "Low G" / "Singles" / "An Thần.mp3")
 
 
 def test_youtube_source_job_records_failure(library, spotdl, cookies, tmp_path):
@@ -230,7 +232,9 @@ def test_worker_auto_retries_once_then_succeeds_on_second_attempt(library, spotd
         attempts[0] += 1
         if attempts[0] == 1:
             return subprocess.CompletedProcess(args, 1, stdout="", stderr="Temporary network error")
-        (music / "Artist - Song.mp3").write_bytes(b"yt")
+        target = music / "Artist" / "Singles" / "Song.mp3"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"yt")
         return subprocess.CompletedProcess(args, 0, stdout="ok", stderr="")
 
     w = Worker(

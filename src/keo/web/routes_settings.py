@@ -14,6 +14,7 @@ from keo.config import (
     BITRATES,
     BUTTONS,
     CHARTS_COUNTRIES,
+    DEFAULT_OUTPUT_TEMPLATE,
     FORMATS,
     RECYCLE_DAYS,
     RESTRICT,
@@ -27,6 +28,7 @@ from keo.config import (
     save_choice,
     save_cookie_file,
     save_integrations,
+    save_output_template,
     save_recycle_days,
 )
 from keo.history import run_pull
@@ -162,6 +164,8 @@ def _context(request: Request, error: str | None = None) -> dict:
         "backoff_line": backoff_line,
         "notify_url": services.notify_url,
         "media_refresh_url": services.media_refresh_url,
+        "output_template": settings.output_template,
+        "default_output_template": DEFAULT_OUTPUT_TEMPLATE,
         "health_checks": run_health_checks(services),
         "last_backup": last_backup_date(services.data_dir) if services.data_dir else None,
         "tasks": services.library.list_tasks(),
@@ -174,7 +178,7 @@ def _context(request: Request, error: str | None = None) -> dict:
 def _apply_setting(services, name: str, value: str) -> None:
     if services.config_path is None:
         raise HTTPException(status_code=400, detail="Kéo has no config file.")
-    valid_keys = set(BUTTONS) | {"recycle_days", "charts_country"}
+    valid_keys = set(BUTTONS) | {"recycle_days", "charts_country", "output_template"}
     if name not in valid_keys:
         raise HTTPException(status_code=400, detail="Choose one valid setting.")
     try:
@@ -182,6 +186,9 @@ def _apply_setting(services, name: str, value: str) -> None:
             services.recycle_days = save_recycle_days(services.config_path, value)
         elif name == "charts_country":
             services.charts_country = save_charts_country(services.config_path, value)
+        elif name == "output_template":
+            updated = save_output_template(services.config_path, services.spotdl.settings, value)
+            services.spotdl.use(updated)
         else:
             updated = save_choice(services.config_path, services.spotdl.settings, name, value)
             services.spotdl.use(updated)

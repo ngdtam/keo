@@ -264,6 +264,24 @@ def test_settings_saves_charts_country(page, config_file):
     assert page.app.state.services.charts_country == "US"
 
 
+def test_settings_saves_output_template(page, config_file):
+    from keo.config import DEFAULT_OUTPUT_TEMPLATE
+
+    data = page.get("/api/settings").json()
+    assert data["output_template"] == DEFAULT_OUTPUT_TEMPLATE
+    assert data["default_output_template"] == DEFAULT_OUTPUT_TEMPLATE
+
+    custom = "{artists} - {title}.{output-ext}"
+    resp = page.post("/api/settings", json={"name": "output_template", "value": custom})
+    assert resp.status_code == 200
+    assert f'output_template = "{custom}"' in config_file.read_text(encoding="utf-8")
+    assert page.app.state.services.spotdl.settings.output_template == custom
+
+    bad = page.post("/api/settings", json={"name": "output_template", "value": "../{title}.{output-ext}"})
+    assert bad.status_code == 400
+    assert page.app.state.services.spotdl.settings.output_template == custom
+
+
 def test_cookie_upload_auto_connects_ytm_when_valid_and_keeps_dummy_compat(
     page, config_file, probe
 ):
