@@ -50,22 +50,22 @@ Switch levels with `/ponytail lite|full|ultra|off` (or "stop ponytail" / "normal
 
 | Layer | Stack | Where |
 |---|---|---|
-| **Backend** | Python 3.11–3.15, FastAPI, Uvicorn, Pydantic, `ytmusicapi`, `spotdl`, `yt-dlp`, `pymediainfo`, `mutagen` | `src/keo/`, `src/keo/web/` |
-| **Database** | SQLite (single connection, WAL mode, schema v16) + FTS5 (`unicode61`) | `src/keo/library.py` (`data/keo.db`) |
+| **Backend** | Python 3.11–3.15, FastAPI, Uvicorn, Pydantic, `ytmusicapi`, `yt-dlp`, `pymediainfo`, `mutagen` | `src/keo/`, `src/keo/web/` |
+| **Database** | SQLite (single connection, WAL mode, schema v25) + FTS5 (`unicode61`) | `src/keo/library.py` (`data/keo.db`) |
 | **Frontend** | Vue 3, Vue Router, Nuxt UI v4 (`@nuxt/ui`, `amber`/`stone`), Tailwind CSS v4, Vite, TypeScript | `ui/src/` → builds to `src/keo/web/ui_dist/` |
 | **Tests** | `pytest` + `httpx`/`TestClient` (unit/API), Playwright (E2E) | `tests/`, `e2e/` |
 | **Infra** | Docker (`Dockerfile`, `compose.yaml`, `compose.dev.yaml`, port `8000`), GitHub Actions | `compose*.yaml`, `.github/workflows/` |
 
-- **Backend core (`src/keo/`):** `main.py` (FastAPI factory & lifespan), `library.py` (SQLite + FTS5 + migrations), `jobs.py` (single-thread `Worker` + fallback + backoff), `history.py` (`Scheduler`, `run_pull()`, playlist/artist sync), `catalog.py` (`ytmusicapi` wrapper), `deezer.py` (zero-auth Deezer client), `spotdl_cmd.py`, `youtube_dl.py` (`yt-dlp` + `mutagen` + LRCLIB), `match.py`, `archive.py`, `cookies.py` (`CookieGate`), `config.py` (`SpotdlSettings`, `Settings`, `keo.toml` writers), `scan.py`, `audio_info.py`, `recycle.py`, `system.py`, `notify.py`, `records.py`, `reset_password.py`.
+- **Backend core (`src/keo/`):** `main.py` (FastAPI factory & lifespan), `library.py` (SQLite + FTS5 + migrations), `jobs.py` (single-thread `Worker` + fallback + backoff), `history.py` (`Scheduler`, `run_pull()`, playlist/artist sync), `catalog.py` (`ytmusicapi` wrapper), `deezer.py` (zero-auth Deezer client), `youtube_dl.py` (`yt-dlp` + `mutagen` + LRCLIB), `replaygain.py`, `match.py`, `cookies.py` (`CookieGate`), `config.py` (`SpotdlSettings`, `Settings`, `keo.toml` writers), `scan.py`, `audio_info.py`, `recycle.py`, `system.py`, `notify.py`, `records.py`, `reset_password.py`.
 - **Backend web (`src/keo/web/`):** `app.py` (app factory + `SPA_ROUTES`), `auth.py`, `deps.py` (`get_services()`), and route modules `routes_{api,library,queue,search,browse,settings}.py`.
 - **Frontend (`ui/src/`):** `App.vue`, `main.ts`, `api.ts` (`apiGet`, `apiPostJson`, `apiPostForm`, `apiDelete`), `composables/useSidebarState.ts`, `components/{AlbumDetailSlideover,SongList,SourceBadge}.vue`, and 12 views in `pages/`.
 - **Data flow:** Vue SPA (`ui/src/`) → `/api/*` (`src/keo/web/`) → Services (`Library`, `Worker`, `Catalog`, `Deezer`, `CookieGate`, `Scan`, `Recycle`) → SQLite (`data/keo.db`) & filesystem (`music/`).
-- **Docs:** `CONCEPTS.md` (shared domain vocabulary — entities, states, and processes relevant when orienting to Kéo), `docs/project-overview.md` (architecture & API overview), `docs/README.md` (install & dev setup), `docs/superpowers/features.md` (living feature inventory — local/gitignored), and `docs/{specs,plans,decisions,solutions,archive}/`.
+- **Docs:** `CONCEPTS.md` (shared domain vocabulary — entities, states, and processes relevant when orienting to Kéo), `docs/project-overview.md` (architecture & API overview), GitBook (`https://keo-1.gitbook.io/keo-docs/`), `docs/superpowers/features.md` (living feature inventory — local/gitignored), and `docs/{specs,plans,decisions,solutions,archive}/`.
 
 ## 4. Invariants (do not break)
 
 - **Feature inventory:** Read `docs/superpowers/features.md` before coding and update it in the same change whenever adding, modifying, or removing a feature, function, SQLite table, API route, or UI view (see `.agents/skills/keo-features/SKILL.md`).
-- **SQLite & migrations:** `Library` uses a single SQLite WAL connection serialized via `Library._lock`. Any schema change must increment `user_version` (currently v16), provide a row-preserving migration in `src/keo/library.py`, and add a migration test in `tests/test_library.py`. Keep `songs_fts` in sync.
+- **SQLite & migrations:** `Library` uses a single SQLite WAL connection serialized via `Library._lock`. Any schema change must increment `user_version` (currently v25), provide a row-preserving migration in `src/keo/library.py`, and add a migration test in `tests/test_library.py`. Keep `songs_fts` in sync.
 - **Premium CookieGate:** Enforce `CookieGate` on **all** premium download paths (`opus`/`m4a` or `bitrate = "disable"`), including `source == "youtube"`. Do not bypass `FRESH_SECONDS = 1800` caching or allow premium downloads with missing/free/expired cookies.
 - **Download verification & fallback:** Never mark a job `succeeded` if `music_dir` is set and no audio file exists on disk. Prune stale `archive.txt` entries before retrying when no file exists on disk. `max_fallback_duration` applies to automatic fallback, not direct YouTube downloads.
 - **Ownership & synthetic IDs:** Bookmarked rows (`audio_path IS NULL`) are **not** owned on disk. Preserve `mb:`/`dz:` synthetic ID handling, `album_type` routing (`Albums` vs `Non-albums`), and `disc_number`/`track_number` ordering.
@@ -129,10 +129,10 @@ The task isn't done until the container is running the new code and the browser 
   - Backend / SQLite schema & migration changes + `tests/`
   - Frontend (`ui/src/`) changes
   - Refactors or bug fixes separated from new features
-  - Docs (`docs/project-overview.md`, `docs/specs/`, `docs/solutions/`, `docs/decisions/`) and `graphify-out/` updates
+  - Docs (`docs/project-overview.md`, `docs/specs/`, `docs/solutions/`, `docs/decisions/`)
 - Keep every commit self-contained and passing `uv run pytest -q` (and `bun run typecheck` for UI commits).
 - **Match repo commit style:** use Conventional Commits (`feat:`, `fix:`, `refactor:`, `perf:`, `docs:`, `test:`, `chore:`) with a concise imperative summary explaining what and why.
-- **Stage intentionally** (`git add <paths>` or `git add -p`), never blind `git add -A`. Never commit secrets or local runtime artifacts (`.env`, `keo.toml`, `secrets/`, `data/`, `music/`, `src/keo/web/ui_dist/`).
+- **Stage intentionally** (`git add <paths>` or `git add -p`), never blind `git add -A`. Never commit secrets or local runtime artifacts (`.env`, `keo.toml`, `secrets/`, `data/`, `music/`, `src/keo/web/ui_dist/`, `graphify-out/`).
 - **Only commit and push when asked by the user.**
 
 ## 9. Releases
