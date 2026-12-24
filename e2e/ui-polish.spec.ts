@@ -158,3 +158,96 @@ test('mobile viewport has no horizontal overflow across core views', async ({ pa
 
   expect(errors).toEqual([]);
 });
+
+test('sidebar collapse alignment and Settings/System accordion stability', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+  });
+
+  await signIn(page);
+  await page.goto('/system/status');
+
+  // Collapse the sidebar and verify icon centering and alignment
+  const sidebar = page.locator('[id^="dashboard-sidebar-"]').first();
+  await page.getByRole('button', { name: /Collapse sidebar/i }).click();
+  await page.waitForTimeout(250);
+  const sysLink = sidebar.locator('nav a[href="/system/status"]');
+  const searchBtn = sidebar.getByRole('button', { name: 'Search library and new songs' });
+  await expect(sysLink).toBeVisible();
+  await expect(searchBtn).toBeVisible();
+
+  const metrics = await page.evaluate(() => {
+    const sb = document.querySelector('[id^="dashboard-sidebar-"]')!;
+    const sys = sb.querySelector('nav a[href="/system/status"]')!;
+    const sysIcon = sys.querySelector('[data-slot="linkLeadingIcon"]')!;
+    const search = sb.querySelector('button[aria-label="Search library and new songs"]')!;
+    const searchIcon = search.querySelector('span[class*="i-"], svg') || search.firstElementChild!;
+    const sr = sys.getBoundingClientRect();
+    const sir = sysIcon.getBoundingClientRect();
+    const sbr = search.getBoundingClientRect();
+    const sbir = searchIcon.getBoundingClientRect();
+    return {
+      linkCenter: sr.left + sr.width / 2,
+      iconCenter: sir.left + sir.width / 2,
+      iconRight: sir.right,
+      linkRight: sr.right,
+      searchIconCenter: sbir.left + sbir.width / 2,
+      searchCenter: sbr.left + sbr.width / 2,
+    };
+  });
+
+  expect(Math.abs(metrics.iconCenter - metrics.linkCenter)).toBeLessThanOrEqual(2);
+  expect(Math.abs(metrics.iconCenter - metrics.searchIconCenter)).toBeLessThanOrEqual(2);
+  expect(metrics.iconRight).toBeLessThanOrEqual(metrics.linkRight + 1);
+
+  // Expand the sidebar and navigate to /settings/general
+  await page.getByRole('button', { name: /Expand sidebar/i }).click();
+  await page.waitForTimeout(250);
+  await page.goto('/settings/general');
+
+  const nav = sidebar.locator('nav').first();
+  await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeVisible();
+
+  // Expand System while Settings is open
+  const sysTrailing = nav.locator('a[href="/system/status"] [data-slot="linkTrailing"]');
+  const setLink = nav.locator('a[href="/settings/general"]').first();
+  const setTrailing = setLink.locator('[data-slot="linkTrailing"]');
+  await sysTrailing.click();
+  await expect(nav.getByRole('link', { name: 'Status', exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+
+  const before = await setLink.boundingBox();
+  const chevronBefore = await setTrailing.boundingBox();
+  expect(before).not.toBeNull();
+  expect(chevronBefore).not.toBeNull();
+
+  // Collapse Settings and verify no horizontal/vertical shift
+  await setTrailing.click();
+  await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeHidden();
+  await page.waitForTimeout(300);
+
+  const afterCollapse = await setLink.boundingBox();
+  const chevronAfterCollapse = await setTrailing.boundingBox();
+  expect(Math.abs(afterCollapse!.y - before!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterCollapse!.x - before!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterCollapse!.width - before!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chevronAfterCollapse!.y - chevronBefore!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(chevronAfterCollapse!.x - chevronBefore!.x)).toBeLessThanOrEqual(1);
+
+  // Expand Settings again and verify child links and stable position
+  await setTrailing.click();
+  await expect(nav.getByRole('link', { name: 'General', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Connections', exact: true })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Security', exact: true })).toBeVisible();
+  await page.waitForTimeout(300);
+
+  const afterExpand = await setLink.boundingBox();
+  expect(Math.abs(afterExpand!.y - before!.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterExpand!.x - before!.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(afterExpand!.width - before!.width)).toBeLessThanOrEqual(1);
+
+  expect(errors).toEqual([]);
+});

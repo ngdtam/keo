@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { apiPostJson } from './api'
@@ -46,10 +46,34 @@ if (typeof window !== 'undefined') {
   }
 }
 
+const sidebarCollapsed = ref(false)
+const openNavGroups = ref<string[]>([])
+const isTogglingCollapse = ref(false)
+let collapseAnimTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(sidebarCollapsed, () => {
+  isTogglingCollapse.value = true
+  if (collapseAnimTimer) clearTimeout(collapseAnimTimer)
+  collapseAnimTimer = setTimeout(() => {
+    isTogglingCollapse.value = false
+    collapseAnimTimer = null
+  }, 220)
+})
+
+onBeforeUnmount(() => {
+  if (collapseAnimTimer) clearTimeout(collapseAnimTimer)
+})
+
 const isAuthScreen = computed(() => route.path === '/login' || route.path === '/setup')
 
 async function syncSidebar() {
   await router.isReady()
+  if (route.path.startsWith('/settings') && !openNavGroups.value.includes('settings')) {
+    openNavGroups.value = [...openNavGroups.value, 'settings']
+  }
+  if (route.path.startsWith('/system') && !openNavGroups.value.includes('system')) {
+    openNavGroups.value = [...openNavGroups.value, 'system']
+  }
   await refreshSidebar(route.path)
 }
 
@@ -66,11 +90,23 @@ const sidebarNavUi = {
   linkLeadingIcon: 'size-5',
   linkTrailingBadge: 'px-2 py-0.5 text-xs leading-4 font-medium tabular-nums rounded-[4px]',
   childLink: 'py-2 px-3 text-sm before:rounded-[4px]',
+  content: 'overflow-hidden',
+  separator: 'my-2',
+}
+
+const sidebarNavUiCollapsed = {
+  link: 'py-2.5 px-0 justify-center before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  linkLeadingIcon: 'size-5',
   separator: 'my-2',
 }
 
 const footerNavUi = {
   link: 'py-2 px-3 text-sm leading-5 gap-2.5 text-muted before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  linkLeadingIcon: 'size-4',
+}
+
+const footerNavUiCollapsed = {
+  link: 'py-2 px-0 justify-center text-muted before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
   linkLeadingIcon: 'size-4',
 }
 
@@ -102,10 +138,10 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
     },
     {
       label: 'Settings',
+      value: 'settings',
       icon: 'i-material-symbols:settings-outline-rounded',
       to: '/settings/general',
       active: route.path.startsWith('/settings'),
-      defaultOpen: route.path.startsWith('/settings'),
       badge: settingsWarn.value ? { label: '!', color: 'warning', variant: 'soft', size: 'md' } : undefined,
       children: [
         { label: 'General', to: '/settings/general', active: route.path === '/settings' || route.path === '/settings/general' },
@@ -115,10 +151,10 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
     },
     {
       label: 'System',
+      value: 'system',
       icon: 'i-material-symbols:dns-outline-rounded',
       to: '/system/status',
       active: route.path.startsWith('/system'),
-      defaultOpen: route.path.startsWith('/system'),
       badge:
         healthCount.value > 0
           ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning', variant: 'soft', size: 'md' }
@@ -221,23 +257,44 @@ async function signOut() {
 
     <UDashboardGroup v-else>
       <UDashboardSidebar
+        v-model:collapsed="sidebarCollapsed"
         collapsible
         resizable
         :default-size="18"
         :min-size="15"
         :max-size="22"
-        :ui="{ footer: 'border-t border-default' }"
+        :ui="{
+          root: isTogglingCollapse
+            ? 'overflow-x-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none'
+            : 'overflow-x-hidden transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none',
+          header: sidebarCollapsed ? 'px-2 justify-center' : undefined,
+          body: sidebarCollapsed ? 'px-2' : 'ps-4 pe-2 [scrollbar-gutter:stable]',
+          footer: sidebarCollapsed ? 'border-t border-default px-2' : 'border-t border-default',
+        }"
       >
         <template #header="{ collapsed }">
-          <RouterLink
-            v-if="!collapsed"
-            to="/"
-            class="group flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
-            aria-label="Kéo"
-          >
-            <KeoLogo variant="lockup" :size="32" :active="activeJobsCount > 0" class="text-highlighted" />
-          </RouterLink>
-          <UDashboardSidebarCollapse :class="collapsed ? 'mx-auto' : 'ms-auto'" />
+          <template v-if="!collapsed">
+            <RouterLink
+              to="/"
+              class="group flex items-center gap-2 font-semibold text-base tracking-tight px-1 min-w-0"
+              aria-label="Kéo"
+            >
+              <KeoLogo variant="lockup" :size="32" :active="activeJobsCount > 0" class="text-highlighted" />
+            </RouterLink>
+            <UDashboardSidebarCollapse class="ms-auto" />
+          </template>
+          <UTooltip v-else text="Expand sidebar" :content="{ side: 'right' }">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              square
+              aria-label="Expand sidebar"
+              class="group mx-auto p-1"
+              @click="sidebarCollapsed = false"
+            >
+              <KeoLogo variant="mark" :size="32" :active="activeJobsCount > 0" label="" class="text-primary" />
+            </UButton>
+          </UTooltip>
         </template>
 
         <template #default="{ collapsed }">
@@ -246,19 +303,21 @@ async function signOut() {
             size="lg"
             label="Search songs…"
             aria-label="Search library and new songs"
-            class="mb-3"
-            :ui="{ base: 'h-10', leadingIcon: 'size-5', label: 'text-sm' }"
+            class="mb-3 shrink-0"
+            :ui="{ base: collapsed ? 'h-10 justify-center px-0' : 'h-10', leadingIcon: 'size-5', label: 'text-sm' }"
             @click="openSearch"
           />
 
           <UNavigationMenu
+            v-model="openNavGroups"
+            type="multiple"
             :collapsed="collapsed"
             :items="navItems"
             orientation="vertical"
             highlight
             tooltip
             popover
-            :ui="sidebarNavUi"
+            :ui="collapsed ? sidebarNavUiCollapsed : sidebarNavUi"
           />
 
           <UNavigationMenu
@@ -266,7 +325,7 @@ async function signOut() {
             :items="footerNavItems"
             orientation="vertical"
             tooltip
-            :ui="footerNavUi"
+            :ui="collapsed ? footerNavUiCollapsed : footerNavUi"
             class="mt-auto"
           />
         </template>
@@ -282,7 +341,7 @@ async function signOut() {
               variant="ghost"
               block
               :square="collapsed"
-              class="justify-start py-2 data-[state=open]:bg-elevated"
+              :class="[collapsed ? 'justify-center px-0' : 'justify-start', 'py-2 data-[state=open]:bg-elevated']"
               :aria-label="`User menu (${displayUsername})`"
             >
               <UAvatar :text="userInitial" size="sm" class="shrink-0" />
