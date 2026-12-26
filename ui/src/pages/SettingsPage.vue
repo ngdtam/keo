@@ -66,14 +66,6 @@ const settingsNav = computed<NavigationMenuItem[][]>(() => [
       to: '/settings/security',
     },
   ],
-  [
-    {
-      label: 'API Docs',
-      icon: 'i-material-symbols:description-outline-rounded',
-      to: '/docs',
-      target: '_blank',
-    },
-  ],
 ])
 
 const data = ref<SettingsResponse | null>(null)
@@ -103,6 +95,10 @@ const spotdlGroups = computed(() =>
 const recycleGroup = computed(() =>
   (data.value?.groups ?? []).find((g) => g.choices[0]?.name === 'recycle_days'),
 )
+
+function isVbrBitrateChoice(choice: SettingChoice): boolean {
+  return choice.name === 'bitrate' && /^[0-9]$/.test(choice.value)
+}
 
 function showError(err: unknown, fallback: string) {
   toast.add({
@@ -364,17 +360,69 @@ onMounted(loadSettings)
 
             <UCard>
               <template #header>
-                <span class="font-medium text-sm">Audio &amp; Downloads</span>
+                <span class="font-medium text-sm">Quality &amp; region</span>
               </template>
 
               <div class="divide-y divide-default">
                 <div
                   v-for="group in spotdlGroups"
                   :key="group.title"
-                  class="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  class="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3"
+                  :class="group.choices[0]?.name === 'bitrate' ? '' : 'sm:flex-row sm:items-center justify-between'"
                 >
                   <span class="text-sm font-medium text-highlighted">{{ group.title }}</span>
-                  <UFieldGroup class="flex-wrap">
+                  <div v-if="group.choices[0]?.name === 'bitrate'" class="flex flex-col gap-3">
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-xs font-medium text-muted">Presets</span>
+                      <UFieldGroup class="flex-wrap">
+                        <UButton
+                          v-for="choice in group.choices.filter((c) => !isVbrBitrateChoice(c))"
+                          :key="`${choice.name}:${choice.value}`"
+                          size="sm"
+                          :color="choice.selected ? 'primary' : 'neutral'"
+                          :variant="choice.selected ? 'solid' : 'outline'"
+                          :disabled="choice.disabled || !data.config_writable || busy !== ''"
+                          @click="
+                            runAction(
+                              `choice:${choice.name}:${choice.value}`,
+                              '/api/settings',
+                              { name: choice.name, value: choice.value },
+                              'Setting saved',
+                            )
+                          "
+                        >
+                          {{ choice.label }}
+                        </UButton>
+                      </UFieldGroup>
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span class="text-xs font-medium text-muted">VBR level (0–9)</span>
+                        <span class="text-xs text-dimmed">0 = highest quality, 9 = smallest</span>
+                      </div>
+                      <UFieldGroup class="flex-wrap">
+                        <UButton
+                          v-for="choice in group.choices.filter(isVbrBitrateChoice)"
+                          :key="`${choice.name}:${choice.value}`"
+                          size="sm"
+                          :color="choice.selected ? 'primary' : 'neutral'"
+                          :variant="choice.selected ? 'solid' : 'outline'"
+                          :disabled="choice.disabled || !data.config_writable || busy !== ''"
+                          @click="
+                            runAction(
+                              `choice:${choice.name}:${choice.value}`,
+                              '/api/settings',
+                              { name: choice.name, value: choice.value },
+                              'Setting saved',
+                            )
+                          "
+                        >
+                          {{ choice.label }}
+                        </UButton>
+                      </UFieldGroup>
+                    </div>
+                  </div>
+                  <UFieldGroup v-else class="flex-wrap">
                     <UButton
                       v-for="choice in group.choices"
                       :key="`${choice.name}:${choice.value}`"
@@ -868,16 +916,6 @@ onMounted(loadSettings)
                 </p>
 
                 <div class="flex flex-wrap items-center gap-2">
-                  <UButton
-                    href="/docs"
-                    target="_blank"
-                    external
-                    size="sm"
-                    color="neutral"
-                    variant="outline"
-                  >
-                    API Docs
-                  </UButton>
                   <UButton
                     href="/openapi.json"
                     target="_blank"

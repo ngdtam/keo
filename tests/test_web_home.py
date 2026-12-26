@@ -76,3 +76,34 @@ def test_premium_format_without_a_cookie_shows_the_warning(tmp_path, catalog, li
     data = client.get("/api/dashboard").json()
     assert any("format is opus, which needs a cookie file" in w for w in data["warnings"])
     client.close()
+
+
+def test_dashboard_charts_empty_and_populated(logged_in, library):
+    empty = logged_in.get("/api/dashboard").json()["charts"]
+    assert len(empty["downloads_daily"]) == 30
+    assert all(p["downloaded"] == 0 and p["failed"] == 0 for p in empty["downloads_daily"])
+    assert empty["formats"] == []
+
+    library.record_event("A - Track", "downloaded", "yt-dlp")
+    library.record_event("A - Bad", "failed", "boom")
+    library.mark_owned("v1", "A", "Track", None)
+    song = library.get_song_by_identifier("video", "v1")
+    library.set_audio_cache(
+        song.id,
+        audio_path="/music/a.opus",
+        mtime=1.0,
+        size=2048,
+        card="Opus · 160 kbps",
+        details=(),
+        has_cover=False,
+    )
+
+    charts = logged_in.get("/api/dashboard").json()["charts"]
+    assert charts["downloads_daily"][-1]["downloaded"] == 1
+    assert charts["downloads_daily"][-1]["failed"] == 1
+    assert len(charts["formats"]) == 1
+    assert charts["formats"][0]["label"] == "Opus"
+    assert charts["formats"][0]["count"] == 1
+    assert charts["formats"][0]["bytes"] == 2048
+    assert charts["formats"][0]["percent"] == 100
+    assert charts["formats"][0]["size_human"]

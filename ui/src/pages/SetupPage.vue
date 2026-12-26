@@ -20,7 +20,7 @@ const stepperItems: StepperItem[] = [
   { title: 'YouTube Music', icon: 'i-material-symbols:music-note-rounded' },
 ]
 
-const username = ref('admin')
+const username = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const remember = ref(true)
@@ -169,7 +169,7 @@ async function skipForNow() {
             v-model="username"
             name="username"
             autocomplete="username"
-            placeholder="admin"
+            placeholder="Username"
             required
             autofocus
             class="w-full"

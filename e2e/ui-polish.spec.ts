@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
+function readUsername(): string {
+  if (process.env.KEO_USERNAME) return process.env.KEO_USERNAME;
+  const envText = fs.readFileSync('.env', 'utf8');
+  const match = envText.match(/^KEO_USERNAME=(.+)$/m);
+  return match ? match[1].trim() : 'admin';
+}
+
 function readToken(): string {
   if (process.env.KEO_TOKEN) return process.env.KEO_TOKEN;
   const envText = fs.readFileSync('.env', 'utf8');
@@ -12,6 +19,7 @@ function readToken(): string {
 async function signIn(page: Page) {
   await page.goto('/');
   await expect(page).toHaveURL(/\/login$/);
+  await page.locator('input[name="username"]').fill(readUsername());
   await page.locator('input[name="password"]').fill(readToken());
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/$/);

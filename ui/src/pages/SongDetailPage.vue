@@ -347,7 +347,11 @@ async function downloadSong() {
         `/api/library/${data.value.song.kind}/${encodeURIComponent(data.value.song.ident)}/download`,
       )
     }
-    toast.add({ title: `Queued ${data.value.song.title}`, color: 'success' })
+    toast.add({
+      title: `Queued ${data.value.song.title}`,
+      color: 'success',
+      actions: [{ label: 'View activity', to: '/activity', variant: 'outline', color: 'neutral' }],
+    })
     await loadDetail()
   } catch (err) {
     toast.add({
@@ -640,15 +644,17 @@ onMounted(() => {
                 <span class="w-10 text-xs text-muted tabular-nums shrink-0">
                   {{ formatTime(duration) }}
                 </span>
-                <UButton
-                  size="xs"
-                  variant="ghost"
-                  color="neutral"
-                  :icon="isMuted ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
-                  :aria-label="isMuted ? 'Unmute' : 'Mute'"
-                  class="shrink-0"
-                  @click="toggleMute"
-                />
+                <UTooltip :text="isMuted ? 'Unmute' : 'Mute'">
+                  <UButton
+                    size="sm"
+                    variant="ghost"
+                    color="neutral"
+                    :icon="isMuted ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
+                    :aria-label="isMuted ? 'Unmute' : 'Mute'"
+                    class="min-h-10 min-w-10 justify-center shrink-0 sm:min-h-0 sm:min-w-0"
+                    @click="toggleMute"
+                  />
+                </UTooltip>
               </div>
 
               <UButton

@@ -4,7 +4,7 @@
 @theme {
   --font-sans: 'Roboto', Arial, sans-serif;
   --font-display: 'Archivo', Arial, sans-serif;
-  --font-mono: 'Roboto', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 
 @layer base {
@@ -16,7 +16,6 @@
   h1,
   h2 {
     font-family: var(--font-display);
-    font-size: 1rem;
     font-weight: 600;
     letter-spacing: -0.015em;
   }
@@ -64,7 +63,7 @@
   --ui-text: #292524;
   --ui-text-toned: #44403c;
   --ui-text-muted: #57534e;
-  --ui-text-dimmed: #78716c;
+  --ui-text-dimmed: #69625c;
   --ui-text-inverted: #fffdf7;
 }
 
@@ -84,8 +83,8 @@
   --ui-text-highlighted: #f6f1e7;
   --ui-text: #ddd5c9;
   --ui-text-toned: #c2b8aa;
-  --ui-text-muted: #9a9082;
-  --ui-text-dimmed: #726a5e;
+  --ui-text-muted: #a89e90;
+  --ui-text-dimmed: #8f8678;
   --ui-text-inverted: #12110f;
 }
 

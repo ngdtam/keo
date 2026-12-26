@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { apiGet, apiPostJson } from '../api'
 import type { SongItem } from './SongList.vue'
@@ -78,6 +78,7 @@ const adding = reactive<Record<string, boolean>>({})
 const added = reactive<Record<string, boolean>>({})
 const downloading = reactive<Record<string, boolean>>({})
 const queued = reactive<Record<string, boolean>>({})
+const activeIndex = ref(-1)
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let abortCtrl: AbortController | undefined
@@ -101,9 +102,11 @@ onBeforeUnmount(cancelPending)
 
 watch(open, async (isOpen) => {
   if (isOpen) {
+    activeIndex.value = query.value.trim() && selectableItems.value.length > 0 ? 0 : -1
     await nextTick()
     searchInputRef.value?.inputRef?.focus()
   } else {
+    activeIndex.value = -1
     cancelPending()
   }
 })
@@ -183,6 +186,105 @@ function filterInLibrary() {
   navigateTo('/library', q ? { view: 'non-albums', q } : undefined)
 }
 
+interface SelectableSearchItem {
+  id: string
+  action: () => void
+}
+
+const selectableItems = computed<SelectableSearchItem[]>(() => {
+  if (!query.value.trim()) {
+    return quickLinks.map((item) => ({
+      id: `quick:${item.to}`,
+      action: () => navigateTo(item.to),
+    }))
+  }
+  const items: SelectableSearchItem[] = []
+  for (const art of libraryArtists.value) {
+    items.push({
+      id: `lib-art:${art.key}`,
+      action: () => navigateTo('/library', { artist: art.artist }),
+    })
+  }
+  for (const row of libraryRows.value) {
+    items.push({
+      id: `lib-row:${row.href}`,
+      action: () => navigateTo(`/library/${row.kind}/${row.ident}`),
+    })
+  }
+  for (const art of catalogArtists.value) {
+    items.push({
+      id: `cat-art:${art.artist_id}`,
+      action: () => navigateTo('/library', { artist: art.name, check: '1' }),
+    })
+  }
+  for (const alb of catalogAlbums.value) {
+    items.push({
+      id: `cat-alb:${alb.rg_id}`,
+      action: () =>
+        navigateTo('/search', source.value === 'ytm' ? { q: alb.title, source: 'ytm' } : { q: alb.title }),
+    })
+  }
+  for (const song of catalogSongs.value) {
+    items.push({
+      id: `cat-song:${songKey(song)}`,
+      action: () =>
+        navigateTo('/search', source.value === 'ytm' ? { q: song.title, source: 'ytm' } : { q: song.title }),
+    })
+  }
+  return items
+})
+
+watch(selectableItems, (items) => {
+  if (!items.length) {
+    activeIndex.value = -1
+  } else if (query.value.trim()) {
+    activeIndex.value = 0
+  } else if (activeIndex.value >= items.length) {
+    activeIndex.value = -1
+  }
+})
+
+function itemIndex(id: string): number {
+  return selectableItems.value.findIndex((item) => item.id === id)
+}
+
+function isItemActive(id: string): boolean {
+  const idx = itemIndex(id)
+  return idx !== -1 && idx === activeIndex.value
+}
+
+function setActiveById(id: string) {
+  const idx = itemIndex(id)
+  if (idx !== -1) activeIndex.value = idx
+}
+
+function scrollActiveIntoView() {
+  void nextTick(() => {
+    document.querySelector('[data-search-active="true"]')?.scrollIntoView({ block: 'nearest' })
+  })
+}
+
+function onSearchKeydown(e: KeyboardEvent) {
+  const items = selectableItems.value
+  if (e.key === 'ArrowDown') {
+    if (!items.length) return
+    e.preventDefault()
+    activeIndex.value = (activeIndex.value + 1) % items.length
+    scrollActiveIntoView()
+  } else if (e.key === 'ArrowUp') {
+    if (!items.length) return
+    e.preventDefault()
+    activeIndex.value = activeIndex.value <= 0 ? items.length - 1 : activeIndex.value - 1
+    scrollActiveIntoView()
+  } else if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
+    const target = items[activeIndex.value]
+    if (target) {
+      e.preventDefault()
+      target.action()
+    }
+  }
+}
+
 async function addAlbum(album: SearchAlbum) {
   const key = `alb:${album.rg_id}`
   adding[key] = true
@@ -246,7 +348,18 @@ async function downloadSong(song: SongItem) {
       allow_missing: true,
     })
     queued[key] = true
-    toast.add({ title: `Queued ${song.title}`, color: 'success' })
+    toast.add({
+      title: `Queued ${song.title}`,
+      color: 'success',
+      actions: [
+        {
+          label: 'View activity',
+          variant: 'outline',
+          color: 'neutral',
+          onClick: () => navigateTo('/activity'),
+        },
+      ],
+    })
   } catch (err) {
     toast.add({
       title: err instanceof Error ? err.message : 'Failed to queue download',
@@ -277,6 +390,7 @@ async function downloadSong(song: SongItem) {
             icon="i-material-symbols:search-rounded"
             size="lg"
             class="flex-1"
+            @keydown="onSearchKeydown"
           >
             <template v-if="query" #trailing>
               <UButton
@@ -322,7 +436,7 @@ async function downloadSong(song: SongItem) {
     </template>
 
     <template #body>
-      <div class="flex flex-col gap-5 max-h-[65vh] overflow-y-auto pr-1">
+      <div class="flex flex-col gap-5 max-h-[65vh] overflow-y-auto pr-1" @keydown="onSearchKeydown">
         <!-- Empty query: quick navigation -->
         <div v-if="!query.trim()" class="flex flex-col gap-2">
           <p class="text-[13px] font-medium text-muted px-1">
@@ -333,10 +447,13 @@ async function downloadSong(song: SongItem) {
               v-for="item in quickLinks"
               :key="item.to"
               color="neutral"
-              variant="outline"
+              :variant="isItemActive(`quick:${item.to}`) ? 'soft' : 'outline'"
               size="md"
               :icon="item.icon"
+              :data-search-active="isItemActive(`quick:${item.to}`) ? 'true' : undefined"
               class="justify-start"
+              :class="isItemActive(`quick:${item.to}`) ? 'ring-1 ring-inset ring-primary bg-primary/10' : ''"
+              @mouseenter="setActiveById(`quick:${item.to}`)"
               @click="navigateTo(item.to)"
             >
               {{ item.label }}
@@ -373,7 +490,11 @@ async function downloadSong(song: SongItem) {
                 v-for="art in libraryArtists"
                 :key="art.key"
                 type="button"
-                class="flex items-center justify-between gap-2.5 p-2 rounded border border-default bg-default text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                :data-search-active="isItemActive(`lib-art:${art.key}`) ? 'true' : undefined"
+                :aria-selected="isItemActive(`lib-art:${art.key}`)"
+                class="flex items-center justify-between gap-2.5 p-2 rounded border text-left transition-colors cursor-pointer"
+                :class="isItemActive(`lib-art:${art.key}`) ? 'border-primary bg-primary/10 ring-1 ring-inset ring-primary/40' : 'border-default bg-default hover:bg-elevated/60'"
+                @mouseenter="setActiveById(`lib-art:${art.key}`)"
                 @click="navigateTo('/library', { artist: art.artist })"
               >
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -408,7 +529,11 @@ async function downloadSong(song: SongItem) {
                 v-for="row in libraryRows"
                 :key="row.href"
                 type="button"
-                class="w-full px-3 py-2 flex items-center justify-between gap-3 text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                :data-search-active="isItemActive(`lib-row:${row.href}`) ? 'true' : undefined"
+                :aria-selected="isItemActive(`lib-row:${row.href}`)"
+                class="w-full px-3 py-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+                :class="isItemActive(`lib-row:${row.href}`) ? 'bg-primary/10 ring-1 ring-inset ring-primary/50' : 'hover:bg-elevated/60'"
+                @mouseenter="setActiveById(`lib-row:${row.href}`)"
                 @click="navigateTo(`/library/${row.kind}/${row.ident}`)"
               >
                 <div class="flex items-center gap-3 min-w-0">
@@ -465,7 +590,11 @@ async function downloadSong(song: SongItem) {
                 v-for="art in catalogArtists"
                 :key="art.artist_id"
                 type="button"
-                class="flex items-center justify-between gap-2.5 p-2 rounded border border-default bg-default text-left hover:bg-elevated/60 transition-colors cursor-pointer"
+                :data-search-active="isItemActive(`cat-art:${art.artist_id}`) ? 'true' : undefined"
+                :aria-selected="isItemActive(`cat-art:${art.artist_id}`)"
+                class="flex items-center justify-between gap-2.5 p-2 rounded border text-left transition-colors cursor-pointer"
+                :class="isItemActive(`cat-art:${art.artist_id}`) ? 'border-primary bg-primary/10 ring-1 ring-inset ring-primary/40' : 'border-default bg-default hover:bg-elevated/60'"
+                @mouseenter="setActiveById(`cat-art:${art.artist_id}`)"
                 @click="navigateTo('/library', { artist: art.name, check: '1' })"
               >
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -500,7 +629,10 @@ async function downloadSong(song: SongItem) {
               <div
                 v-for="alb in catalogAlbums"
                 :key="alb.rg_id"
-                class="flex items-center justify-between gap-2.5 p-2 rounded border border-default bg-default"
+                :data-search-active="isItemActive(`cat-alb:${alb.rg_id}`) ? 'true' : undefined"
+                class="flex items-center justify-between gap-2.5 p-2 rounded border transition-colors"
+                :class="isItemActive(`cat-alb:${alb.rg_id}`) ? 'border-primary bg-primary/10 ring-1 ring-inset ring-primary/40' : 'border-default bg-default'"
+                @mouseenter="setActiveById(`cat-alb:${alb.rg_id}`)"
               >
                 <div class="flex items-center gap-2.5 min-w-0">
                   <img
@@ -551,7 +683,10 @@ async function downloadSong(song: SongItem) {
               <div
                 v-for="song in catalogSongs"
                 :key="songKey(song)"
-                class="px-3 py-2 flex items-center justify-between gap-3"
+                :data-search-active="isItemActive(`cat-song:${songKey(song)}`) ? 'true' : undefined"
+                class="px-3 py-2 flex items-center justify-between gap-3 transition-colors"
+                :class="isItemActive(`cat-song:${songKey(song)}`) ? 'bg-primary/10 ring-1 ring-inset ring-primary/50' : ''"
+                @mouseenter="setActiveById(`cat-song:${songKey(song)}`)"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <img
@@ -611,6 +746,24 @@ async function downloadSong(song: SongItem) {
             </div>
           </div>
         </template>
+      </div>
+    </template>
+
+    <template #footer>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        <span class="inline-flex items-center gap-1">
+          <kbd class="rounded border border-default bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-highlighted">↑</kbd>
+          <kbd class="rounded border border-default bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-highlighted">↓</kbd>
+          Navigate
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <kbd class="rounded border border-default bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-highlighted">Enter</kbd>
+          Open
+        </span>
+        <span class="inline-flex items-center gap-1">
+          <kbd class="rounded border border-default bg-elevated px-1.5 py-0.5 text-[11px] font-medium text-highlighted">Esc</kbd>
+          Close
+        </span>
       </div>
     </template>
   </UModal>

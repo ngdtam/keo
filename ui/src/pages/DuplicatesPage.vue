@@ -37,6 +37,13 @@ const groups = ref<DuplicateGroup[]>([])
 const loading = ref(false)
 const error = ref('')
 const busyKey = ref('')
+const pendingAction = ref<{ type: 'trash'; groupKey: string; item: DuplicateItem } | null>(null)
+const confirmOpen = computed({
+  get: () => pendingAction.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingAction.value = null
+  },
+})
 
 const extraCount = computed(() =>
   groups.value.reduce((acc, g) => acc + Math.max(0, g.items.length - 1), 0),
@@ -55,7 +62,10 @@ async function loadDuplicates() {
   }
 }
 
-async function moveToTrash(groupKey: string, item: DuplicateItem) {
+async function confirmMoveToTrash() {
+  const action = pendingAction.value
+  if (!action) return
+  const { groupKey, item } = action
   const key = `${item.kind}:${item.ident}`
   busyKey.value = key
   try {
@@ -72,6 +82,7 @@ async function moveToTrash(groupKey: string, item: DuplicateItem) {
         return { ...g, count: remaining.length, items: remaining }
       })
       .filter((g) => g.items.length >= 2)
+    pendingAction.value = null
   } catch (err) {
     toast.add({
       title: err instanceof Error ? err.message : 'Failed to move file to Trash',
@@ -183,7 +194,7 @@ onMounted(loadDuplicates)
                     icon="i-material-symbols:delete-outline-rounded"
                     :loading="busyKey === `${item.kind}:${item.ident}`"
                     :disabled="busyKey !== ''"
-                    @click="moveToTrash(group.key, item)"
+                    @click="pendingAction = { type: 'trash', groupKey: group.key, item }"
                   >
                     Move to trash
                   </UButton>
@@ -192,6 +203,27 @@ onMounted(loadDuplicates)
             </div>
           </UCard>
         </div>
+
+        <UModal
+          v-model:open="confirmOpen"
+          title="Move duplicate file to Trash?"
+          :description="
+            pendingAction
+              ? `Move ${pendingAction.item.title} by ${pendingAction.item.artist} (${pendingAction.item.rel_path}) to Trash. You can restore it from Trash later.`
+              : ''
+          "
+        >
+          <template #footer="{ close }">
+            <div class="flex justify-end gap-2 w-full">
+              <UButton color="neutral" variant="ghost" :disabled="busyKey !== ''" @click="close">
+                Cancel
+              </UButton>
+              <UButton color="error" :loading="busyKey !== ''" @click="confirmMoveToTrash">
+                Move to trash
+              </UButton>
+            </div>
+          </template>
+        </UModal>
       </div>
     </template>
   </UDashboardPanel>

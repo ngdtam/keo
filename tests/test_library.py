@@ -1318,5 +1318,61 @@ def test_migrate_v24_to_v25_preserves_events_and_tasks(tmp_path):
     migrated._db.close()
 
 
+def test_daily_download_stats_empty_and_populated(library):
+    empty = library.daily_download_stats(days=14)
+    assert len(empty) == 14
+    today_str = library._db.execute("SELECT date('now', 'localtime')").fetchone()[0]
+    assert empty[-1]["date"] == today_str
+    assert all(p["downloaded"] == 0 and p["failed"] == 0 for p in empty)
+
+    library.record_event("A - One", "downloaded", "yt-dlp")
+    library.record_event("A - Two", "downloaded", "yt-dlp")
+    library.record_event("A - Fail", "failed", "boom")
+    library.record_event("A - Queued", "queued", "manual")
+
+    populated = library.daily_download_stats(days=14)
+    assert populated[-1] == {"date": today_str, "downloaded": 2, "failed": 1}
+    assert sum(p["downloaded"] for p in populated) == 2
+    assert sum(p["failed"] for p in populated) == 1
+
+
+def test_format_breakdown_empty_and_populated(library):
+    assert library.format_breakdown() == []
+
+    tracks = [
+        ("v1", "A", "One", "/music/a1.opus", "Opus · 160 kbps", 1000),
+        ("v2", "A", "Two", "/music/a2.opus", "Opus · 160 kbps", 2000),
+        ("v3", "A", "Three", "/music/a3.m4a", "AAC · 256 kbps", 3000),
+        ("v4", "A", "Four", "/music/a4.flac", "FLAC · 900 kbps", 5000),
+        ("v5", "A", "Five", "/music/a5.mp3", "MP3 · 320 kbps", 4000),
+    ]
+    for vid, artist, title, path, card, size in tracks:
+        library.mark_owned(vid, artist, title, None)
+        song = library.get_song_by_identifier("video", vid)
+        library.set_audio_cache(
+            song.id,
+            audio_path=path,
+            mtime=1.0,
+            size=size,
+            card=card,
+            details=(),
+            has_cover=False,
+        )
+
+    # Bookmarked row (no audio_path) and missing row must be excluded
+    library.add_to_library("A", "Bookmarked", video_id="v6")
+    library.mark_owned("v7", "A", "Missing", None)
+    missing = library.get_song_by_identifier("video", "v7")
+    library.set_song_audio_path(missing.id, None, file_state="missing")
+
+    breakdown = library.format_breakdown()
+    assert [b["label"] for b in breakdown] == ["Opus", "FLAC", "M4A", "Other"]
+    by_label = {b["label"]: b for b in breakdown}
+    assert by_label["Opus"] == {"label": "Opus", "count": 2, "bytes": 3000, "percent": 40}
+    assert by_label["M4A"] == {"label": "M4A", "count": 1, "bytes": 3000, "percent": 20}
+    assert by_label["FLAC"] == {"label": "FLAC", "count": 1, "bytes": 5000, "percent": 20}
+    assert by_label["Other"] == {"label": "Other", "count": 1, "bytes": 4000, "percent": 20}
+
+
 
 

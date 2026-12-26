@@ -103,6 +103,49 @@ const videoId = computed(() =>
 const loading = ref(false)
 const error = ref('')
 const busy = ref('')
+type PendingReviewAction =
+  | { type: 'ignore'; item: ReviewRow }
+  | { type: 'bulk-ignore'; count: number }
+  | { type: 'unwatch'; playlist: WatchedPlaylist }
+  | { type: 'unfollow'; artist: FollowedArtist }
+const pendingAction = ref<PendingReviewAction | null>(null)
+const confirmActionOpen = computed({
+  get: () => pendingAction.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingAction.value = null
+  },
+})
+const confirmActionTitle = computed(() => {
+  const action = pendingAction.value
+  if (!action) return ''
+  if (action.type === 'ignore') return 'Ignore track permanently?'
+  if (action.type === 'bulk-ignore') return `Ignore ${action.count} track(s) permanently?`
+  if (action.type === 'unwatch') return 'Unwatch playlist?'
+  return 'Unfollow artist?'
+})
+const confirmActionDescription = computed(() => {
+  const action = pendingAction.value
+  if (!action) return ''
+  if (action.type === 'ignore') {
+    const label = action.item.heard_title || action.item.video_id
+    return `${label}${action.item.heard_artist ? ` by ${action.item.heard_artist}` : ''} will be hidden from future history and sync checks. You can restore it later from Ignored.`
+  }
+  if (action.type === 'bulk-ignore') {
+    return `${action.count} selected track(s) will be hidden from future history and sync checks. You can restore them later from Ignored.`
+  }
+  if (action.type === 'unwatch') {
+    return `Stop syncing playlist "${action.playlist.title}" (${action.playlist.playlist_id}). Existing songs in your library will not be deleted.`
+  }
+  return `Stop syncing releases from "${action.artist.name}" (${action.artist.channel_id}). Existing songs in your library will not be deleted.`
+})
+const confirmActionLabel = computed(() => {
+  const action = pendingAction.value
+  if (!action) return 'Confirm'
+  if (action.type === 'ignore') return 'Ignore permanently'
+  if (action.type === 'bulk-ignore') return `Ignore ${action.count} track(s)`
+  if (action.type === 'unwatch') return 'Unwatch'
+  return 'Unfollow'
+})
 
 // /review state
 const review = ref<ReviewRow[]>([])
@@ -418,6 +461,9 @@ async function downloadReviewItem(item: ReviewRow, youtubeOnly: boolean) {
         ? `${item.heard_title || item.video_id} already in library`
         : `Queued ${item.heard_title || item.video_id}`,
       color: res.owned ? 'neutral' : 'success',
+      actions: res.owned
+        ? undefined
+        : [{ label: 'View activity', to: '/activity', variant: 'outline', color: 'neutral' }],
     })
     if (videoId.value) {
       await router.push('/review')
@@ -463,6 +509,10 @@ async function bulkDownload(youtubeOnly: boolean) {
     toast.add({
       title: `Queued ${res.queued} track${res.queued === 1 ? '' : 's'}${skippedNote}`,
       color: res.queued > 0 ? 'success' : 'neutral',
+      actions:
+        res.queued > 0
+          ? [{ label: 'View activity', to: '/activity', variant: 'outline', color: 'neutral' }]
+          : undefined,
     })
     clearSelection()
     await loadReview()
@@ -632,13 +682,32 @@ async function pickCandidate(candidate: SongCandidate) {
       artist: candidate.artists.join(', '),
       title: candidate.title,
     })
-    toast.add({ title: `Queued ${candidate.title}`, color: 'success' })
+    toast.add({
+      title: `Queued ${candidate.title}`,
+      color: 'success',
+      actions: [{ label: 'View activity', to: '/activity', variant: 'outline', color: 'neutral' }],
+    })
     await router.push('/review')
   } catch (err) {
     showError(err, 'Failed to pick match')
   } finally {
     busy.value = ''
   }
+}
+
+async function confirmPendingAction() {
+  const action = pendingAction.value
+  if (!action) return
+  if (action.type === 'ignore') {
+    await dismissItem(action.item, true)
+  } else if (action.type === 'bulk-ignore') {
+    await bulkDismiss(true)
+  } else if (action.type === 'unwatch') {
+    await unwatchPlaylist(action.playlist.playlist_id)
+  } else if (action.type === 'unfollow') {
+    await unfollowArtist(action.artist.channel_id)
+  }
+  pendingAction.value = null
 }
 
 const progressLabel = computed(() => {
@@ -844,17 +913,20 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     </div>
                   </div>
                   <div class="flex items-center gap-2 shrink-0">
-                    <UButton
-                      as="a"
-                      :href="ytmWatchUrl(c.video_id)"
-                      target="_blank"
-                      rel="noreferrer"
-                      size="sm"
-                      color="neutral"
-                      variant="ghost"
-                      icon="i-material-symbols:open-in-new-rounded"
-                      aria-label="Listen on YouTube Music"
-                    />
+                    <UTooltip text="Listen on YouTube Music">
+                      <UButton
+                        as="a"
+                        :href="ytmWatchUrl(c.video_id)"
+                        target="_blank"
+                        rel="noreferrer"
+                        size="sm"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-material-symbols:open-in-new-rounded"
+                        aria-label="Listen on YouTube Music"
+                        class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
+                      />
+                    </UTooltip>
                     <UButton
                       size="sm"
                       color="primary"
@@ -889,6 +961,9 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     Last checked {{ formatSyncTime(lastPull.started_at) }}
                   </span>
                 </div>
+                <p v-if="review.length > 0" class="text-xs text-muted">
+                  Hide removes a track until the next sync; Ignore skips it permanently (manage in Ignored).
+                </p>
 
                 <div v-if="review.length > 0" class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-1">
@@ -928,24 +1003,28 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                     >
                       Download selected
                     </UButton>
-                    <UButton
-                      size="sm"
-                      color="neutral"
-                      variant="ghost"
-                      :loading="busy === 'bulk-hide'"
-                      @click="bulkDismiss(false)"
-                    >
-                      Hide selected
-                    </UButton>
-                    <UButton
-                      size="sm"
-                      color="error"
-                      variant="ghost"
-                      :loading="busy === 'bulk-ignore'"
-                      @click="bulkDismiss(true)"
-                    >
-                      Ignore selected
-                    </UButton>
+                    <UTooltip text="Hide for now; may return on future history or sync checks">
+                      <UButton
+                        size="sm"
+                        color="neutral"
+                        variant="ghost"
+                        :loading="busy === 'bulk-hide'"
+                        @click="bulkDismiss(false)"
+                      >
+                        Hide selected
+                      </UButton>
+                    </UTooltip>
+                    <UTooltip text="Ignore permanently; skipped on future syncs (restorable from Ignored)">
+                      <UButton
+                        size="sm"
+                        color="error"
+                        variant="ghost"
+                        :loading="busy === 'bulk-ignore'"
+                        @click="pendingAction = { type: 'bulk-ignore', count: selectedIds.size }"
+                      >
+                        Ignore selected
+                      </UButton>
+                    </UTooltip>
                     <UButton size="sm" color="neutral" variant="ghost" @click="clearSelection">
                       Clear
                     </UButton>
@@ -954,15 +1033,33 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
               </div>
             </template>
 
-            <p v-if="loading && review.length === 0" class="py-6 text-center text-sm text-muted">
-              Loading…
-            </p>
-            <p v-else-if="review.length === 0" class="py-6 text-center text-sm text-muted">
-              Nothing to review right now.
-            </p>
-            <p v-else-if="filteredReview.length === 0" class="py-6 text-center text-sm text-muted">
-              No tracks match the current filter.
-            </p>
+            <div v-if="loading && review.length === 0" class="divide-y divide-default">
+              <div v-for="n in 3" :key="n" class="py-3 flex items-center gap-3">
+                <USkeleton class="size-4 rounded shrink-0" />
+                <USkeleton class="size-10 rounded shrink-0" />
+                <div class="flex-1 space-y-1.5">
+                  <USkeleton class="h-4 w-48" />
+                  <USkeleton class="h-3.5 w-32" />
+                </div>
+                <USkeleton class="h-8 w-24 shrink-0" />
+              </div>
+            </div>
+            <UEmpty
+              v-else-if="review.length === 0"
+              icon="i-material-symbols:inbox-outline-rounded"
+              title="Nothing to review right now"
+              description="Run a history check or watch a playlist or artist to discover new tracks."
+              variant="naked"
+              :actions="[{ label: 'Check history now', color: 'primary', onClick: checkHistoryNow }]"
+            />
+            <UEmpty
+              v-else-if="filteredReview.length === 0"
+              icon="i-material-symbols:filter-list-off-rounded"
+              title="No tracks match the current filter"
+              description="Try clearing the search query or switching source filters."
+              variant="naked"
+              :actions="[{ label: 'Reset filters', color: 'neutral', variant: 'outline', onClick: () => { searchQuery = ''; sourceFilter = 'all' } }]"
+            />
             <div v-else class="divide-y divide-default">
               <div
                 v-for="item in filteredReview"
@@ -1016,17 +1113,20 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                 </div>
 
                 <div class="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <UButton
-                    as="a"
-                    :href="ytmWatchUrl(item.video_id)"
-                    target="_blank"
-                    rel="noreferrer"
-                    size="sm"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-material-symbols:open-in-new-rounded"
-                    aria-label="Listen on YouTube Music"
-                  />
+                  <UTooltip text="Listen on YouTube Music">
+                    <UButton
+                      as="a"
+                      :href="ytmWatchUrl(item.video_id)"
+                      target="_blank"
+                      rel="noreferrer"
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:open-in-new-rounded"
+                      aria-label="Listen on YouTube Music"
+                      class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
+                    />
+                  </UTooltip>
                   <UButton
                     size="sm"
                     color="primary"
@@ -1044,24 +1144,28 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   >
                     Pick match
                   </UButton>
-                  <UButton
-                    size="sm"
-                    color="neutral"
-                    variant="ghost"
-                    :loading="busy === `dismiss:${item.video_id}`"
-                    @click="dismissItem(item, false)"
-                  >
-                    Hide
-                  </UButton>
-                  <UButton
-                    size="sm"
-                    color="error"
-                    variant="ghost"
-                    :loading="busy === `ignore:${item.video_id}`"
-                    @click="dismissItem(item, true)"
-                  >
-                    Ignore
-                  </UButton>
+                  <UTooltip text="Hide for now; may return on future history or sync checks">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      :loading="busy === `dismiss:${item.video_id}`"
+                      @click="dismissItem(item, false)"
+                    >
+                      Hide
+                    </UButton>
+                  </UTooltip>
+                  <UTooltip text="Ignore permanently; skipped on future syncs (restorable from Ignored)">
+                    <UButton
+                      size="sm"
+                      color="error"
+                      variant="ghost"
+                      :loading="busy === `ignore:${item.video_id}`"
+                      @click="pendingAction = { type: 'ignore', item }"
+                    >
+                      Ignore
+                    </UButton>
+                  </UTooltip>
                 </div>
               </div>
             </div>
@@ -1098,6 +1202,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       type="submit"
                       size="md"
                       color="primary"
+                      :disabled="!playlistInput.trim() || busy !== ''"
                       :loading="busy === 'watch-playlist'"
                     >
                       Watch
@@ -1106,9 +1211,13 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   <UCheckbox v-model="playlistAutoQueue" label="Auto-queue new tracks" />
                 </form>
 
-                <p v-if="watchedPlaylists.length === 0" class="text-xs text-muted">
-                  No watched playlists yet.
-                </p>
+                <UEmpty
+                  v-if="watchedPlaylists.length === 0"
+                  icon="i-material-symbols:queue-music-rounded"
+                  title="No watched playlists yet"
+                  description="Paste a YouTube Music playlist ID or URL above to track new additions."
+                  variant="naked"
+                />
                 <div v-else class="divide-y divide-default">
                   <div
                     v-for="p in watchedPlaylists"
@@ -1128,7 +1237,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       color="error"
                       variant="ghost"
                       :loading="busy === `unwatch:${p.playlist_id}`"
-                      @click="unwatchPlaylist(p.playlist_id)"
+                      @click="pendingAction = { type: 'unwatch', playlist: p }"
                     >
                       Unwatch
                     </UButton>
@@ -1167,6 +1276,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       type="submit"
                       size="md"
                       color="primary"
+                      :disabled="!artistInput.trim() || busy !== ''"
                       :loading="busy === 'follow-artist'"
                     >
                       Follow
@@ -1175,9 +1285,13 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                   <UCheckbox v-model="artistAutoQueue" label="Auto-queue new releases" />
                 </form>
 
-                <p v-if="followedArtists.length === 0" class="text-xs text-muted">
-                  No followed artists yet.
-                </p>
+                <UEmpty
+                  v-if="followedArtists.length === 0"
+                  icon="i-material-symbols:person-outline-rounded"
+                  title="No followed artists yet"
+                  description="Add an artist name or channel URL above to sync new releases."
+                  variant="naked"
+                />
                 <div v-else class="divide-y divide-default">
                   <div
                     v-for="a in followedArtists"
@@ -1197,7 +1311,7 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
                       color="error"
                       variant="ghost"
                       :loading="busy === `unfollow:${a.channel_id}`"
-                      @click="unfollowArtist(a.channel_id)"
+                      @click="pendingAction = { type: 'unfollow', artist: a }"
                     >
                       Unfollow
                     </UButton>
@@ -1244,4 +1358,21 @@ const filterOptions: { key: SourceFilter; label: string }[] = [
       </div>
     </template>
   </USlideover>
+
+  <UModal
+    v-model:open="confirmActionOpen"
+    :title="confirmActionTitle"
+    :description="confirmActionDescription"
+  >
+    <template #footer="{ close }">
+      <div class="flex justify-end gap-2 w-full">
+        <UButton color="neutral" variant="ghost" :disabled="busy !== ''" @click="close">
+          Cancel
+        </UButton>
+        <UButton color="error" :loading="busy !== ''" @click="confirmPendingAction">
+          {{ confirmActionLabel }}
+        </UButton>
+      </div>
+    </template>
+  </UModal>
 </template>

@@ -15,7 +15,7 @@ import sqlite3
 import threading
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from keo.match import (
@@ -2140,6 +2140,79 @@ class Library:
     def clear_events(self) -> int:
         with self._lock, self._db:
             return self._db.execute("DELETE FROM events").rowcount
+
+    def daily_download_stats(self, days: int = 30) -> list[dict[str, object]]:
+        """Return zero-filled daily downloaded/failed event counts using localtime."""
+        clamped = max(1, min(days, 90))
+        with self._lock:
+            today_str = self._db.execute("SELECT date('now', 'localtime')").fetchone()[0]
+            today = date.fromisoformat(today_str)
+            rows = self._db.execute(
+                "SELECT date(created_at, 'localtime') AS day, kind, COUNT(*) AS cnt"
+                " FROM events"
+                " WHERE kind IN ('downloaded', 'failed')"
+                "   AND date(created_at, 'localtime') >= date('now', 'localtime', ?)"
+                " GROUP BY day, kind",
+                (f"-{clamped - 1} days",),
+            ).fetchall()
+        counts: dict[str, dict[str, int]] = {}
+        for row in rows:
+            day = str(row["day"])
+            bucket = counts.setdefault(day, {"downloaded": 0, "failed": 0})
+            kind = str(row["kind"])
+            if kind in bucket:
+                bucket[kind] = int(row["cnt"])
+        result: list[dict[str, object]] = []
+        for offset in range(clamped - 1, -1, -1):
+            day_str = (today - timedelta(days=offset)).isoformat()
+            bucket = counts.get(day_str, {"downloaded": 0, "failed": 0})
+            result.append({
+                "date": day_str,
+                "downloaded": bucket["downloaded"],
+                "failed": bucket["failed"],
+            })
+        return result
+
+    def format_breakdown(self) -> list[dict[str, object]]:
+        """Return on-disk audio format counts, bytes, and percentages."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT audio_path, audio_card, COALESCE(audio_size, 0) AS audio_size"
+                " FROM songs"
+                " WHERE audio_path IS NOT NULL AND audio_path != ''"
+                "   AND COALESCE(file_state, 'on_disk') != 'missing'"
+            ).fetchall()
+        buckets: dict[str, dict[str, int]] = {}
+        for row in rows:
+            ext = Path(row["audio_path"]).suffix.lower()
+            card = (row["audio_card"] or "").lower()
+            if ext == ".opus" or "opus" in card:
+                label = "Opus"
+            elif ext == ".m4a" or card.startswith("aac"):
+                label = "M4A"
+            elif ext == ".flac" or "flac" in card:
+                label = "FLAC"
+            else:
+                label = "Other"
+            entry = buckets.setdefault(label, {"count": 0, "bytes": 0})
+            entry["count"] += 1
+            entry["bytes"] += int(row["audio_size"] or 0)
+        total = sum(entry["count"] for entry in buckets.values())
+        if total == 0:
+            return []
+        ordered = sorted(
+            buckets.items(),
+            key=lambda item: (item[0] == "Other", -item[1]["count"], item[0]),
+        )
+        return [
+            {
+                "label": label,
+                "count": entry["count"],
+                "bytes": entry["bytes"],
+                "percent": round(entry["count"] * 100 / total),
+            }
+            for label, entry in ordered
+        ]
 
     def schema_version(self) -> int:
         with self._lock:

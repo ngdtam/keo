@@ -1009,7 +1009,7 @@ onBeforeUnmount(() => {
                 </span>
                 <div class="flex items-center gap-2">
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :disabled="eventsPage <= 1 || loading"
@@ -1018,7 +1018,7 @@ onBeforeUnmount(() => {
                     Previous
                   </UButton>
                   <UButton
-                    size="xs"
+                    size="sm"
                     color="neutral"
                     variant="outline"
                     :disabled="eventsPage >= totalEventPages || loading"

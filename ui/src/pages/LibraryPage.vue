@@ -169,6 +169,17 @@ const selectedAlbums = ref<string[]>([])
 const brokenCovers = reactive<Record<string, boolean>>({})
 const confirmBulkDeleteOpen = ref(false)
 const confirmBulkAlbumDeleteOpen = ref(false)
+type PendingLibraryAction =
+  | { type: 'organize' }
+  | { type: 'track-delete'; row: LibraryRow; scope: 'file' | 'library' }
+const pendingAction = ref<PendingLibraryAction | null>(null)
+const confirmPendingActionOpen = computed({
+  get: () => pendingAction.value !== null,
+  set: (open: boolean) => {
+    if (!open) pendingAction.value = null
+  },
+})
+const activityToastActions = [{ label: 'View activity', to: '/activity', variant: 'outline' as const, color: 'neutral' as const }]
 const playingTrackKey = ref('')
 const deletingTrackKey = ref('')
 
@@ -256,7 +267,7 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-material-symbols:drive-file-move-outline-rounded',
       disabled: busy.value !== '',
       onSelect: () => {
-        void runAction('organize', '/api/library/organize', 'Library organized')
+        pendingAction.value = { type: 'organize' }
       },
     },
   ],
@@ -277,28 +288,28 @@ const libraryMenuItems = computed<DropdownMenuItem[][]>(() => [
 const albumColumns: TableColumn<LibraryAlbum>[] = [
   { id: 'select', header: '', meta: { class: { th: 'w-11', td: 'w-11' } } },
   { id: 'album', header: 'Album', meta: { class: { td: 'overflow-hidden' } } },
-  { accessorKey: 'album_type', header: 'Type', meta: { class: { th: 'w-28', td: 'w-28' } } },
-  { id: 'progress', header: 'Owned', meta: { class: { th: 'w-44', td: 'w-44' } } },
-  { id: 'actions', header: '', meta: { class: { th: 'w-40', td: 'w-40' } } },
+  { accessorKey: 'album_type', header: 'Type', meta: { class: { th: 'hidden md:table-cell w-28', td: 'hidden md:table-cell w-28' } } },
+  { id: 'progress', header: 'Owned', meta: { class: { th: 'w-24 md:w-44', td: 'w-24 md:w-44' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-20 md:w-40', td: 'w-20 md:w-40' } } },
 ]
 
 const artistColumns: TableColumn<LibraryArtist>[] = [
   { id: 'artist', header: 'Artist', meta: { class: { td: 'overflow-hidden' } } },
-  { id: 'albums', header: 'Releases', meta: { class: { th: 'w-48', td: 'w-48' } } },
-  { id: 'progress', header: 'Owned', meta: { class: { th: 'w-44', td: 'w-44' } } },
-  { accessorKey: 'size_human', header: 'Size', meta: { class: { th: 'w-28', td: 'w-28' } } },
-  { id: 'actions', header: '', meta: { class: { th: 'w-36', td: 'w-36' } } },
+  { id: 'albums', header: 'Releases', meta: { class: { th: 'hidden md:table-cell w-48', td: 'hidden md:table-cell w-48' } } },
+  { id: 'progress', header: 'Owned', meta: { class: { th: 'w-28 md:w-44', td: 'w-28 md:w-44' } } },
+  { accessorKey: 'size_human', header: 'Size', meta: { class: { th: 'hidden lg:table-cell w-28', td: 'hidden lg:table-cell w-28' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-24 md:w-36', td: 'w-24 md:w-36' } } },
 ]
 
 const nonAlbumColumns: TableColumn<LibraryRow>[] = [
   { id: 'select', header: '', meta: { class: { th: 'w-11', td: 'w-11' } } },
   { id: 'song', header: 'Song', meta: { class: { td: 'overflow-hidden' } } },
-  { id: 'album', header: 'Album', meta: { class: { th: 'w-48', td: 'w-48' } } },
-  { accessorKey: 'quality', header: 'Quality', meta: { class: { th: 'w-32', td: 'w-32' } } },
-  { accessorKey: 'size_human', header: 'Size', meta: { class: { th: 'w-24', td: 'w-24' } } },
-  { id: 'source', header: 'Source', meta: { class: { th: 'w-28', td: 'w-28' } } },
-  { id: 'status', header: 'Status', meta: { class: { th: 'w-32', td: 'w-32' } } },
-  { id: 'actions', header: '', meta: { class: { th: 'w-40', td: 'w-40' } } },
+  { id: 'album', header: 'Album', meta: { class: { th: 'hidden md:table-cell w-48', td: 'hidden md:table-cell w-48' } } },
+  { accessorKey: 'quality', header: 'Quality', meta: { class: { th: 'hidden lg:table-cell w-32', td: 'hidden lg:table-cell w-32' } } },
+  { accessorKey: 'size_human', header: 'Size', meta: { class: { th: 'hidden lg:table-cell w-24', td: 'hidden lg:table-cell w-24' } } },
+  { id: 'source', header: 'Source', meta: { class: { th: 'hidden sm:table-cell w-24', td: 'hidden sm:table-cell w-24' } } },
+  { id: 'status', header: 'Status', meta: { class: { th: 'hidden sm:table-cell w-32', td: 'hidden sm:table-cell w-32' } } },
+  { id: 'actions', header: '', meta: { class: { th: 'w-24 md:w-40', td: 'w-24 md:w-40' } } },
 ]
 
 const listContainerRef = ref<HTMLElement | null>(null)
@@ -992,7 +1003,7 @@ async function queueRgTrack(track: ReleaseGroupTrack) {
       allow_missing: true,
     })
     track.active = true
-    toast.add({ title: `Queued ${track.title}`, color: 'success' })
+    toast.add({ title: `Queued ${track.title}`, color: 'success', actions: activityToastActions })
   } catch (err) {
     showError(err, 'Failed to queue song')
   } finally {
@@ -1010,7 +1021,7 @@ async function queueArtistTrack(track: ArtistTrack) {
       allow_missing: true,
     })
     track.active = true
-    toast.add({ title: `Queued ${track.title}`, color: 'success' })
+    toast.add({ title: `Queued ${track.title}`, color: 'success', actions: activityToastActions })
   } catch (err) {
     showError(err, 'Failed to queue song')
   } finally {
@@ -1050,7 +1061,7 @@ async function downloadAlbumTrack(row: LibraryRow) {
       artists: row.artist ? [row.artist] : [],
       allow_missing: true,
     })
-    toast.add({ title: `Queued ${row.title}`, color: 'success' })
+    toast.add({ title: `Queued ${row.title}`, color: 'success', actions: activityToastActions })
     await loadLibrary()
   } catch (err) {
     showError(err, 'Failed to queue track')
@@ -1077,6 +1088,7 @@ async function downloadAlbumMissing(album: LibraryAlbum) {
     toast.add({
       title: `Queued ${res.queued} missing track${res.queued === 1 ? '' : 's'}`,
       color: 'success',
+      actions: res.queued > 0 ? activityToastActions : undefined,
     })
     if (res.queued > 0 || res.owned > 0) {
       await loadLibrary()
@@ -1164,7 +1176,7 @@ function slideoverTrackMenuItems(row: LibraryRow): DropdownMenuItem[][] {
       label: 'Remove file (Trash)',
       icon: 'i-material-symbols:delete-outline-rounded',
       onSelect: () => {
-        void deleteSlideoverTrack(row, 'file')
+        pendingAction.value = { type: 'track-delete', row, scope: 'file' }
       },
     })
   }
@@ -1174,7 +1186,7 @@ function slideoverTrackMenuItems(row: LibraryRow): DropdownMenuItem[][] {
       icon: 'i-material-symbols:close-rounded',
       color: 'error',
       onSelect: () => {
-        void deleteSlideoverTrack(row, 'library')
+        pendingAction.value = { type: 'track-delete', row, scope: 'library' }
       },
     })
   }
@@ -1276,13 +1288,24 @@ async function downloadRow(row: LibraryRow) {
     } else {
       await apiPostJson(`/api/library/${row.kind}/${row.ident}/download`)
     }
-    toast.add({ title: `Queued ${row.title}`, color: 'success' })
+    toast.add({ title: `Queued ${row.title}`, color: 'success', actions: activityToastActions })
     await loadLibrary()
   } catch (err) {
     showError(err, 'Failed to queue download')
   } finally {
     downloadingKey.value = ''
   }
+}
+
+async function confirmPendingLibraryAction() {
+  const action = pendingAction.value
+  if (!action) return
+  if (action.type === 'organize') {
+    await runAction('organize', '/api/library/organize', 'Library organized')
+  } else {
+    await deleteSlideoverTrack(action.row, action.scope)
+  }
+  pendingAction.value = null
 }
 
 async function runBulk(action: 'redownload' | 'delete') {
@@ -1296,6 +1319,7 @@ async function runBulk(action: 'redownload' | 'delete') {
     toast.add({
       title: action === 'redownload' ? 'Queued selected items' : 'Deleted selected items',
       color: 'success',
+      actions: action === 'redownload' ? activityToastActions : undefined,
     })
     selected.value = []
     confirmBulkDeleteOpen.value = false
@@ -1458,7 +1482,11 @@ onMounted(() => {
 
         <!-- Status filter strip & legend -->
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <UFieldGroup size="sm" class="max-w-full overflow-x-auto">
+          <div class="flex flex-wrap items-center gap-2 max-w-full">
+            <UTooltip text="Filter counts are in tracks; tabs count albums, non-album tracks, and artists">
+              <span class="text-xs text-muted whitespace-nowrap cursor-help">Track counts</span>
+            </UTooltip>
+            <UFieldGroup size="sm" class="max-w-full overflow-x-auto">
             <UButton
               v-for="btn in filterButtons"
               :key="btn.id"
@@ -1468,7 +1496,8 @@ onMounted(() => {
             >
               {{ btn.label }}
             </UButton>
-          </UFieldGroup>
+            </UFieldGroup>
+          </div>
 
           <div class="hidden lg:flex items-center gap-4 text-xs text-muted">
             <span class="inline-flex items-center gap-1.5">
@@ -1628,7 +1657,7 @@ onMounted(() => {
                   <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                     <div
                       class="absolute top-2 left-2 z-10 rounded bg-default/90 p-0.5 shadow-xs backdrop-blur-xs transition-opacity"
-                      :class="isAlbumSelected(album) || selectedAlbums.length > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'"
+                      :class="isAlbumSelected(album) || selectedAlbums.length > 0 ? 'opacity-100' : 'opacity-100 md:[@media(hover:hover)]:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100'"
                       @click.stop
                     >
                       <UCheckbox
@@ -1640,19 +1669,24 @@ onMounted(() => {
                       />
                     </div>
 
-                    <UButton
+                    <UTooltip
                       v-if="album.missing_count > 0"
-                      size="xs"
-                      color="primary"
-                      variant="solid"
-                      icon="i-material-symbols:download-rounded"
-                      :loading="downloadingAlbumKey === album.key"
-                      class="absolute right-2 bottom-2.5 z-10 shadow-sm transition-opacity"
-                      :class="downloadingAlbumKey === album.key ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'"
-                      @click.stop="downloadAlbumMissing(album)"
+                      :text="`Download ${album.missing_count} missing track${album.missing_count === 1 ? '' : 's'}`"
                     >
-                      {{ album.missing_count }}
-                    </UButton>
+                      <UButton
+                        size="sm"
+                        color="primary"
+                        variant="solid"
+                        icon="i-material-symbols:download-rounded"
+                        :aria-label="`Download ${album.missing_count} missing track${album.missing_count === 1 ? '' : 's'} from ${album.album}`"
+                        :loading="downloadingAlbumKey === album.key"
+                        class="absolute right-2 bottom-2.5 z-10 min-h-9 min-w-9 justify-center shadow-sm transition-opacity sm:min-h-0 sm:min-w-0"
+                        :class="downloadingAlbumKey === album.key ? 'opacity-100' : 'opacity-100 md:[@media(hover:hover)]:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100'"
+                        @click.stop="downloadAlbumMissing(album)"
+                      >
+                        {{ album.missing_count }}
+                      </UButton>
+                    </UTooltip>
 
                     <img
                       v-if="albumCoverSrc(album) && !brokenCovers[albumCoverSrc(album)]"
@@ -1716,8 +1750,8 @@ onMounted(() => {
                 :data="section.albums"
                 :columns="albumColumns"
                 :loading="loading"
-                :ui="{ base: 'table-fixed w-full min-w-[700px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
-                class="rounded-md border border-default"
+                :ui="{ base: 'table-auto md:table-fixed w-full md:min-w-[700px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
+                class="rounded-md border border-default overflow-x-auto"
                 @select="onAlbumRowSelect"
               >
                 <template #select-header>
@@ -1803,10 +1837,11 @@ onMounted(() => {
                       color="primary"
                       variant="soft"
                       icon="i-material-symbols:download-rounded"
+                      :aria-label="`Download ${row.original.missing_count} missing tracks from ${row.original.album}`"
                       :loading="downloadingAlbumKey === row.original.key"
                       @click.stop="downloadAlbumMissing(row.original)"
                     >
-                      Download ({{ row.original.missing_count }})
+                      <span class="hidden md:inline">Download </span>({{ row.original.missing_count }})
                     </UButton>
                   </div>
                 </template>
@@ -1885,8 +1920,8 @@ onMounted(() => {
               :data="visibleArtists"
               :columns="artistColumns"
               :loading="loading"
-              :ui="{ base: 'table-fixed w-full min-w-[820px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
-              class="rounded-md border border-default"
+              :ui="{ base: 'table-auto md:table-fixed w-full md:min-w-[820px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
+              class="rounded-md border border-default overflow-x-auto"
               @select="onArtistRowSelect"
             >
               <template #artist-cell="{ row }">
@@ -1981,7 +2016,7 @@ onMounted(() => {
               <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                 <div
                   class="absolute top-2 left-2 z-10 rounded bg-default/90 p-0.5 shadow-xs backdrop-blur-xs transition-opacity"
-                  :class="isSelected(row) || selected.length > 0 ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'"
+                  :class="isSelected(row) || selected.length > 0 ? 'opacity-100' : 'opacity-100 md:[@media(hover:hover)]:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100'"
                 >
                   <UCheckbox
                     :id="`song-grid-select-${idx}`"
@@ -1992,7 +2027,7 @@ onMounted(() => {
                   />
                 </div>
 
-                <div class="absolute top-2 right-2 z-10">
+                <div class="absolute top-2 right-2 z-10 rounded-full bg-default/90 p-1 shadow-xs ring-1 ring-inset ring-black/10 backdrop-blur-xs dark:ring-white/10">
                   <SourceBadge :kind="row.kind" :video-id="row.video_id" />
                 </div>
 
@@ -2032,24 +2067,28 @@ onMounted(() => {
                       {{ row.quality || (row.album ? (isSingleAlbum(row) ? 'Single' : row.album) : row.label) }}
                     </span>
                   </div>
-                  <div class="flex items-center gap-0.5 shrink-0">
-                    <UButton
-                      v-if="row.color === 'red' || row.color === 'blue'"
-                      size="xs"
-                      color="primary"
-                      variant="soft"
-                      icon="i-material-symbols:download-rounded"
-                      aria-label="Download"
-                      :loading="downloadingKey === itemKey(row)"
-                      @click="downloadRow(row)"
-                    />
+                  <div class="flex items-center gap-1 shrink-0">
+                    <UTooltip v-if="row.color === 'red' || row.color === 'blue'" :text="`Download ${row.title}`">
+                      <UButton
+                        size="sm"
+                        color="primary"
+                        variant="soft"
+                        icon="i-material-symbols:download-rounded"
+                        :aria-label="`Download ${row.title}`"
+                        class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
+                        :loading="downloadingKey === itemKey(row)"
+                        @click="downloadRow(row)"
+                      />
+                    </UTooltip>
                     <UDropdownMenu :items="rowMenuItems(row)">
                       <UButton
-                        size="xs"
+                        size="sm"
                         color="neutral"
                         variant="ghost"
                         icon="i-material-symbols:more-horiz"
-                        aria-label="Song actions"
+                        title="Song actions"
+                        :aria-label="`Actions for ${row.title}`"
+                        class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
                       />
                     </UDropdownMenu>
                   </div>
@@ -2068,8 +2107,8 @@ onMounted(() => {
             :data="visibleRows"
             :columns="nonAlbumColumns"
             :loading="loading"
-            :ui="{ base: 'table-fixed w-full min-w-[1080px]', tr: 'hover:bg-elevated/50 transition-colors' }"
-            class="rounded-md border border-default"
+            :ui="{ base: 'table-auto md:table-fixed w-full md:min-w-[1080px]', tr: 'hover:bg-elevated/50 transition-colors' }"
+            class="rounded-md border border-default overflow-x-auto"
           >
             <template #select-header>
               <UCheckbox
@@ -2312,6 +2351,66 @@ onMounted(() => {
           </template>
         </UModal>
 
+        <!-- Organize / Slideover Track Delete Confirmation Modal -->
+        <UModal
+          v-model:open="confirmPendingActionOpen"
+          :title="
+            pendingAction?.type === 'organize'
+              ? 'Organize entire library?'
+              : pendingAction?.scope === 'file'
+                ? 'Move audio file to Trash?'
+                : 'Remove track from library?'
+          "
+          :description="
+            pendingAction?.type === 'organize'
+              ? 'Renames and moves audio files (and .lrc sidecars) on disk to match your output template.'
+              : pendingAction
+                ? pendingAction.scope === 'file'
+                  ? `Moves ${pendingAction.row.title} by ${pendingAction.row.artist} to Trash while keeping the song tracked as missing.`
+                  : `Deletes ${pendingAction.row.title} by ${pendingAction.row.artist} (file moved to Trash) and removes it from your library.`
+                : ''
+          "
+        >
+          <template #footer="{ close }">
+            <div class="flex flex-wrap items-center justify-between gap-2 w-full">
+              <UButton
+                v-if="pendingAction?.type === 'organize'"
+                to="/library/organize/preview"
+                color="neutral"
+                variant="outline"
+                :disabled="busy === 'organize'"
+                @click="close"
+              >
+                Preview rename
+              </UButton>
+              <span v-else />
+              <div class="flex items-center gap-2">
+                <UButton
+                  color="neutral"
+                  variant="ghost"
+                  :disabled="busy === 'organize' || deletingTrackKey !== ''"
+                  @click="close"
+                >
+                  Cancel
+                </UButton>
+                <UButton
+                  :color="pendingAction?.type === 'organize' ? 'primary' : 'error'"
+                  :loading="busy === 'organize' || deletingTrackKey !== ''"
+                  @click="confirmPendingLibraryAction"
+                >
+                  {{
+                    pendingAction?.type === 'organize'
+                      ? 'Organize library'
+                      : pendingAction?.scope === 'file'
+                        ? 'Remove file'
+                        : 'Remove from library'
+                  }}
+                </UButton>
+              </div>
+            </div>
+          </template>
+        </UModal>
+
         <!-- Album Detail Slideover -->
         <AlbumDetailSlideover
           v-model:open="albumDetailOpen"
@@ -2359,15 +2458,17 @@ onMounted(() => {
           </template>
 
           <template #track-actions="{ track }">
-            <UButton
-              v-if="(track as typeof selectedAlbumTracks[number]).raw.color === 'green'"
-              size="sm"
-              :color="playingTrackKey === track.key ? 'primary' : 'neutral'"
-              :variant="playingTrackKey === track.key ? 'soft' : 'ghost'"
-              :icon="playingTrackKey === track.key ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
-              :aria-label="playingTrackKey === track.key ? `Pause ${track.title}` : `Play ${track.title}`"
-              @click="toggleSlideoverTrackPlay((track as typeof selectedAlbumTracks[number]).raw)"
-            />
+            <UTooltip v-if="(track as typeof selectedAlbumTracks[number]).raw.color === 'green'" :text="playingTrackKey === track.key ? 'Pause' : 'Play'">
+              <UButton
+                size="sm"
+                :color="playingTrackKey === track.key ? 'primary' : 'neutral'"
+                :variant="playingTrackKey === track.key ? 'soft' : 'ghost'"
+                :icon="playingTrackKey === track.key ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
+                :aria-label="playingTrackKey === track.key ? `Pause ${track.title}` : `Play ${track.title}`"
+                class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
+                @click="toggleSlideoverTrackPlay((track as typeof selectedAlbumTracks[number]).raw)"
+              />
+            </UTooltip>
             <UBadge
               :color="statusBadgeColor((track as typeof selectedAlbumTracks[number]).raw.color)"
               variant="soft"
@@ -2393,8 +2494,10 @@ onMounted(() => {
                 color="neutral"
                 variant="ghost"
                 icon="i-material-symbols:more-horiz"
+                title="Track actions"
                 :aria-label="`Actions for ${track.title}`"
                 :loading="deletingTrackKey === track.key"
+                class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
               />
             </UDropdownMenu>
           </template>

@@ -65,10 +65,14 @@ function togglePreview(song: SongItem) {
     if (previewAudio === audio && playingKey.value === key) playingKey.value = ''
   }
   audio.onerror = () => {
-    if (previewAudio === audio && playingKey.value === key) playingKey.value = ''
+    if (previewAudio !== audio) return
+    if (playingKey.value === key) playingKey.value = ''
+    toast.add({ title: `Failed to play preview for ${song.title}`, color: 'error' })
   }
   void audio.play().catch(() => {
-    if (previewAudio === audio && playingKey.value === key) playingKey.value = ''
+    if (previewAudio !== audio) return
+    if (playingKey.value === key) playingKey.value = ''
+    toast.add({ title: `Failed to play preview for ${song.title}`, color: 'error' })
   })
 }
 
@@ -82,14 +86,23 @@ async function download(song: SongItem) {
   const key = songKey(song)
   loading[key] = true
   try {
-    await apiPostJson<{ owned: boolean; job: unknown }>('/api/downloads', {
+    const res = await apiPostJson<{ owned: boolean; job: unknown }>('/api/downloads', {
       video_id: song.video_id || undefined,
       recording_id: song.recording_id || undefined,
       title: song.title,
       artists: song.artists.length ? song.artists : song.artist ? [song.artist] : [],
       allow_missing: true,
     })
-    queued[key] = true
+    if (res.owned) {
+      toast.add({ title: `${song.title} is already in library`, color: 'neutral' })
+    } else {
+      queued[key] = true
+      toast.add({
+        title: `Queued ${song.title}`,
+        color: 'success',
+        actions: [{ label: 'View activity', to: '/activity', variant: 'outline', color: 'neutral' }],
+      })
+    }
   } catch (err) {
     toast.add({
       title: err instanceof Error ? err.message : 'Download failed',
@@ -144,7 +157,7 @@ async function addToLibrary(song: SongItem) {
       class="flex flex-col gap-2 px-3 py-2.5 transition-colors"
       :class="playingKey === songKey(song) ? 'bg-elevated/60' : 'hover:bg-elevated/40'"
     >
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <div class="flex items-center gap-3 min-w-0 flex-1">
           <div class="size-10 shrink-0 overflow-hidden rounded bg-muted">
             <img
@@ -174,12 +187,13 @@ async function addToLibrary(song: SongItem) {
           </div>
         </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
           <UTooltip v-if="song.preview_url" :text="playingKey === songKey(song) ? 'Stop preview' : 'Play 30s preview'">
             <UButton
               variant="ghost"
               color="neutral"
               size="md"
+              class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
               :icon="playingKey === songKey(song) ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
               :aria-label="playingKey === songKey(song) ? 'Stop preview' : 'Preview'"
               @click="togglePreview(song)"
@@ -190,6 +204,7 @@ async function addToLibrary(song: SongItem) {
               variant="ghost"
               color="neutral"
               size="md"
+              class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
               icon="i-material-symbols:radio-rounded"
               aria-label="Radio"
               :to="`/songs/${encodeURIComponent(song.video_id)}/radio`"
@@ -223,7 +238,6 @@ async function addToLibrary(song: SongItem) {
           </UButton>
         </div>
       </div>
-      <UProgress v-if="queued[songKey(song)]" size="sm" color="primary" />
     </div>
   </div>
 </template>

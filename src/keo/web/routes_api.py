@@ -396,6 +396,16 @@ def _dashboard_stats(services) -> dict:
         "active_count": sum(job.status in {"queued", "running"} for job in jobs),
         "failed_count": sum(job.status == "failed" for job in jobs),
         "attention": attention,
+        "charts": {
+            "downloads_daily": services.library.daily_download_stats(days=30),
+            "formats": [
+                {
+                    **item,
+                    "size_human": _format_bytes(int(item["bytes"])),
+                }
+                for item in services.library.format_breakdown()
+            ],
+        },
     }
 
 

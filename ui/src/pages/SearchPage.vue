@@ -281,7 +281,11 @@ async function queueTrack(track: ReleaseGroupTrack) {
       allow_missing: true,
     })
     track.active = true
-    toast.add({ title: `Queued ${track.title}`, color: 'success' })
+    toast.add({
+      title: `Queued ${track.title}`,
+      color: 'success',
+      actions: [{ label: 'View activity', to: '/activity', variant: 'outline', color: 'neutral' }],
+    })
   } catch (err) {
     toast.add({
       title: err instanceof Error ? err.message : 'Failed to queue track',

@@ -5,9 +5,8 @@ import { apiGet, apiPostJson } from '../api'
 import KeoLogo from '../components/KeoLogo.vue'
 
 const router = useRouter()
-const username = ref('admin')
+const username = ref('')
 const password = ref('')
-const remember = ref(true)
 const error = ref('')
 const loading = ref(false)
 
@@ -29,7 +28,7 @@ async function onSubmit() {
     await apiPostJson('/api/auth/login', {
       username: username.value,
       password: password.value,
-      remember: remember.value,
+      remember: true,
     })
     await router.push('/')
   } catch (err) {
@@ -41,65 +40,71 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col items-center justify-center p-4">
-    <UCard class="w-full max-w-sm">
-      <template #header>
-        <h1 class="flex items-center">
-          <KeoLogo variant="lockup" :size="30" class="text-highlighted" />
+  <div class="min-h-screen flex flex-col items-center justify-center px-4">
+    <div class="w-full max-w-[340px]">
+      <div class="flex flex-col items-center text-center mb-6">
+        <h1 class="flex items-center justify-center">
+          <KeoLogo variant="lockup" :size="40" class="text-highlighted" />
         </h1>
-      </template>
+        <p class="mt-2.5 text-sm text-muted">
+          Please sign in to your account
+        </p>
+      </div>
 
       <form class="flex flex-col gap-3" @submit.prevent="onSubmit">
-        <UFormField label="Username">
-          <UInput
-            v-model="username"
-            name="username"
-            autocomplete="username"
-            placeholder="Username"
-            required
-            autofocus
-            class="w-full"
-          />
-        </UFormField>
-        <UFormField label="Password">
-          <UInput
-            v-model="password"
-            name="password"
-            type="password"
-            autocomplete="current-password"
-            placeholder="Password"
-            required
-            class="w-full"
-          />
-        </UFormField>
-        <UCheckbox v-model="remember" name="remember" label="Remember me" />
-        <UButton type="submit" color="primary" :loading="loading" block>
+        <UInput
+          v-model="username"
+          name="username"
+          aria-label="Username"
+          autocomplete="username"
+          placeholder="Username"
+          icon="i-material-symbols:person-outline-rounded"
+          variant="outline"
+          size="xl"
+          :ui="{ base: 'rounded-lg' }"
+          required
+          autofocus
+          class="w-full"
+        />
+        <UInput
+          v-model="password"
+          name="password"
+          type="password"
+          aria-label="Password"
+          autocomplete="current-password"
+          placeholder="Password"
+          icon="i-material-symbols:lock-outline"
+          variant="outline"
+          size="xl"
+          :ui="{ base: 'rounded-lg' }"
+          required
+          class="w-full"
+        />
+        <UButton
+          type="submit"
+          color="primary"
+          variant="solid"
+          size="xl"
+          icon="i-material-symbols:login-rounded"
+          :loading="loading"
+          block
+          :ui="{ base: 'rounded-lg justify-center' }"
+        >
           Sign in
         </UButton>
-        <div class="flex justify-center">
-          <a
-            href="https://keo-1.gitbook.io/keo-docs/security#resetting-your-password"
-            target="_blank"
-            rel="noreferrer"
-            class="text-xs text-muted hover:underline"
-          >
-            Forgot password?
-          </a>
-        </div>
         <UAlert v-if="error" color="error" variant="soft" :description="error" />
       </form>
 
-      <template #footer>
-        <p class="text-xs text-muted text-center">
-          <a href="https://ytmusicapi.readthedocs.io/" target="_blank" rel="noreferrer" class="hover:underline">ytmusicapi</a>
-          ·
-          <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noreferrer" class="hover:underline">yt-dlp</a>
-          ·
-          <a href="https://mediaarea.net/en/MediaInfo" target="_blank" rel="noreferrer" class="hover:underline">MediaInfo</a>
-          ·
-          <a href="https://ui.nuxt.com/" target="_blank" rel="noreferrer" class="hover:underline">Nuxt UI</a>
-        </p>
-      </template>
-    </UCard>
+      <div class="mt-5 flex justify-center">
+        <a
+          href="https://keo-1.gitbook.io/keo-docs/security#resetting-your-password"
+          target="_blank"
+          rel="noreferrer"
+          class="text-sm text-muted underline underline-offset-4 hover:text-default transition-colors"
+        >
+          Forgot password?
+        </a>
+      </div>
+    </div>
   </div>
 </template>

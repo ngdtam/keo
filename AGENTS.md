@@ -52,7 +52,7 @@ Switch levels with `/ponytail lite|full|ultra|off` (or "stop ponytail" / "normal
 |---|---|---|
 | **Backend** | Python 3.11–3.15, FastAPI, Uvicorn, Pydantic, `ytmusicapi`, `yt-dlp`, `pymediainfo`, `mutagen` | `src/keo/`, `src/keo/web/` |
 | **Database** | SQLite (single connection, WAL mode, schema v25) + FTS5 (`unicode61`) | `src/keo/library.py` (`data/keo.db`) |
-| **Frontend** | Vue 3, Vue Router, Nuxt UI v4 (`@nuxt/ui`, `amber`/`stone`), Tailwind CSS v4, Vite, TypeScript | `ui/src/` → builds to `src/keo/web/ui_dist/` |
+| **Frontend** | Vue 3, Vue Router, Nuxt UI v4 (`@nuxt/ui`, `orange`/`emerald`/`stone`), Tailwind CSS v4, Vite, TypeScript | `ui/src/` → builds to `src/keo/web/ui_dist/` |
 | **Tests** | `pytest` + `httpx`/`TestClient` (unit/API), Playwright (E2E) | `tests/`, `e2e/` |
 | **Infra** | Docker (`Dockerfile`, `compose.yaml`, `compose.dev.yaml`, port `8000`), GitHub Actions | `compose*.yaml`, `.github/workflows/` |
 
@@ -71,7 +71,7 @@ Switch levels with `/ponytail lite|full|ultra|off` (or "stop ponytail" / "normal
 - **Ownership & synthetic IDs:** Bookmarked rows (`audio_path IS NULL`) are **not** owned on disk. Preserve `mb:`/`dz:` synthetic ID handling, `album_type` routing (`Albums` vs `Non-albums`), and `disc_number`/`track_number` ordering.
 - **Scanner & Recycle Bin safety:** Never wipe DB `audio_path` entries when `music_dir` is empty or unmounted. Preserve `_safe_entry()` path-traversal checks in `recycle.py` and move/delete `.lrc` sidecars alongside audio files in `scan.py` and `recycle.py`.
 - **Auth & security:** Preserve 3-way API key auth (`?apikey=`, `X-Api-Key`, `Authorization: Bearer`) + HMAC-signed `keo_session` cookie, PBKDF2-HMAC-SHA512 password hashing, and login brute-force throttling (10 failures / 60s per `(IP, username)`). Never weaken `POST /api/auth/credentials` requiring `current_password`.
-- **SPA routing & UI:** Any new Vue Router path must also be registered in `SPA_ROUTES` in `src/keo/web/app.py` so direct loads/refreshes work. Use Nuxt UI v4 (`@nuxt/ui`) components and theme tokens (`amber`/`stone` in `ui/vite.config.ts`) rather than bespoke widgets.
+- **SPA routing & UI:** Any new Vue Router path must also be registered in `SPA_ROUTES` in `src/keo/web/app.py` so direct loads/refreshes work. Use Nuxt UI v4 (`@nuxt/ui`) components and theme tokens (`orange`/`emerald`/`stone` in `ui/vite.config.ts`) rather than bespoke widgets.
 
 ## 5. Skills & MCP (load when relevant)
 

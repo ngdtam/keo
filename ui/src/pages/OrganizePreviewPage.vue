@@ -98,9 +98,14 @@ onMounted(loadPreview)
             </p>
           </template>
 
-          <div v-if="!loading && moves.length === 0" class="py-8 text-center text-sm text-muted">
-            All files already match the template.
-          </div>
+          <UEmpty
+            v-if="!loading && moves.length === 0"
+            icon="i-material-symbols:check-circle-outline-rounded"
+            title="All files already match the template"
+            description="No renames are needed for your current output template."
+            variant="naked"
+            :actions="[{ label: 'Back to Library', to: '/library', color: 'neutral', variant: 'outline' }]"
+          />
 
           <UTable v-else :data="moves" :columns="columns" :loading="loading">
             <template #song-cell="{ row }">

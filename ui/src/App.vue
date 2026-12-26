@@ -78,8 +78,11 @@ async function syncSidebar() {
 }
 
 defineShortcuts({
-  meta_k: () => {
-    if (!isAuthScreen.value) openSearch()
+  meta_k: {
+    usingInput: true,
+    handler: () => {
+      if (!isAuthScreen.value) openSearch()
+    },
   },
 })
 
@@ -156,7 +159,7 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       to: '/system/status',
       active: route.path.startsWith('/system'),
       badge:
-        healthCount.value > 0
+        healthCount.value > 0 && !openNavGroups.value.includes('system')
           ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning', variant: 'soft', size: 'md' }
           : undefined,
       children: [

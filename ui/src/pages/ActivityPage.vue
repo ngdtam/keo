@@ -8,6 +8,7 @@ import StatusDot from '../components/StatusDot.vue'
 interface JobRow {
   id: number
   video_id: string
+  spotify_id?: string | null
   artist: string
   title: string
   status: string
@@ -43,8 +44,16 @@ const error = ref('')
 const retryingId = ref<number | null>(null)
 const cancellingId = ref<number | null>(null)
 const clearingFailed = ref(false)
+const confirmClearFailed = ref(false)
 const togglingPause = ref(false)
-const hasFailedJobs = computed(() => jobs.value.some((j) => j.status === 'failed'))
+const failedJobsCount = computed(() => jobs.value.filter((j) => j.status === 'failed').length)
+const hasFailedJobs = computed(() => failedJobsCount.value > 0)
+
+function jobLibraryHref(job: JobRow): string {
+  if (job.video_id) return `/library/video/${encodeURIComponent(job.video_id)}`
+  if (job.spotify_id) return `/library/spotify/${encodeURIComponent(job.spotify_id)}`
+  return ''
+}
 
 const jobColumns: TableColumn<JobRow>[] = [
   { accessorKey: 'status', header: 'Status' },
@@ -187,6 +196,7 @@ async function clearFailedJobs() {
       title: res.cleared ? `Cleared ${res.cleared} failed job(s)` : 'No failed jobs to clear',
       color: 'neutral',
     })
+    confirmClearFailed.value = false
     await loadActivity()
   } catch (err) {
     toast.add({
@@ -251,7 +261,7 @@ onMounted(loadActivity)
               size="md"
               icon="i-material-symbols:delete-sweep-rounded"
               :loading="clearingFailed"
-              @click="clearFailedJobs"
+              @click="confirmClearFailed = true"
             >
               Clear failed
             </UButton>
@@ -285,9 +295,14 @@ onMounted(loadActivity)
             <span class="font-medium text-sm">Download jobs ({{ jobs.length }})</span>
           </template>
 
-          <p v-if="!loading && jobs.length === 0" class="py-6 text-center text-sm text-muted">
-            No download jobs yet.
-          </p>
+          <UEmpty
+            v-if="!loading && jobs.length === 0"
+            icon="i-material-symbols:download-rounded"
+            title="No download jobs yet"
+            description="Search for songs or check Review to queue your first download."
+            variant="naked"
+            :actions="[{ label: 'Search music', to: '/search', color: 'primary' }]"
+          />
           <UTable v-else :data="jobs" :columns="jobColumns" :loading="loading">
             <template #status-cell="{ row }">
               <StatusDot :tone="statusColor(row.original.status)" :label="sentenceCase(row.original.status)" />
@@ -296,7 +311,14 @@ onMounted(loadActivity)
             <template #song-cell="{ row }">
               <div class="flex flex-col gap-1">
                 <div class="min-w-0">
-                  <p class="truncate font-track">{{ row.original.title }}</p>
+                  <RouterLink
+                    v-if="jobLibraryHref(row.original)"
+                    :to="jobLibraryHref(row.original)"
+                    class="block truncate font-track text-highlighted underline decoration-(--ui-border-accented) underline-offset-2 hover:text-primary hover:decoration-primary transition-colors"
+                  >
+                    {{ row.original.title }}
+                  </RouterLink>
+                  <p v-else class="truncate font-track">{{ row.original.title }}</p>
                   <p class="truncate text-sm text-muted">{{ row.original.artist }}</p>
                 </div>
                 <UProgress
@@ -351,9 +373,13 @@ onMounted(loadActivity)
             <span class="font-medium text-sm">History log ({{ history.length }})</span>
           </template>
 
-          <p v-if="!loading && history.length === 0" class="py-6 text-center text-sm text-muted">
-            No history events yet.
-          </p>
+          <UEmpty
+            v-if="!loading && history.length === 0"
+            icon="i-material-symbols:history-rounded"
+            title="No history events yet"
+            description="Completed, failed, and cancelled activity will appear here."
+            variant="naked"
+          />
           <UTable v-else :data="history" :columns="historyColumns" :loading="loading">
             <template #time-cell="{ row }">
               <span class="text-[13px] text-muted tabular-nums whitespace-nowrap">
@@ -370,6 +396,23 @@ onMounted(loadActivity)
             </template>
           </UTable>
         </UCard>
+
+        <UModal
+          v-model:open="confirmClearFailed"
+          title="Clear failed jobs?"
+          :description="`This removes ${failedJobsCount} failed job record(s) from Activity. Downloaded files in your library are not affected.`"
+        >
+          <template #footer="{ close }">
+            <div class="flex justify-end gap-2 w-full">
+              <UButton color="neutral" variant="ghost" :disabled="clearingFailed" @click="close">
+                Cancel
+              </UButton>
+              <UButton color="error" :loading="clearingFailed" @click="clearFailedJobs">
+                Clear {{ failedJobsCount }} failed job(s)
+              </UButton>
+            </div>
+          </template>
+        </UModal>
       </div>
     </template>
   </UDashboardPanel>
