@@ -304,8 +304,10 @@ async function queueTrack(track: ReleaseGroupTrack) {
       <UDashboardToolbar>
         <form class="flex flex-wrap items-center gap-2 w-full" @submit.prevent="submitSearch">
           <UInput
+            id="search-query"
             ref="searchInput"
             v-model="query"
+            name="q"
             placeholder="Search artists, albums, or songs..."
             icon="i-material-symbols:search-rounded"
             list="search-suggestions"
@@ -314,7 +316,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
           <datalist id="search-suggestions">
             <option v-for="item in suggestions" :key="item" :value="item" />
           </datalist>
-          <UFieldGroup size="md">
+          <UFieldGroup size="lg">
             <UButton
               type="button"
               :color="source === 'deezer' ? 'primary' : 'neutral'"
@@ -346,13 +348,13 @@ async function queueTrack(track: ReleaseGroupTrack) {
         <div v-if="searching" class="space-y-4">
           <div class="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             <div v-for="n in 5" :key="n" class="space-y-2">
-              <USkeleton class="aspect-square w-full rounded-[4px]" />
+              <USkeleton class="aspect-square w-full rounded-lg" />
               <USkeleton class="h-4 w-3/4" />
               <USkeleton class="h-3 w-1/2" />
             </div>
           </div>
           <div class="space-y-2">
-            <USkeleton v-for="n in 4" :key="n" class="h-14 w-full rounded-[4px]" />
+            <USkeleton v-for="n in 4" :key="n" class="h-14 w-full rounded-lg" />
           </div>
         </div>
 
@@ -375,7 +377,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                 v-for="artist in artists"
                 :key="artist.artist_id"
                 type="button"
-                class="group flex flex-col items-center gap-2 rounded-[4px] border border-default bg-elevated/40 p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 cursor-pointer"
+                class="group flex flex-col items-center gap-2 rounded-lg border border-default bg-elevated/40 p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50 cursor-pointer"
                 @click="router.push({ path: '/library', query: { artist: artist.name, check: '1' } })"
               >
                 <div class="size-20 overflow-hidden rounded-full bg-muted shrink-0">
@@ -413,7 +415,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
               <div
                 v-for="album in albums"
                 :key="album.rg_id"
-                class="group flex flex-col overflow-hidden rounded-[4px] border border-default bg-elevated/40 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50"
+                class="group flex flex-col overflow-hidden rounded-lg border border-default bg-elevated/40 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/50"
               >
                 <div class="aspect-square w-full overflow-hidden bg-muted">
                   <img
@@ -437,7 +439,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                   </p>
                   <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
                     <UButton
-                      size="sm"
+                      size="md"
                       color="primary"
                       variant="soft"
                       :disabled="album.in_library || addedAlbum[album.rg_id] || addingAlbum[album.rg_id]"
@@ -447,7 +449,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
                       {{ album.in_library || addedAlbum[album.rg_id] ? 'In library' : 'Add to library' }}
                     </UButton>
                     <UButton
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="ghost"
                       @click="openAlbumTracks(album)"
@@ -471,6 +473,19 @@ async function queueTrack(track: ReleaseGroupTrack) {
             <SongList :songs="songs" empty-text="No songs found." />
           </section>
         </template>
+
+        <UEmpty
+          v-else
+          icon="i-material-symbols:search-rounded"
+          title="Search music to add or download"
+          description="Look up artists, albums, or tracks on Deezer and YouTube Music."
+          variant="naked"
+          class="py-12"
+          :actions="[
+            { label: 'Browse charts', to: '/charts', color: 'neutral', variant: 'outline' },
+            { label: 'Explore moods', to: '/moods', color: 'neutral', variant: 'outline' },
+          ]"
+        />
       </div>
 
       <AlbumDetailSlideover
@@ -487,7 +502,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
         <template #header-action>
           <UButton
             v-if="modalAlbum"
-            size="md"
+            size="lg"
             color="primary"
             :disabled="modalAlbum.in_library || addedAlbum[modalAlbum.rg_id] || addingAlbum[modalAlbum.rg_id]"
             :loading="addingAlbum[modalAlbum.rg_id]"
@@ -514,7 +529,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
           </UBadge>
           <template v-else>
             <UButton
-              size="sm"
+              size="md"
               color="neutral"
               variant="outline"
               :disabled="
@@ -527,7 +542,7 @@ async function queueTrack(track: ReleaseGroupTrack) {
               {{ addedTrackIds[(track as typeof slideoverTracks[number]).raw.recording_id || track.title] ? 'Added' : 'Add' }}
             </UButton>
             <UButton
-              size="sm"
+              size="md"
               color="primary"
               variant="soft"
               :loading="queueingTrackId === ((track as typeof slideoverTracks[number]).raw.recording_id || track.title)"

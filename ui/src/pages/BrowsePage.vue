@@ -129,7 +129,7 @@ watch(() => route.fullPath, load, { immediate: true })
             to="/moods"
             variant="outline"
             color="neutral"
-            size="md"
+            size="lg"
             icon="i-material-symbols:arrow-back-rounded"
           >
             All moods
@@ -142,8 +142,8 @@ watch(() => route.fullPath, load, { immediate: true })
       <div class="flex flex-col gap-6">
         <UAlert v-if="error" color="error" variant="soft" :description="error" />
 
-        <div v-if="loading" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-          <USkeleton v-for="n in 10" :key="n" class="aspect-square w-full rounded-[4px]" />
+        <div v-if="loading" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
+          <USkeleton v-for="n in 10" :key="n" class="aspect-square w-full rounded-lg" />
         </div>
 
         <template v-else-if="!error">
@@ -157,14 +157,14 @@ watch(() => route.fullPath, load, { immediate: true })
             <template v-else>
               <section v-if="playlists.length > 0" class="flex flex-col gap-3">
                 <h2 v-if="artists.length > 0" class="text-base font-semibold">Charts & playlists</h2>
-                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
                   <RouterLink
                     v-for="p in playlists"
                     :key="p.playlist_id"
                     :to="`/playlists/${encodeURIComponent(p.playlist_id)}`"
                     class="group flex flex-col gap-2"
                   >
-                    <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+                    <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                       <img
                         v-if="p.thumbnail_url && !brokenThumbs[p.thumbnail_url]"
                         :src="p.thumbnail_url"
@@ -191,12 +191,12 @@ watch(() => route.fullPath, load, { immediate: true })
 
               <section v-if="artists.length > 0" class="flex flex-col gap-3">
                 <h2 class="text-base font-semibold">Top artists</h2>
-                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
                   <RouterLink
                     v-for="a in artists"
                     :key="a.channel_id"
                     :to="`/library?artist=${encodeURIComponent(a.name)}&check=1`"
-                    class="group flex flex-col items-center gap-2 rounded-[4px] border border-default p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/60"
+                    class="group flex flex-col items-center gap-2 rounded-lg border border-default p-3 text-center transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/60"
                   >
                     <div class="relative size-24 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10">
                       <img
@@ -244,7 +244,7 @@ watch(() => route.fullPath, load, { immediate: true })
                   :key="m.params"
                   variant="outline"
                   color="neutral"
-                  size="md"
+                  size="lg"
                   :to="`/moods/${encodeURIComponent(m.params)}?title=${encodeURIComponent(m.title)}`"
                 >
                   {{ m.title }}

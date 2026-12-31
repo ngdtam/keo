@@ -144,7 +144,27 @@ interface ArtistCheckResponse {
 
 const COVER_SIZE_KEY = 'keo_cover_size'
 const VIEW_MODE_KEY = 'keo_library_view'
+const HIDDEN_COLS_KEY = 'keo_library_hidden_cols'
 const DEFAULT_COVER_SIZE = 160
+
+function readStoredHiddenCols(): string[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_COLS_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function formatAlbumType(raw?: string): string {
+  const val = (raw || 'album').trim()
+  const lower = val.toLowerCase()
+  if (lower === 'ep') return 'EP'
+  if (lower === 'lp') return 'LP'
+  if (lower === 'ost') return 'OST'
+  return val.charAt(0).toUpperCase() + val.slice(1).toLowerCase()
+}
 
 function readStoredCoverSize(): number {
   const raw = localStorage.getItem(COVER_SIZE_KEY)
@@ -289,6 +309,7 @@ const albumColumns: TableColumn<LibraryAlbum>[] = [
   { id: 'select', header: '', meta: { class: { th: 'w-11', td: 'w-11' } } },
   { id: 'album', header: 'Album', meta: { class: { td: 'overflow-hidden' } } },
   { accessorKey: 'album_type', header: 'Type', meta: { class: { th: 'hidden md:table-cell w-28', td: 'hidden md:table-cell w-28' } } },
+  { accessorKey: 'year', header: 'Year', meta: { class: { th: 'hidden lg:table-cell w-20', td: 'hidden lg:table-cell w-20' } } },
   { id: 'progress', header: 'Owned', meta: { class: { th: 'w-24 md:w-44', td: 'w-24 md:w-44' } } },
   { id: 'actions', header: '', meta: { class: { th: 'w-20 md:w-40', td: 'w-20 md:w-40' } } },
 ]
@@ -311,6 +332,63 @@ const nonAlbumColumns: TableColumn<LibraryRow>[] = [
   { id: 'status', header: 'Status', meta: { class: { th: 'hidden sm:table-cell w-32', td: 'hidden sm:table-cell w-32' } } },
   { id: 'actions', header: '', meta: { class: { th: 'w-24 md:w-40', td: 'w-24 md:w-40' } } },
 ]
+
+const hiddenCols = ref<string[]>(readStoredHiddenCols())
+
+watch(
+  hiddenCols,
+  (val) => {
+    try {
+      localStorage.setItem(HIDDEN_COLS_KEY, JSON.stringify(val))
+    } catch {
+      // ignore storage quota errors
+    }
+  },
+  { deep: true },
+)
+
+const albumOptionalCols = [
+  { key: 'album_type', label: 'Type' },
+  { key: 'year', label: 'Year' },
+  { key: 'progress', label: 'Owned' },
+]
+
+const nonAlbumOptionalCols = [
+  { key: 'album', label: 'Album' },
+  { key: 'quality', label: 'Quality' },
+  { key: 'size_human', label: 'Size' },
+  { key: 'source', label: 'Source' },
+  { key: 'status', label: 'Status' },
+]
+
+function isColVisible(key: string): boolean {
+  return !hiddenCols.value.includes(key)
+}
+
+function toggleCol(key: string, visible: boolean | 'indeterminate') {
+  const show = visible === true
+  if (show) {
+    hiddenCols.value = hiddenCols.value.filter((k) => k !== key)
+  } else if (!hiddenCols.value.includes(key)) {
+    hiddenCols.value = [...hiddenCols.value, key]
+  }
+}
+
+const visibleAlbumColumns = computed(() =>
+  albumColumns.filter((col) => {
+    const key = (col as { id?: string; accessorKey?: string }).id ?? (col as { accessorKey?: string }).accessorKey ?? ''
+    if (!albumOptionalCols.some((c) => c.key === key)) return true
+    return isColVisible(key)
+  }),
+)
+
+const visibleNonAlbumColumns = computed(() =>
+  nonAlbumColumns.filter((col) => {
+    const key = (col as { id?: string; accessorKey?: string }).id ?? (col as { accessorKey?: string }).accessorKey ?? ''
+    if (!nonAlbumOptionalCols.some((c) => c.key === key)) return true
+    return isColVisible(key)
+  }),
+)
 
 const listContainerRef = ref<HTMLElement | null>(null)
 const scrollY = ref(0)
@@ -1371,7 +1449,7 @@ onMounted(() => {
               <span class="hidden md:inline">Upgrade all</span>
             </UButton>
             <UButton
-              size="md"
+              size="lg"
               variant="outline"
               color="neutral"
               icon="i-material-symbols:refresh-rounded"
@@ -1384,7 +1462,7 @@ onMounted(() => {
             </UButton>
             <UDropdownMenu :items="libraryMenuItems">
               <UButton
-                size="md"
+                size="lg"
                 variant="outline"
                 color="neutral"
                 icon="i-material-symbols:more-horiz"
@@ -1407,7 +1485,7 @@ onMounted(() => {
             :model-value="libraryView"
             :items="libraryViewTabs"
             :content="false"
-            size="md"
+            size="lg"
             :ui="{ trigger: 'px-2.5 sm:px-3 text-xs sm:text-sm whitespace-nowrap' }"
             @update:model-value="setLibraryView($event as 'albums' | 'non-albums' | 'artists')"
           />
@@ -1422,12 +1500,12 @@ onMounted(() => {
                 name="sort"
                 aria-label="Sort by"
                 :items="sortItems"
-                size="md"
+                size="lg"
                 class="w-32"
                 @update:model-value="onSortChange"
               />
               <UButton
-                size="md"
+                size="lg"
                 color="neutral"
                 variant="outline"
                 :icon="order === 'asc' ? 'i-material-symbols:arrow-upward-rounded' : 'i-material-symbols:arrow-downward-rounded'"
@@ -1437,20 +1515,7 @@ onMounted(() => {
               />
             </div>
             <div class="flex items-center gap-2">
-              <div v-if="viewMode === 'grid'" class="hidden sm:flex items-center gap-2 w-28" title="Cover size">
-                <UIcon name="i-material-symbols:grid-view-outline-rounded" class="size-4 text-muted shrink-0" />
-                <USlider
-                  id="library-cover-size"
-                  v-model="coverSize"
-                  name="cover_size"
-                  aria-label="Cover size"
-                  :min="96"
-                  :max="320"
-                  :step="8"
-                  size="md"
-                />
-              </div>
-              <UFieldGroup size="md">
+              <UFieldGroup size="lg">
                 <UButton
                   icon="i-material-symbols:grid-view-outline-rounded"
                   aria-label="Grid view"
@@ -1470,6 +1535,132 @@ onMounted(() => {
                   <span class="hidden sm:inline">List</span>
                 </UButton>
               </UFieldGroup>
+
+              <UPopover
+                :content="{ align: 'end' }"
+                :ui="{ content: 'p-0 max-h-[70vh] overflow-y-auto w-[min(92vw,34rem)]' }"
+              >
+                <UButton
+                  size="lg"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-material-symbols:tune-rounded"
+                  aria-label="View options"
+                >
+                  <span class="hidden sm:inline">View</span>
+                  <span
+                    v-if="filter !== 'all' || hiddenCols.length > 0"
+                    class="size-1.5 rounded-full bg-primary"
+                    aria-hidden="true"
+                  />
+                </UButton>
+
+                <template #content>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-default">
+                    <div class="p-3.5 flex flex-col gap-3">
+                      <p class="text-xs font-semibold text-muted">Layout</p>
+                      <div class="flex flex-col gap-1">
+                        <UButton
+                          size="md"
+                          block
+                          :color="viewMode === 'grid' ? 'primary' : 'neutral'"
+                          :variant="viewMode === 'grid' ? 'soft' : 'ghost'"
+                          icon="i-material-symbols:grid-view-outline-rounded"
+                          class="justify-start"
+                          @click="viewMode = 'grid'"
+                        >
+                          Grid
+                        </UButton>
+                        <UButton
+                          size="md"
+                          block
+                          :color="viewMode === 'list' ? 'primary' : 'neutral'"
+                          :variant="viewMode === 'list' ? 'soft' : 'ghost'"
+                          icon="i-material-symbols:view-list-outline-rounded"
+                          class="justify-start"
+                          @click="viewMode = 'list'"
+                        >
+                          List
+                        </UButton>
+                      </div>
+                      <div v-if="viewMode === 'grid'" class="pt-1 flex flex-col gap-2">
+                        <span class="text-xs text-muted tabular-nums">Cover size ({{ coverSize }}px)</span>
+                        <USlider
+                          id="library-cover-size"
+                          v-model="coverSize"
+                          name="cover_size"
+                          aria-label="Cover size"
+                          :min="96"
+                          :max="320"
+                          :step="8"
+                          size="lg"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="p-3.5 flex flex-col gap-2.5">
+                      <p class="text-xs font-semibold text-muted">Status</p>
+                      <div class="flex flex-col gap-1">
+                        <UButton
+                          v-for="btn in filterButtons"
+                          :key="btn.id"
+                          size="md"
+                          block
+                          :color="filter === btn.id ? 'primary' : 'neutral'"
+                          :variant="filter === btn.id ? 'soft' : 'ghost'"
+                          class="justify-start tabular-nums"
+                          @click="setFilter(btn.id)"
+                        >
+                          {{ btn.label }}
+                        </UButton>
+                      </div>
+                    </div>
+
+                    <div class="p-3.5 flex flex-col gap-2.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-semibold text-muted">Columns</p>
+                        <UButton
+                          v-if="hiddenCols.length > 0"
+                          size="xs"
+                          color="neutral"
+                          variant="link"
+                          class="p-0 h-auto"
+                          @click="hiddenCols = []"
+                        >
+                          Reset
+                        </UButton>
+                      </div>
+                      <div v-if="libraryView === 'albums'" class="flex flex-col gap-2">
+                        <UCheckbox
+                          v-for="col in albumOptionalCols"
+                          :key="col.key"
+                          :id="`col-album-${col.key}`"
+                          :name="`col_album_${col.key}`"
+                          :label="col.label"
+                          size="md"
+                          :model-value="isColVisible(col.key)"
+                          @update:model-value="toggleCol(col.key, $event)"
+                        />
+                      </div>
+                      <div v-else-if="libraryView === 'non-albums'" class="flex flex-col gap-2">
+                        <UCheckbox
+                          v-for="col in nonAlbumOptionalCols"
+                          :key="col.key"
+                          :id="`col-song-${col.key}`"
+                          :name="`col_song_${col.key}`"
+                          :label="col.label"
+                          size="md"
+                          :model-value="isColVisible(col.key)"
+                          @update:model-value="toggleCol(col.key, $event)"
+                        />
+                      </div>
+                      <p v-else class="text-xs text-muted">
+                        All artist columns are shown.
+                      </p>
+                    </div>
+                  </div>
+                </template>
+              </UPopover>
             </div>
           </div>
         </template>
@@ -1486,7 +1677,7 @@ onMounted(() => {
             <UTooltip text="Filter counts are in tracks; tabs count albums, non-album tracks, and artists">
               <span class="text-xs text-muted whitespace-nowrap cursor-help">Track counts</span>
             </UTooltip>
-            <UFieldGroup size="sm" class="max-w-full overflow-x-auto">
+            <UFieldGroup size="md" class="max-w-full overflow-x-auto">
             <UButton
               v-for="btn in filterButtons"
               :key="btn.id"
@@ -1529,7 +1720,7 @@ onMounted(() => {
             <strong class="text-highlighted">{{ search }}</strong>
           </div>
           <UButton
-            size="sm"
+            size="md"
             color="neutral"
             variant="ghost"
             icon="i-material-symbols:close-rounded"
@@ -1580,7 +1771,7 @@ onMounted(() => {
 
           <div class="flex items-center gap-2 shrink-0">
             <UButton
-              size="sm"
+              size="md"
               color="primary"
               variant="soft"
               icon="i-material-symbols:album-outline"
@@ -1589,7 +1780,7 @@ onMounted(() => {
               Check artist releases
             </UButton>
             <UButton
-              size="sm"
+              size="md"
               color="neutral"
               variant="ghost"
               icon="i-material-symbols:close-rounded"
@@ -1610,7 +1801,7 @@ onMounted(() => {
           }"
         >
           <div v-for="n in 10" :key="n" class="flex flex-col gap-2">
-            <USkeleton class="aspect-square w-full rounded-[4px]" />
+            <USkeleton class="aspect-square w-full rounded-lg" />
             <USkeleton class="h-4 w-3/4" />
             <USkeleton class="h-3 w-1/2" />
           </div>
@@ -1654,7 +1845,7 @@ onMounted(() => {
                   class="group relative flex cursor-pointer flex-col"
                   @click="selectedAlbumKey = album.key"
                 >
-                  <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+                  <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                     <div
                       class="absolute top-2 left-2 z-10 rounded bg-default/90 p-0.5 shadow-xs backdrop-blur-xs transition-opacity"
                       :class="isAlbumSelected(album) || selectedAlbums.length > 0 ? 'opacity-100' : 'opacity-100 md:[@media(hover:hover)]:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100'"
@@ -1674,7 +1865,7 @@ onMounted(() => {
                       :text="`Download ${album.missing_count} missing track${album.missing_count === 1 ? '' : 's'}`"
                     >
                       <UButton
-                        size="sm"
+                        size="md"
                         color="primary"
                         variant="solid"
                         icon="i-material-symbols:download-rounded"
@@ -1721,8 +1912,8 @@ onMounted(() => {
                     >
                       {{ album.artist }}
                     </button>
-                    <p class="truncate pt-0.5 text-xs text-muted tabular-nums capitalize">
-                      {{ album.owned_count }}/{{ album.track_count }} · {{ album.album_type || 'Album'
+                    <p class="truncate pt-0.5 text-xs text-muted tabular-nums">
+                      {{ album.owned_count }}/{{ album.track_count }} · {{ formatAlbumType(album.album_type)
                       }}<template v-if="album.year"> · {{ album.year }}</template>
                     </p>
                   </div>
@@ -1748,7 +1939,7 @@ onMounted(() => {
               </div>
               <UTable
                 :data="section.albums"
-                :columns="albumColumns"
+                :columns="visibleAlbumColumns"
                 :loading="loading"
                 :ui="{ base: 'table-auto md:table-fixed w-full md:min-w-[700px]', tr: 'cursor-pointer hover:bg-elevated/50 transition-colors' }"
                 class="rounded-md border border-default overflow-x-auto"
@@ -1807,8 +1998,14 @@ onMounted(() => {
                 </template>
 
                 <template #album_type-cell="{ row }">
-                  <span class="text-xs text-muted capitalize whitespace-nowrap">
-                    {{ row.original.album_type || 'album' }}
+                  <span class="text-xs text-muted whitespace-nowrap">
+                    {{ formatAlbumType(row.original.album_type) }}
+                  </span>
+                </template>
+
+                <template #year-cell="{ row }">
+                  <span class="text-xs text-muted tabular-nums whitespace-nowrap">
+                    {{ row.original.year || '—' }}
                   </span>
                 </template>
 
@@ -1877,7 +2074,7 @@ onMounted(() => {
                 class="group relative flex cursor-pointer flex-col"
                 @click="openArtistFromList(artist)"
               >
-                <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+                <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                   <img
                     v-if="artist.cover && !brokenCovers[artist.cover]"
                     :src="artist.cover"
@@ -1973,7 +2170,7 @@ onMounted(() => {
               <template #actions-cell="{ row }">
                 <div class="flex justify-end">
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     icon="i-material-symbols:album-outline"
@@ -2013,7 +2210,7 @@ onMounted(() => {
               :key="itemKey(row)"
               class="group relative flex flex-col"
             >
-              <div class="relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
+              <div class="relative aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40">
                 <div
                   class="absolute top-2 left-2 z-10 rounded bg-default/90 p-0.5 shadow-xs backdrop-blur-xs transition-opacity"
                   :class="isSelected(row) || selected.length > 0 ? 'opacity-100' : 'opacity-100 md:[@media(hover:hover)]:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100'"
@@ -2027,7 +2224,7 @@ onMounted(() => {
                   />
                 </div>
 
-                <div class="absolute top-2 right-2 z-10 rounded-full bg-default/90 p-1 shadow-xs ring-1 ring-inset ring-black/10 backdrop-blur-xs dark:ring-white/10">
+                <div class="absolute top-2 right-2 z-10 flex size-6 items-center justify-center rounded-full bg-default/90 shadow-xs ring-1 ring-inset ring-black/10 backdrop-blur-xs dark:ring-white/10">
                   <SourceBadge :kind="row.kind" :video-id="row.video_id" />
                 </div>
 
@@ -2070,7 +2267,7 @@ onMounted(() => {
                   <div class="flex items-center gap-1 shrink-0">
                     <UTooltip v-if="row.color === 'red' || row.color === 'blue'" :text="`Download ${row.title}`">
                       <UButton
-                        size="sm"
+                        size="md"
                         color="primary"
                         variant="soft"
                         icon="i-material-symbols:download-rounded"
@@ -2082,7 +2279,7 @@ onMounted(() => {
                     </UTooltip>
                     <UDropdownMenu :items="rowMenuItems(row)">
                       <UButton
-                        size="sm"
+                        size="md"
                         color="neutral"
                         variant="ghost"
                         icon="i-material-symbols:more-horiz"
@@ -2105,7 +2302,7 @@ onMounted(() => {
           >
           <UTable
             :data="visibleRows"
-            :columns="nonAlbumColumns"
+            :columns="visibleNonAlbumColumns"
             :loading="loading"
             :ui="{ base: 'table-auto md:table-fixed w-full md:min-w-[1080px]', tr: 'hover:bg-elevated/50 transition-colors' }"
             class="rounded-md border border-default overflow-x-auto"
@@ -2196,7 +2393,7 @@ onMounted(() => {
               <div class="flex justify-end items-center gap-1">
                 <UButton
                   v-if="row.original.color === 'red' || row.original.color === 'blue'"
-                  size="sm"
+                  size="md"
                   color="primary"
                   variant="soft"
                   :loading="downloadingKey === itemKey(row.original)"
@@ -2206,7 +2403,7 @@ onMounted(() => {
                 </UButton>
                 <UDropdownMenu :items="rowMenuItems(row.original)">
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="ghost"
                     icon="i-material-symbols:more-horiz"
@@ -2222,15 +2419,15 @@ onMounted(() => {
         <Transition name="keo-bar">
           <div
             v-if="libraryView === 'albums' && selectedAlbums.length > 0"
-            class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
+            class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
           >
             <span class="text-sm font-medium tabular-nums">{{ selectedAlbums.length }} album(s) selected</span>
             <div class="flex flex-wrap items-center gap-2">
-              <UButton size="md" variant="ghost" color="neutral" @click="selectedAlbums = []">
+              <UButton size="lg" variant="ghost" color="neutral" @click="selectedAlbums = []">
                 Clear
               </UButton>
               <UButton
-                size="md"
+                size="lg"
                 color="primary"
                 :loading="busy === 'bulk-album-redownload'"
                 @click="runBulkAlbums('redownload')"
@@ -2238,7 +2435,7 @@ onMounted(() => {
                 Download missing
               </UButton>
               <UButton
-                size="md"
+                size="lg"
                 color="neutral"
                 variant="outline"
                 :loading="busy === 'bulk-album-sync'"
@@ -2247,7 +2444,7 @@ onMounted(() => {
                 Sync from Deezer
               </UButton>
               <UButton
-                size="md"
+                size="lg"
                 color="error"
                 variant="outline"
                 :disabled="busy === 'bulk-album-delete'"
@@ -2262,15 +2459,15 @@ onMounted(() => {
         <Transition name="keo-bar">
           <div
             v-if="selected.length > 0"
-            class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
+            class="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-default/95 px-4 py-3 shadow-xl backdrop-blur-md"
           >
             <span class="text-sm font-medium tabular-nums">{{ selected.length }} selected</span>
             <div class="flex flex-wrap items-center gap-2">
-              <UButton size="md" variant="ghost" color="neutral" @click="selected = []">
+              <UButton size="lg" variant="ghost" color="neutral" @click="selected = []">
                 Clear
               </UButton>
               <UButton
-                size="md"
+                size="lg"
                 color="primary"
                 :loading="busy === 'bulk-redownload'"
                 @click="runBulk('redownload')"
@@ -2278,7 +2475,7 @@ onMounted(() => {
                 Re-download selected
               </UButton>
               <UButton
-                size="md"
+                size="lg"
                 color="error"
                 variant="outline"
                 :disabled="busy === 'bulk-delete'"
@@ -2417,7 +2614,7 @@ onMounted(() => {
           :title="selectedAlbum?.album ?? 'Album'"
           :artist="selectedAlbum?.artist ?? ''"
           :cover-url="selectedAlbum ? albumCoverSrc(selectedAlbum) : ''"
-          :subtitle="selectedAlbum ? `${selectedAlbum.owned_count} of ${selectedAlbum.track_count} on disk · ${selectedAlbum.album_type || 'Album'}` : ''"
+          :subtitle="selectedAlbum ? `${selectedAlbum.owned_count} of ${selectedAlbum.track_count} on disk · ${formatAlbumType(selectedAlbum.album_type)}` : ''"
           :progress-pct="selectedAlbum ? albumProgressPct(selectedAlbum) : undefined"
           :complete="selectedAlbum ? selectedAlbum.owned_count === selectedAlbum.track_count : false"
           :tracks="selectedAlbumTracks"
@@ -2446,7 +2643,7 @@ onMounted(() => {
             </UButton>
             <UButton
               v-if="selectedAlbum"
-              size="md"
+              size="lg"
               color="neutral"
               variant="outline"
               icon="i-material-symbols:refresh-rounded"
@@ -2460,7 +2657,7 @@ onMounted(() => {
           <template #track-actions="{ track }">
             <UTooltip v-if="(track as typeof selectedAlbumTracks[number]).raw.color === 'green'" :text="playingTrackKey === track.key ? 'Pause' : 'Play'">
               <UButton
-                size="sm"
+                size="md"
                 :color="playingTrackKey === track.key ? 'primary' : 'neutral'"
                 :variant="playingTrackKey === track.key ? 'soft' : 'ghost'"
                 :icon="playingTrackKey === track.key ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
@@ -2470,6 +2667,7 @@ onMounted(() => {
               />
             </UTooltip>
             <UBadge
+              v-if="(track as typeof selectedAlbumTracks[number]).raw.color !== 'green'"
               :color="statusBadgeColor((track as typeof selectedAlbumTracks[number]).raw.color)"
               variant="soft"
             >
@@ -2477,7 +2675,7 @@ onMounted(() => {
             </UBadge>
             <UButton
               v-if="(track as typeof selectedAlbumTracks[number]).raw.color === 'red' || (track as typeof selectedAlbumTracks[number]).raw.color === 'blue'"
-              size="sm"
+              size="md"
               color="primary"
               variant="soft"
               :loading="downloadingAlbumTrackKey === track.key"
@@ -2490,7 +2688,7 @@ onMounted(() => {
               :items="slideoverTrackMenuItems((track as typeof selectedAlbumTracks[number]).raw)"
             >
               <UButton
-                size="sm"
+                size="md"
                 color="neutral"
                 variant="ghost"
                 icon="i-material-symbols:more-horiz"
@@ -2532,7 +2730,7 @@ onMounted(() => {
                   title="No release groups found"
                   variant="subtle"
                 />
-                <div v-else class="divide-y divide-default rounded-[4px] border border-default">
+                <div v-else class="divide-y divide-default rounded-lg border border-default">
                   <div
                     v-for="rg in artistCheckData.release_groups"
                     :key="rg.rg_id"
@@ -2571,7 +2769,7 @@ onMounted(() => {
                         </UBadge>
                         <UButton
                           v-else
-                          size="sm"
+                          size="md"
                           color="primary"
                           variant="soft"
                           :disabled="addingRg[rg.rg_id]"
@@ -2581,7 +2779,7 @@ onMounted(() => {
                           {{ rg.primary_type?.toLowerCase() === 'single' ? 'Add single' : rg.primary_type?.toLowerCase() === 'ep' ? 'Add EP' : 'Add album' }}
                         </UButton>
                         <UButton
-                          size="sm"
+                          size="md"
                           color="neutral"
                           variant="ghost"
                           :icon="expandedRgIds[rg.rg_id] ? 'i-material-symbols:keyboard-arrow-up-rounded' : 'i-material-symbols:keyboard-arrow-down-rounded'"
@@ -2624,7 +2822,7 @@ onMounted(() => {
                             </UBadge>
                             <template v-else>
                               <UButton
-                                size="sm"
+                                size="md"
                                 color="neutral"
                                 variant="outline"
                                 :disabled="addedRgTracks[track.recording_id || track.title] || addingRgTrack === (track.recording_id || track.title)"
@@ -2634,7 +2832,7 @@ onMounted(() => {
                                 {{ addedRgTracks[track.recording_id || track.title] ? 'Added' : 'Add' }}
                               </UButton>
                               <UButton
-                                size="sm"
+                                size="md"
                                 color="primary"
                                 variant="soft"
                                 :loading="queueingRgTrack === (track.recording_id || track.title)"
@@ -2655,7 +2853,7 @@ onMounted(() => {
                   <p class="text-xs text-muted tabular-nums">
                     {{ artistCheckData.owned_count ?? 0 }} owned · {{ artistCheckData.missing_count ?? 0 }} missing ({{ artistCheckData.total }} total)
                   </p>
-                  <UFieldGroup size="sm">
+                  <UFieldGroup size="md">
                     <UButton
                       :color="artistCheckFilter === 'all' ? 'primary' : 'neutral'"
                       :variant="artistCheckFilter === 'all' ? 'solid' : 'outline'"
@@ -2680,7 +2878,7 @@ onMounted(() => {
                   </UFieldGroup>
                 </div>
 
-                <div class="divide-y divide-default rounded-[4px] border border-default">
+                <div class="divide-y divide-default rounded-lg border border-default">
                   <div
                     v-if="filteredArtistTracks.length === 0"
                     class="py-6 text-center text-sm text-muted"
@@ -2708,7 +2906,7 @@ onMounted(() => {
                     </UBadge>
                     <UButton
                       v-else
-                      size="sm"
+                      size="md"
                       color="primary"
                       variant="soft"
                       :loading="queueingVideoId === track.video_id"

@@ -63,7 +63,7 @@ watch(
       <div class="flex flex-col gap-4">
         <div class="flex items-start justify-between gap-3">
           <div class="flex items-center gap-3.5 min-w-0">
-            <div class="size-20 shrink-0 overflow-hidden rounded-[4px] bg-muted ring-1 ring-default">
+            <div class="size-20 shrink-0 overflow-hidden rounded-lg bg-muted ring-1 ring-default">
               <img
                 v-if="coverUrl && !coverBroken"
                 :src="coverUrl"
@@ -102,7 +102,7 @@ watch(
             icon="i-material-symbols:close-rounded"
             color="neutral"
             variant="ghost"
-            size="md"
+            size="lg"
             aria-label="Close"
             class="shrink-0"
             @click="close"
@@ -126,7 +126,7 @@ watch(
           variant="subtle"
         />
 
-        <div v-else class="divide-y divide-default rounded-[4px] border border-default">
+        <div v-else class="divide-y divide-default rounded-lg border border-default">
           <div
             v-for="(track, index) in tracks"
             :key="track.key"
@@ -157,7 +157,7 @@ watch(
               </div>
             </div>
 
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-2.5 shrink-0">
               <span v-if="track.meta" class="hidden sm:inline text-xs text-muted tabular-nums">
                 {{ track.meta }}
               </span>
