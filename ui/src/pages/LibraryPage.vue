@@ -1148,14 +1148,17 @@ async function downloadAlbumTrack(row: LibraryRow) {
   }
 }
 
-async function downloadAlbumMissing(album: LibraryAlbum) {
-  const missing = album.tracks.filter((t) => t.color === 'red' || t.color === 'blue')
-  if (missing.length === 0) return
-  downloadingAlbumMissing.value = true
-  downloadingAlbumKey.value = album.key
-  try {
-    const res = await apiPostJson<{ queued: number; owned: number }>('/api/downloads/batch', {
-      items: missing.map((track) => ({
+const DOWNLOAD_BATCH_LIMIT = 200
+
+async function postDownloadBatch(
+  tracks: LibraryRow[],
+): Promise<{ queued: number; owned: number }> {
+  let queued = 0
+  let owned = 0
+  for (let i = 0; i < tracks.length; i += DOWNLOAD_BATCH_LIMIT) {
+    const chunk = tracks.slice(i, i + DOWNLOAD_BATCH_LIMIT)
+    const res = await apiPostJson<{ queued: number; owned?: number }>('/api/downloads/batch', {
+      items: chunk.map((track) => ({
         video_id: track.video_id || undefined,
         spotify_id: track.spotify_id || undefined,
         title: track.title,
@@ -1163,6 +1166,19 @@ async function downloadAlbumMissing(album: LibraryAlbum) {
         allow_missing: true,
       })),
     })
+    queued += res.queued
+    owned += res.owned ?? 0
+  }
+  return { queued, owned }
+}
+
+async function downloadAlbumMissing(album: LibraryAlbum) {
+  const missing = album.tracks.filter((t) => t.color === 'red' || t.color === 'blue')
+  if (missing.length === 0) return
+  downloadingAlbumMissing.value = true
+  downloadingAlbumKey.value = album.key
+  try {
+    const res = await postDownloadBatch(missing)
     toast.add({
       title: `Queued ${res.queued} missing track${res.queued === 1 ? '' : 's'}`,
       color: 'success',
@@ -1292,15 +1308,7 @@ async function runBulkAlbums(action: 'redownload' | 'sync' | 'delete') {
         toast.add({ title: 'No missing tracks in selected albums', color: 'neutral' })
         return
       }
-      const res = await apiPostJson<{ queued: number }>('/api/downloads/batch', {
-        items: missing.map((track) => ({
-          video_id: track.video_id || undefined,
-          spotify_id: track.spotify_id || undefined,
-          title: track.title,
-          artists: track.artist ? [track.artist] : [],
-          allow_missing: true,
-        })),
-      })
+      const res = await postDownloadBatch(missing)
       toast.add({
         title: `Queued ${res.queued} missing track${res.queued === 1 ? '' : 's'}`,
         color: 'success',

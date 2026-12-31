@@ -4,6 +4,17 @@ async function parseErrorDetail(res: Response, fallback: string): Promise<string
     if (data && typeof data.detail === 'string' && data.detail) {
       return data.detail
     }
+    if (data && Array.isArray(data.detail)) {
+      const msg = data.detail.find(
+        (item: unknown) =>
+          item &&
+          typeof item === 'object' &&
+          'msg' in item &&
+          typeof (item as { msg: unknown }).msg === 'string' &&
+          (item as { msg: string }).msg.trim(),
+      ) as { msg: string } | undefined
+      if (msg) return msg.msg
+    }
   } catch {
     // ignore non-JSON error bodies
   }
