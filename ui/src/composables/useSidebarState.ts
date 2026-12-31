@@ -24,6 +24,8 @@ const searchOpen = ref(false)
 let eventSource: EventSource | null = null
 let lastJobSig: string | null = null
 let unloadBound = false
+let navCountsInFlight: Promise<void> | null = null
+let lastNavFetchAt = 0
 
 function disconnectEvents() {
   if (eventSource) {
@@ -83,17 +85,25 @@ export function useSidebarState() {
       return
     }
     connectEvents()
-    try {
-      const data = await apiGet<SidebarDashboard>('/api/nav-counts')
-      reviewCount.value = data.nav_review_count ?? 0
-      activeJobsCount.value = data.nav_active_jobs_count ?? 0
-      settingsWarn.value = Boolean(data.nav_settings_warn)
-      healthCount.value = data.nav_health_count ?? 0
-      healthLevel.value = data.nav_health_level ?? 'ok'
-      if (data.username) username.value = data.username
-    } catch {
-      // 401 redirects to /login; other errors leave prior badge state
-    }
+    if (navCountsInFlight) return navCountsInFlight
+    if (Date.now() - lastNavFetchAt < 300) return
+    lastNavFetchAt = Date.now()
+    navCountsInFlight = (async () => {
+      try {
+        const data = await apiGet<SidebarDashboard>('/api/nav-counts')
+        reviewCount.value = data.nav_review_count ?? 0
+        activeJobsCount.value = data.nav_active_jobs_count ?? 0
+        settingsWarn.value = Boolean(data.nav_settings_warn)
+        healthCount.value = data.nav_health_count ?? 0
+        healthLevel.value = data.nav_health_level ?? 'ok'
+        if (data.username) username.value = data.username
+      } catch {
+        // 401 redirects to /login; other errors leave prior badge state
+      } finally {
+        navCountsInFlight = null
+      }
+    })()
+    return navCountsInFlight
   }
 
   function setReviewCount(count: number) {

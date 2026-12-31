@@ -89,42 +89,44 @@ defineShortcuts({
 watch(() => route.path, syncSidebar, { immediate: true })
 
 const sidebarNavUi = {
-  link: 'py-2.5 px-3 text-[15px] leading-6 gap-3 before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  link: 'py-2.5 px-3 text-[15px] leading-6 gap-3 before:rounded-lg [&.text-primary]:before:bg-primary/10',
   linkLeadingIcon: 'size-5',
-  linkTrailingBadge: 'px-2 py-0.5 text-xs leading-4 font-medium tabular-nums rounded-[4px]',
-  childLink: 'py-2 px-3 text-sm before:rounded-[4px]',
+  linkTrailingBadge: 'px-2 py-0.5 text-xs leading-4 font-medium tabular-nums rounded-full',
+  childLink: 'py-2 px-3 text-sm before:rounded-lg',
   content: 'overflow-hidden',
   separator: 'my-2',
 }
 
 const sidebarNavUiCollapsed = {
-  link: 'py-2.5 px-0 justify-center before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  link: 'py-2.5 px-0 justify-center before:rounded-lg [&.text-primary]:before:bg-primary/10',
   linkLeadingIcon: 'size-5',
   separator: 'my-2',
 }
 
 const footerNavUi = {
-  link: 'py-2 px-3 text-sm leading-5 gap-2.5 text-muted before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  link: 'py-2 px-3 text-sm leading-5 gap-2.5 [&:not(.text-primary)]:text-muted before:rounded-lg [&.text-primary]:before:bg-primary/10',
   linkLeadingIcon: 'size-4',
 }
 
 const footerNavUiCollapsed = {
-  link: 'py-2 px-0 justify-center text-muted before:rounded-[4px] [&.text-primary]:before:bg-primary/10',
+  link: 'py-2 px-0 justify-center [&:not(.text-primary)]:text-muted before:rounded-lg [&.text-primary]:before:bg-primary/10',
   linkLeadingIcon: 'size-4',
 }
 
 const navItems = computed<NavigationMenuItem[][]>(() => [
   [
-    { label: 'Home', icon: 'i-material-symbols:home-outline-rounded', to: '/' },
-    { label: 'Library', icon: 'i-material-symbols:library-music-outline-rounded', to: '/library' },
-    { label: 'Charts', icon: 'i-material-symbols:trending-up-rounded', to: '/charts' },
-    { label: 'Moods', icon: 'i-material-symbols:auto-awesome-outline-rounded', to: '/moods' },
+    { label: 'Home', 'aria-label': 'Home', icon: 'i-material-symbols:home-outline-rounded', to: '/' },
+    { label: 'Library', 'aria-label': 'Library', icon: 'i-material-symbols:library-music-outline-rounded', to: '/library' },
+    { label: 'Charts', 'aria-label': 'Charts', icon: 'i-material-symbols:trending-up-rounded', to: '/charts' },
+    { label: 'Moods', 'aria-label': 'Moods', icon: 'i-material-symbols:auto-awesome-outline-rounded', to: '/moods' },
   ],
   [
     {
       label: 'Review',
+      'aria-label': reviewCount.value > 0 ? `Review (${reviewCount.value})` : 'Review',
       icon: 'i-material-symbols:inbox-outline-rounded',
       to: '/review',
+      chip: sidebarCollapsed.value && reviewCount.value > 0 ? { color: 'primary', size: '2xs' } : undefined,
       badge:
         reviewCount.value > 0
           ? { label: String(reviewCount.value), color: 'neutral', variant: 'soft', size: 'md' }
@@ -132,8 +134,10 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
     },
     {
       label: 'Activity',
+      'aria-label': activeJobsCount.value > 0 ? `Activity (${activeJobsCount.value})` : 'Activity',
       icon: 'i-material-symbols:monitoring-rounded',
       to: '/activity',
+      chip: sidebarCollapsed.value && activeJobsCount.value > 0 ? { color: 'primary', size: '2xs' } : undefined,
       badge:
         activeJobsCount.value > 0
           ? { label: String(activeJobsCount.value), color: 'primary', variant: 'soft', size: 'md' }
@@ -141,6 +145,7 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
     },
     {
       label: 'Settings',
+      'aria-label': 'Settings',
       value: 'settings',
       icon: 'i-material-symbols:settings-outline-rounded',
       to: '/settings/general',
@@ -154,10 +159,15 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
     },
     {
       label: 'System',
+      'aria-label': healthCount.value > 0 ? `System (${healthCount.value} issues)` : 'System',
       value: 'system',
       icon: 'i-material-symbols:dns-outline-rounded',
       to: '/system/status',
       active: route.path.startsWith('/system'),
+      chip:
+        sidebarCollapsed.value && healthCount.value > 0
+          ? { color: healthLevel.value === 'error' ? 'error' : 'warning', size: '2xs' }
+          : undefined,
       badge:
         healthCount.value > 0 && !openNavGroups.value.includes('system')
           ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning', variant: 'soft', size: 'md' }
@@ -182,8 +192,8 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
 ])
 
 const footerNavItems: NavigationMenuItem[] = [
-  { label: 'Trash', icon: 'i-material-symbols:delete-outline-rounded', to: '/library/trash' },
-  { label: 'API Docs', icon: 'i-material-symbols:description-outline-rounded', to: '/docs', target: '_blank' },
+  { label: 'Trash', 'aria-label': 'Trash', icon: 'i-material-symbols:delete-outline-rounded', to: '/library/trash' },
+  { label: 'API Docs', 'aria-label': 'API Docs', icon: 'i-material-symbols:description-outline-rounded', to: '/docs', target: '_blank' },
 ]
 
 const displayUsername = computed(() => username.value || 'Admin')
@@ -290,12 +300,16 @@ async function signOut() {
             <UButton
               color="neutral"
               variant="ghost"
-              square
               aria-label="Expand sidebar"
-              class="group mx-auto p-1"
+              class="group mx-auto flex flex-col items-center gap-1 p-1"
               @click="sidebarCollapsed = false"
             >
-              <KeoLogo variant="mark" :size="32" :active="activeJobsCount > 0" label="" class="text-primary" />
+              <KeoLogo variant="mark" :size="24" :active="activeJobsCount > 0" label="" class="text-highlighted" />
+              <UIcon
+                name="i-material-symbols:left-panel-open-rounded"
+                class="size-4 text-muted group-hover:text-highlighted transition-colors"
+                aria-hidden="true"
+              />
             </UButton>
           </UTooltip>
         </template>

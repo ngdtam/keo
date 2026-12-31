@@ -91,6 +91,8 @@ const quickLinks = [
   { label: 'Review', to: '/review', icon: 'i-material-symbols:inbox-outline-rounded' },
   { label: 'Activity', to: '/activity', icon: 'i-material-symbols:monitoring-rounded' },
   { label: 'Settings', to: '/settings/general', icon: 'i-material-symbols:settings-outline-rounded' },
+  { label: 'System', to: '/system/status', icon: 'i-material-symbols:dns-outline-rounded' },
+  { label: 'Trash', to: '/library/trash', icon: 'i-material-symbols:delete-outline-rounded' },
 ]
 
 function cancelPending() {
@@ -380,23 +382,25 @@ async function downloadSong(song: SongItem) {
   >
     <template #header>
       <div class="flex flex-col gap-2.5 w-full">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 border-b border-default/60 pb-2.5">
           <UInput
             id="global-search-input"
             ref="searchInputRef"
             v-model="query"
             name="global_search"
+            variant="none"
             placeholder="Search your library or new songs, artists, albums..."
             icon="i-material-symbols:search-rounded"
             size="lg"
             class="flex-1"
+            :ui="{ base: 'bg-transparent focus-visible:ring-0' }"
             @keydown="onSearchKeydown"
           >
             <template v-if="query" #trailing>
               <UButton
                 color="neutral"
                 variant="ghost"
-                size="sm"
+                size="md"
                 icon="i-material-symbols:close-rounded"
                 aria-label="Clear search"
                 @click="query = ''"
@@ -406,7 +410,7 @@ async function downloadSong(song: SongItem) {
           <UButton
             color="neutral"
             variant="ghost"
-            size="md"
+            size="lg"
             icon="i-material-symbols:close-rounded"
             aria-label="Close search"
             @click="open = false"
@@ -415,7 +419,7 @@ async function downloadSong(song: SongItem) {
 
         <div class="flex items-center justify-between gap-2 text-xs text-muted">
           <span>Catalog source</span>
-          <UFieldGroup size="sm">
+          <UFieldGroup size="md">
             <UButton
               :color="source === 'deezer' ? 'primary' : 'neutral'"
               :variant="source === 'deezer' ? 'solid' : 'outline'"
@@ -442,17 +446,17 @@ async function downloadSong(song: SongItem) {
           <p class="text-[13px] font-medium text-muted px-1">
             Quick navigation
           </p>
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5" @mouseleave="activeIndex = -1">
             <UButton
               v-for="item in quickLinks"
               :key="item.to"
               color="neutral"
-              :variant="isItemActive(`quick:${item.to}`) ? 'soft' : 'outline'"
-              size="md"
+              variant="ghost"
+              size="lg"
               :icon="item.icon"
               :data-search-active="isItemActive(`quick:${item.to}`) ? 'true' : undefined"
               class="justify-start"
-              :class="isItemActive(`quick:${item.to}`) ? 'ring-1 ring-inset ring-primary bg-primary/10' : ''"
+              :class="isItemActive(`quick:${item.to}`) ? 'bg-elevated text-highlighted' : 'text-default'"
               @mouseenter="setActiveById(`quick:${item.to}`)"
               @click="navigateTo(item.to)"
             >
@@ -475,7 +479,7 @@ async function downloadSong(song: SongItem) {
                 In your library
               </span>
               <UButton
-                size="sm"
+                size="md"
                 color="neutral"
                 variant="link"
                 trailing-icon="i-material-symbols:arrow-forward-rounded"
@@ -493,7 +497,7 @@ async function downloadSong(song: SongItem) {
                 :data-search-active="isItemActive(`lib-art:${art.key}`) ? 'true' : undefined"
                 :aria-selected="isItemActive(`lib-art:${art.key}`)"
                 class="flex items-center justify-between gap-2.5 p-2 rounded border text-left transition-colors cursor-pointer"
-                :class="isItemActive(`lib-art:${art.key}`) ? 'border-primary bg-primary/10 ring-1 ring-inset ring-primary/40' : 'border-default bg-default hover:bg-elevated/60'"
+                :class="isItemActive(`lib-art:${art.key}`) ? 'border-accented bg-elevated' : 'border-default bg-default hover:bg-elevated/60'"
                 @mouseenter="setActiveById(`lib-art:${art.key}`)"
                 @click="navigateTo('/library', { artist: art.artist })"
               >
@@ -575,7 +579,7 @@ async function downloadSong(song: SongItem) {
                 Discover new ({{ source === 'ytm' ? 'YouTube Music' : 'Deezer' }})
               </span>
               <UButton
-                size="sm"
+                size="md"
                 color="primary"
                 variant="link"
                 trailing-icon="i-material-symbols:open-in-new-rounded"
@@ -593,7 +597,7 @@ async function downloadSong(song: SongItem) {
                 :data-search-active="isItemActive(`cat-art:${art.artist_id}`) ? 'true' : undefined"
                 :aria-selected="isItemActive(`cat-art:${art.artist_id}`)"
                 class="flex items-center justify-between gap-2.5 p-2 rounded border text-left transition-colors cursor-pointer"
-                :class="isItemActive(`cat-art:${art.artist_id}`) ? 'border-primary bg-primary/10 ring-1 ring-inset ring-primary/40' : 'border-default bg-default hover:bg-elevated/60'"
+                :class="isItemActive(`cat-art:${art.artist_id}`) ? 'border-accented bg-elevated' : 'border-default bg-default hover:bg-elevated/60'"
                 @mouseenter="setActiveById(`cat-art:${art.artist_id}`)"
                 @click="navigateTo('/library', { artist: art.name, check: '1' })"
               >
@@ -631,7 +635,7 @@ async function downloadSong(song: SongItem) {
                 :key="alb.rg_id"
                 :data-search-active="isItemActive(`cat-alb:${alb.rg_id}`) ? 'true' : undefined"
                 class="flex items-center justify-between gap-2.5 p-2 rounded border transition-colors"
-                :class="isItemActive(`cat-alb:${alb.rg_id}`) ? 'border-primary bg-primary/10 ring-1 ring-inset ring-primary/40' : 'border-default bg-default'"
+                :class="isItemActive(`cat-alb:${alb.rg_id}`) ? 'border-accented bg-elevated' : 'border-default bg-default'"
                 @mouseenter="setActiveById(`cat-alb:${alb.rg_id}`)"
               >
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -658,7 +662,7 @@ async function downloadSong(song: SongItem) {
                 </UBadge>
                 <UButton
                   v-else
-                  size="sm"
+                  size="md"
                   color="neutral"
                   variant="outline"
                   :loading="adding[`alb:${alb.rg_id}`]"
@@ -719,7 +723,7 @@ async function downloadSong(song: SongItem) {
                   <template v-else>
                     <UButton
                       v-if="!song.in_library && !added[songKey(song)]"
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="outline"
                       :loading="adding[songKey(song)]"
@@ -731,7 +735,7 @@ async function downloadSong(song: SongItem) {
                       In library
                     </UBadge>
                     <UButton
-                      size="sm"
+                      size="md"
                       color="primary"
                       variant="outline"
                       icon="i-material-symbols:download-rounded"
