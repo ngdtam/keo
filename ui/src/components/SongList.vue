@@ -150,7 +150,7 @@ async function addToLibrary(song: SongItem) {
     variant="subtle"
   />
 
-  <div v-else class="divide-y divide-default rounded-[4px] border border-default bg-default">
+  <div v-else class="divide-y divide-default rounded-lg border border-default bg-default">
     <div
       v-for="song in songs"
       :key="songKey(song)"
@@ -192,7 +192,7 @@ async function addToLibrary(song: SongItem) {
             <UButton
               variant="ghost"
               color="neutral"
-              size="md"
+              size="lg"
               class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
               :icon="playingKey === songKey(song) ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
               :aria-label="playingKey === songKey(song) ? 'Stop preview' : 'Preview'"
@@ -203,7 +203,7 @@ async function addToLibrary(song: SongItem) {
             <UButton
               variant="ghost"
               color="neutral"
-              size="md"
+              size="lg"
               class="min-h-10 min-w-10 justify-center sm:min-h-0 sm:min-w-0"
               icon="i-material-symbols:radio-rounded"
               aria-label="Radio"
@@ -213,7 +213,7 @@ async function addToLibrary(song: SongItem) {
           <UButton
             variant="outline"
             color="neutral"
-            size="sm"
+            size="md"
             :disabled="song.in_library || song.owned || added[songKey(song)] || adding[songKey(song)]"
             :loading="adding[songKey(song)]"
             @click="addToLibrary(song)"
@@ -229,7 +229,7 @@ async function addToLibrary(song: SongItem) {
           <UButton
             v-else
             color="primary"
-            size="sm"
+            size="md"
             :disabled="loading[songKey(song)]"
             :loading="loading[songKey(song)]"
             @click="download(song)"

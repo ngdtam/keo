@@ -66,13 +66,13 @@ export default defineConfig({
         },
         badge: {
           slots: {
-            base: 'font-medium inline-flex items-center rounded-[4px] text-[13px] leading-4',
+            base: 'font-medium inline-flex items-center rounded-full text-[13px] leading-4',
           },
-          defaultVariants: { variant: 'soft', size: 'md' },
+          defaultVariants: { variant: 'soft', size: 'lg' },
         },
         card: {
           slots: {
-            root: 'rounded-[4px] overflow-hidden',
+            root: 'rounded-xl overflow-hidden shadow-xs',
             header: 'px-4 py-3 sm:px-5',
             body: 'p-4 sm:p-5',
             footer: 'px-4 py-3 sm:px-5',
@@ -80,13 +80,14 @@ export default defineConfig({
         },
         table: {
           slots: {
+            thead: 'bg-muted/60 border-b border-default/60',
             th: 'px-4 py-2.5 text-[13px] text-muted text-start font-medium [&:has([role=checkbox])]:pe-0',
             td: 'px-4 py-3 text-sm text-default [&:has([role=checkbox])]:pe-0',
           },
         },
         alert: {
           slots: {
-            root: 'relative overflow-hidden w-full rounded-[4px] px-4 py-3 flex gap-2.5',
+            root: 'relative overflow-hidden w-full rounded-xl px-4 py-3 flex gap-2.5',
           },
           defaultVariants: { variant: 'soft' },
         },
@@ -102,7 +103,10 @@ export default defineConfig({
         pinInput: { defaultVariants: { variant: 'subtle', size: 'lg' } },
         formField: { defaultVariants: { size: 'lg' } },
         fieldGroup: { defaultVariants: { size: 'lg' } },
-        checkbox: { defaultVariants: { size: 'lg' } },
+        checkbox: {
+          slots: { base: 'rounded-[4px]' },
+          defaultVariants: { size: 'lg' },
+        },
         tabs: { defaultVariants: { size: 'lg' } },
         dropdownMenu: { defaultVariants: { size: 'lg' } },
         progress: { defaultVariants: { size: 'lg' } },

@@ -8,6 +8,11 @@
 }
 
 @layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-border-accented) transparent;
+  }
+
   body {
     font-family: var(--font-sans);
     font-weight: 400;
@@ -38,7 +43,7 @@
 }
 
 :root {
-  --ui-radius: 0.25rem;
+  --ui-radius: 0.5rem;
   --keo-clay: #c2410c;
   --keo-chiffon: #fef3c7;
   --keo-jade: #10b981;
@@ -68,6 +73,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --ui-primary: #f97316;
   --ui-secondary: #10b981;
   --ui-success: #10b981;

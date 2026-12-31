@@ -146,10 +146,10 @@ async function skipForNow() {
       <template #header>
         <div class="flex flex-col gap-3">
           <div class="flex items-center gap-2.5">
-            <KeoLogo variant="mark" :size="24" class="text-primary" label="" />
+            <KeoLogo variant="mark" :size="24" class="text-highlighted" label="" />
             <h1 class="text-lg font-semibold">Kéo setup</h1>
           </div>
-          <UStepper :model-value="step - 1" :items="stepperItems" size="md" disabled />
+          <UStepper :model-value="step - 1" :items="stepperItems" size="lg" disabled />
         </div>
       </template>
 
@@ -215,7 +215,7 @@ async function skipForNow() {
           <UFieldGroup>
             <UButton
               type="button"
-              size="sm"
+              size="md"
               :color="ytmMode === 'cookies' ? 'primary' : 'neutral'"
               :variant="ytmMode === 'cookies' ? 'solid' : 'outline'"
               @click="ytmMode = 'cookies'"
@@ -224,7 +224,7 @@ async function skipForNow() {
             </UButton>
             <UButton
               type="button"
-              size="sm"
+              size="md"
               :color="ytmMode === 'headers' ? 'primary' : 'neutral'"
               :variant="ytmMode === 'headers' ? 'solid' : 'outline'"
               @click="ytmMode = 'headers'"
@@ -233,7 +233,7 @@ async function skipForNow() {
             </UButton>
             <UButton
               type="button"
-              size="sm"
+              size="md"
               :color="ytmMode === 'file' ? 'primary' : 'neutral'"
               :variant="ytmMode === 'file' ? 'solid' : 'outline'"
               @click="ytmMode = 'file'"
@@ -256,7 +256,7 @@ async function skipForNow() {
             v-model="cookieFile"
             variant="area"
             layout="list"
-            size="md"
+            size="lg"
             color="neutral"
             accept=".txt,text/plain"
             label="Select cookies.txt"
@@ -291,7 +291,7 @@ async function skipForNow() {
             v-model="authFile"
             variant="area"
             layout="list"
-            size="md"
+            size="lg"
             color="neutral"
             accept=".json,application/json"
             label="Select browser.json"
@@ -309,7 +309,7 @@ async function skipForNow() {
                 v-model="cookieFile"
                 variant="area"
                 layout="list"
-                size="md"
+                size="lg"
                 color="neutral"
                 accept=".txt,text/plain"
                 label="Select cookies.txt"

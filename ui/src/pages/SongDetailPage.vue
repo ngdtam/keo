@@ -577,7 +577,7 @@ onMounted(() => {
                 <UButton
                   variant="ghost"
                   color="neutral"
-                  size="sm"
+                  size="md"
                   icon="i-material-symbols:more-horiz"
                   aria-label="More actions"
                   class="shrink-0"
@@ -615,7 +615,7 @@ onMounted(() => {
                   @ended="isPlaying = false"
                 />
                 <UButton
-                  size="sm"
+                  size="md"
                   color="primary"
                   variant="solid"
                   :icon="isPlaying ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
@@ -646,7 +646,7 @@ onMounted(() => {
                 </span>
                 <UTooltip :text="isMuted ? 'Unmute' : 'Mute'">
                   <UButton
-                    size="sm"
+                    size="md"
                     variant="ghost"
                     color="neutral"
                     :icon="isMuted ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
@@ -659,7 +659,7 @@ onMounted(() => {
 
               <UButton
                 v-if="data.song.label === 'Missing' || data.song.label === 'Bookmarked'"
-                size="md"
+                size="lg"
                 color="primary"
                 icon="i-material-symbols:download-rounded"
                 :loading="busy === 'download'"
@@ -672,7 +672,7 @@ onMounted(() => {
                 :to="`/songs/${encodeURIComponent(radioVideoId)}/radio`"
                 variant="outline"
                 color="neutral"
-                size="md"
+                size="lg"
                 icon="i-material-symbols:radio-rounded"
               >
                 Radio
@@ -688,7 +688,7 @@ onMounted(() => {
             :content="false"
             variant="link"
             color="primary"
-            size="md"
+            size="lg"
             :ui="{
               root: 'w-full',
               list: 'border-b-0 -mb-px gap-1',
@@ -727,7 +727,7 @@ onMounted(() => {
                   </dd>
                 </div>
                 <UButton
-                  size="sm"
+                  size="md"
                   variant="ghost"
                   color="neutral"
                   icon="i-material-symbols:content-copy-rounded"
@@ -744,7 +744,7 @@ onMounted(() => {
                   </dd>
                 </div>
                 <UButton
-                  size="sm"
+                  size="md"
                   variant="ghost"
                   color="neutral"
                   icon="i-material-symbols:content-copy-rounded"
@@ -764,7 +764,7 @@ onMounted(() => {
             </span>
             <div class="flex items-center gap-2">
               <UButton
-                size="sm"
+                size="md"
                 variant="outline"
                 color="neutral"
                 icon="i-material-symbols:lyrics-outline-rounded"
@@ -775,7 +775,7 @@ onMounted(() => {
                 Fetch from LRCLIB
               </UButton>
               <UButton
-                size="sm"
+                size="md"
                 color="primary"
                 icon="i-material-symbols:save-rounded"
                 :loading="busy === 'lyrics-save'"
@@ -820,7 +820,7 @@ onMounted(() => {
                 <p class="text-sm">{{ formatJobSummary(row.original) }}</p>
                 <UCollapsible v-if="row.original.error">
                   <UButton
-                    size="sm"
+                    size="md"
                     variant="link"
                     color="neutral"
                     icon="i-material-symbols:terminal-rounded"
@@ -831,7 +831,7 @@ onMounted(() => {
                   <template #content>
                     <div class="relative mt-1 rounded bg-muted p-2">
                       <UButton
-                        size="sm"
+                        size="md"
                         variant="ghost"
                         color="neutral"
                         icon="i-material-symbols:content-copy-rounded"
@@ -855,7 +855,7 @@ onMounted(() => {
             <template #actions-cell="{ row }">
               <UButton
                 v-if="row.original.status === 'failed'"
-                size="sm"
+                size="md"
                 variant="outline"
                 color="neutral"
                 :loading="retryingId === row.original.id"
@@ -873,10 +873,10 @@ onMounted(() => {
               v-model="candidateQuery"
               placeholder="Search YouTube Music..."
               icon="i-material-symbols:search-rounded"
-              size="md"
+              size="lg"
               class="flex-1"
             />
-            <UButton type="submit" size="md" variant="outline" color="neutral" :loading="loading">
+            <UButton type="submit" size="lg" variant="outline" color="neutral" :loading="loading">
               Find
             </UButton>
           </form>
@@ -901,17 +901,17 @@ onMounted(() => {
           </div>
 
           <form class="flex flex-col gap-2.5" @submit.prevent="linkSong">
-            <UFormField label="YouTube video ID" size="md">
-              <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="md" required class="w-full" />
+            <UFormField label="YouTube video ID" size="lg">
+              <UInput v-model="linkVideoId" placeholder="YouTube video ID" size="lg" required class="w-full" />
             </UFormField>
-            <UFormField label="Artist" size="md">
-              <UInput v-model="linkArtist" placeholder="Artist" size="md" required class="w-full" />
+            <UFormField label="Artist" size="lg">
+              <UInput v-model="linkArtist" placeholder="Artist" size="lg" required class="w-full" />
             </UFormField>
-            <UFormField label="Title" size="md">
-              <UInput v-model="linkTitle" placeholder="Title" size="md" required class="w-full" />
+            <UFormField label="Title" size="lg">
+              <UInput v-model="linkTitle" placeholder="Title" size="lg" required class="w-full" />
             </UFormField>
             <div>
-              <UButton type="submit" size="md" :loading="busy === 'link'">
+              <UButton type="submit" size="lg" :loading="busy === 'link'">
                 Link
               </UButton>
             </div>

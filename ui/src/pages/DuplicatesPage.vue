@@ -106,7 +106,7 @@ onMounted(loadDuplicates)
               to="/library"
               variant="outline"
               color="neutral"
-              size="md"
+              size="lg"
               icon="i-material-symbols:arrow-back-rounded"
             >
               Back to Library
@@ -114,7 +114,7 @@ onMounted(loadDuplicates)
             <UButton
               variant="outline"
               color="neutral"
-              size="md"
+              size="lg"
               icon="i-material-symbols:refresh-rounded"
               :loading="loading"
               @click="loadDuplicates"
@@ -136,7 +136,7 @@ onMounted(loadDuplicates)
         </p>
 
         <div v-if="loading" class="flex flex-col gap-3">
-          <USkeleton v-for="n in 3" :key="n" class="h-32 w-full rounded-[4px]" />
+          <USkeleton v-for="n in 3" :key="n" class="h-32 w-full rounded-xl" />
         </div>
 
         <UEmpty
@@ -184,11 +184,11 @@ onMounted(loadDuplicates)
                 </div>
 
                 <div class="flex items-center gap-2">
-                  <UButton :to="item.href" size="sm" color="neutral" variant="outline">
+                  <UButton :to="item.href" size="md" color="neutral" variant="outline">
                     Open
                   </UButton>
                   <UButton
-                    size="sm"
+                    size="md"
                     color="error"
                     variant="outline"
                     icon="i-material-symbols:delete-outline-rounded"

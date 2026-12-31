@@ -24,7 +24,7 @@ const dotClass = computed(() => {
     case 'info':
       return 'bg-info'
     default:
-      return 'bg-muted'
+      return 'bg-stone-400 dark:bg-stone-500'
   }
 })
 

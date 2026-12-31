@@ -69,7 +69,7 @@ onMounted(loadPreview)
       <UDashboardNavbar title="Preview rename">
         <template #right>
           <div class="flex items-center gap-2">
-            <UButton to="/library" variant="outline" color="neutral" size="md" icon="i-material-symbols:arrow-back-rounded">
+            <UButton to="/library" variant="outline" color="neutral" size="lg" icon="i-material-symbols:arrow-back-rounded">
               Back to Library
             </UButton>
             <UButton
