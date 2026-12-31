@@ -469,7 +469,7 @@ def test_video_song_cover_serves_image_bytes(logged_in, library, tmp_path, monke
     audio.write_bytes(b"song")
     library.set_audio_path("vid_yt", str(audio))
     monkeypatch.setattr(
-        "keo.web.routes_library.cover_bytes", lambda path: (b"jpeg_data", "image/jpeg"),
+        "keo.player.routes_media.cover_bytes", lambda path: (b"jpeg_data", "image/jpeg"),
     )
     resp = logged_in.get("/library/video/vid_yt/cover")
     assert resp.status_code == 200
@@ -1522,7 +1522,7 @@ def test_cover_etag_304_and_local_cache(logged_in, library, tmp_path, monkeypatc
         calls += 1
         return b"\x89PNG\r\n\x1a\n", "image/png"
 
-    monkeypatch.setattr("keo.web.routes_library.cover_bytes", fake_cover)
+    monkeypatch.setattr("keo.player.routes_media.cover_bytes", fake_cover)
 
     first = logged_in.get(f"/api/library/song/{song.id}/cover")
     assert first.status_code == 200

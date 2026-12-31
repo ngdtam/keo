@@ -10,8 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from fastapi import HTTPException, Request, Security
-from fastapi.security import HTTPAuthorizationCredentials
+from fastapi import HTTPException
 
 from keo.catalog import Catalog
 from keo.config import DownloadConfig
@@ -30,7 +29,13 @@ from keo.match import (
 )
 from keo.records import SongRow
 from keo.system import run_health_checks_structured
-from keo.web.auth import api_key_header, api_key_query, bearer_auth, extract_api_key, is_authorized
+from keo.web.auth import (
+    LoginRequired,
+    get_services,
+    is_authorized,
+    require_api,
+    require_page,
+)
 
 def _sidebar_status(request: Request) -> dict[str, Any]:
     services = getattr(getattr(request.app, "state", None), "services", None)
@@ -69,7 +74,7 @@ def _start_thread(fn: Callable[[], object]) -> None:
 
 
 @dataclass
-class Services:
+class ManagerServices:
     token: str
     catalog: Catalog
     library: Library
@@ -84,6 +89,8 @@ class Services:
     timezone: str = "Asia/Ho_Chi_Minh"
     data_dir: Path | None = None
     music_dir: Path | None = None
+    cover_cache_dir: Path | None = None
+    mode: str = "all"
     recycle_days: int = 7
     notify_url: str = ""
     media_refresh_url: str = ""
@@ -96,43 +103,13 @@ class Services:
     running_tasks: set[str] = field(default_factory=set)
     tasks_lock: threading.Lock = field(default_factory=threading.Lock)
     app_update: tuple[str, str | None, bool, str | None] | None = None
+    auth_check: Callable[..., bool] = field(default=is_authorized, repr=False)
 
 
-class LoginRequired(Exception):
-    """A page was opened without a valid session."""
+Services = ManagerServices
 
 
-def get_services(request: Request) -> Services:
-    return request.app.state.services
-
-
-def require_api(
-    request: Request,
-    x_api_key: str | None = Security(api_key_header),
-    query_api_key: str | None = Security(api_key_query),
-    bearer: HTTPAuthorizationCredentials | None = Security(bearer_auth),
-) -> None:
-    services = get_services(request)
-    allow_query = not services.disable_query_apikey
-    provided = x_api_key or (query_api_key if allow_query else None) or (bearer.credentials if bearer else None)
-    if not is_authorized(request, services, provided_key=provided):
-        raise HTTPException(status_code=401, detail="Missing or wrong token")
-    used_api_key = bool(extract_api_key(request, provided_key=provided, allow_query=allow_query))
-    if not used_api_key and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        origin = request.headers.get("origin", "").strip()
-        if origin:
-            origin_host = urllib.parse.urlparse(origin).netloc.lower()
-            expected_host = (request.headers.get("host") or request.url.netloc or "").lower()
-            if origin_host and expected_host and origin_host != expected_host:
-                raise HTTPException(status_code=403, detail="Cross-origin request blocked")
-
-
-def require_page(request: Request) -> None:
-    if not is_authorized(request, get_services(request)):
-        raise LoginRequired()
-
-
-def require_download(services: Services) -> None:
+def require_download(services: ManagerServices) -> None:
     reason = services.cookies.allow(services.spotdl.settings)
     if reason is not None:
         raise HTTPException(status_code=409, detail=reason)

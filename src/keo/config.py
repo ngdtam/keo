@@ -43,6 +43,8 @@ _LEGACY_SPOTDL_KEYS = frozenset({
 })
 
 DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
+DEFAULT_MODE = "all"
+MODES = ("all", "manager", "player")
 DEFAULT_HOUR = 22
 DEFAULT_RECYCLE_DAYS = 7
 DEFAULT_MAX_FALLBACK_DURATION = 600
@@ -127,6 +129,8 @@ class Settings:
     playlist_sync_limit: int = DEFAULT_PLAYLIST_SYNC_LIMIT
     disable_query_apikey: bool = False
     charts_country: str = DEFAULT_CHARTS_COUNTRY
+    mode: str = DEFAULT_MODE
+    player_cache_dir: Path | None = None
 
 
 _DEFAULT_SPOTDL = SpotdlSettings()
@@ -146,26 +150,37 @@ _ALLOWED = {
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
+    mode = (env.get("KEO_MODE") or "").strip().lower() or DEFAULT_MODE
+    if mode not in MODES:
+        shown = ", ".join(repr(m) for m in MODES)
+        raise ConfigError(f"KEO_MODE must be one of {shown} (got {mode!r})")
     token = env.get("KEO_TOKEN", "").strip()
     music_dir = Path(_require(env, "KEO_MUSIC_DIR"))
     if not music_dir.is_dir():
         raise ConfigError(f"KEO_MUSIC_DIR is not a folder: {music_dir}")
     data_dir = Path(env.get("KEO_DATA_DIR", "/data"))
+    player_cache_raw = env.get("KEO_PLAYER_CACHE_DIR", "").strip()
+    player_cache_dir = Path(player_cache_raw) if player_cache_raw else data_dir / "player_covers"
     saved_auth = data_dir / "browser.json"
     ytm_auth_raw = env.get("KEO_YTM_AUTH", "").strip()
-    if saved_auth.is_file():
-        ytm_auth: Path | None = saved_auth
-    elif ytm_auth_raw and Path(ytm_auth_raw).is_file():
-        ytm_auth = Path(ytm_auth_raw)
+    if mode == "player":
+        ytm_auth: Path | None = None
+        client_id = ""
+        client_secret = ""
     else:
-        ytm_auth = None
-    client_id = env.get("KEO_YTM_CLIENT_ID", "").strip()
-    client_secret = env.get("KEO_YTM_CLIENT_SECRET", "").strip()
-    if ytm_auth is not None and _is_oauth(ytm_auth) and not (client_id and client_secret):
-        raise ConfigError(
-            "KEO_YTM_AUTH is an OAuth file, so KEO_YTM_CLIENT_ID and "
-            "KEO_YTM_CLIENT_SECRET are required"
-        )
+        if saved_auth.is_file():
+            ytm_auth = saved_auth
+        elif ytm_auth_raw and Path(ytm_auth_raw).is_file():
+            ytm_auth = Path(ytm_auth_raw)
+        else:
+            ytm_auth = None
+        client_id = env.get("KEO_YTM_CLIENT_ID", "").strip()
+        client_secret = env.get("KEO_YTM_CLIENT_SECRET", "").strip()
+        if ytm_auth is not None and _is_oauth(ytm_auth) and not (client_id and client_secret):
+            raise ConfigError(
+                "KEO_YTM_AUTH is an OAuth file, so KEO_YTM_CLIENT_ID and "
+                "KEO_YTM_CLIENT_SECRET are required"
+            )
     config_path = Path(env.get("KEO_CONFIG", "/config/keo.toml"))
     (
         spotdl,
@@ -196,6 +211,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         playlist_sync_limit=playlist_sync_limit,
         disable_query_apikey=disable_query_apikey,
         charts_country=charts_country,
+        mode=mode,
+        player_cache_dir=player_cache_dir,
     )
 
 

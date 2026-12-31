@@ -65,6 +65,7 @@ onBeforeUnmount(() => {
 })
 
 const isAuthScreen = computed(() => route.path === '/login' || route.path === '/setup')
+const isPlayerShell = computed(() => route.path === '/player' || route.path.startsWith('/player/'))
 
 async function syncSidebar() {
   await router.isReady()
@@ -81,7 +82,7 @@ defineShortcuts({
   meta_k: {
     usingInput: true,
     handler: () => {
-      if (!isAuthScreen.value) openSearch()
+      if (!isAuthScreen.value && !isPlayerShell.value) openSearch()
     },
   },
 })
@@ -265,8 +266,8 @@ async function signOut() {
 
 <template>
   <UApp>
-    <LaunchSplash />
-    <RouterView v-if="isAuthScreen" />
+    <LaunchSplash v-if="!isPlayerShell" />
+    <RouterView v-if="isAuthScreen || isPlayerShell" />
 
     <UDashboardGroup v-else>
       <UDashboardSidebar

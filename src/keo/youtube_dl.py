@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from keo.config import DEFAULT_OUTPUT_TEMPLATE
+from keo.core.media_read import is_synced_lrc
 from keo.match import is_synthetic_id
 
 log = logging.getLogger(__name__)
@@ -414,21 +415,6 @@ def download_youtube_audio(
         return DownloadResult(ok=False, output=f"Failed to run yt-dlp: {exc}")
 
 
-def read_audio_duration(path: Path) -> float | None:
-    """Return audio duration in seconds using Mutagen, or ``None`` if unavailable."""
-    try:
-        import mutagen
-
-        audio = mutagen.File(str(path))
-    except Exception:
-        return None
-    info = getattr(audio, "info", None) if audio is not None else None
-    length = getattr(info, "length", None) if info is not None else None
-    if isinstance(length, (int, float)) and length > 0:
-        return float(length)
-    return None
-
-
 MAX_COVER_BYTES = 5 * 1024 * 1024
 
 
@@ -592,67 +578,6 @@ def fetch_lrclib_lrc(
     return fetch_lrclib_lyrics(
         artist, title, album=album, duration=duration, opener=opener
     )[0]
-
-
-_LRC_LINE_RE = re.compile(r"^\[\d{2}:\d{2}(?:\.\d{1,3})?\]", re.M)
-_LRC_PREFIX_RE = re.compile(r"^(?:\[\d{2}:\d{2}(?:\.\d{1,3})?\]\s*)+")
-_LRC_HEADER_RE = re.compile(r"^\[(?:ar|ti|al|au|by|re|ve|length|offset):[^\]]*\]$", re.I)
-
-
-def is_synced_lrc(text: str) -> bool:
-    """Return True when ``text`` contains timestamped LRC lines."""
-    return bool(_LRC_LINE_RE.search(text or ""))
-
-
-def strip_lrc_timestamps(text: str) -> str:
-    """Strip LRC timestamps and metadata header lines into plain lyrics text."""
-    lines: list[str] = []
-    for raw in (text or "").splitlines():
-        stripped = raw.strip()
-        if _LRC_HEADER_RE.match(stripped):
-            continue
-        lines.append(_LRC_PREFIX_RE.sub("", stripped))
-    return "\n".join(lines).strip()
-
-
-def read_lyrics(path: Path) -> tuple[str, str]:
-    """Return ``(text, source)`` from a ``.lrc`` sidecar or embedded tags, else ``("", "")``."""
-    lrc_path = path.with_suffix(".lrc")
-    if lrc_path.is_file():
-        try:
-            text = lrc_path.read_text(encoding="utf-8", errors="replace").strip()
-            if text:
-                return (text + "\n", "lrc")
-        except OSError:
-            pass
-    try:
-        import mutagen
-        from mutagen.flac import FLAC
-        from mutagen.mp3 import MP3
-        from mutagen.mp4 import MP4
-        from mutagen.oggopus import OggOpus
-        from mutagen.oggvorbis import OggVorbis
-
-        audio = mutagen.File(str(path))
-        tags = getattr(audio, "tags", None)
-        if audio is None or not tags:
-            return ("", "")
-        if isinstance(audio, MP4):
-            vals = tags.get("\xa9lyr") or []
-            text = str(vals[0]).strip() if vals else ""
-        elif isinstance(audio, MP3):
-            frames = tags.getall("USLT") if hasattr(tags, "getall") else []
-            text = str(frames[0].text).strip() if frames else ""
-        elif isinstance(audio, (FLAC, OggOpus, OggVorbis)):
-            vals = tags.get("lyrics") or tags.get("LYRICS") or []
-            text = str(vals[0]).strip() if vals else ""
-        else:
-            return ("", "")
-        if text:
-            return (text + "\n", "embedded")
-    except Exception:
-        log.debug("Could not read embedded lyrics from %s", path, exc_info=True)
-    return ("", "")
 
 
 def clear_embedded_lyrics(path: Path) -> bool:

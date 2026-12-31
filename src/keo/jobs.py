@@ -13,6 +13,7 @@ from typing import Any
 
 from keo.config import DownloadConfig, cookie_ready
 from keo.cookies import CookieGate, settings_are_premium
+from keo.core.media_read import read_audio_duration
 from keo.deezer import _deezer_artist_matches, match_deezer_track
 from keo.library import Job, Library
 from keo.match import Name, clean_title, edition_flags, is_close, is_mv_title, is_synthetic_id, normalize, title_variants
@@ -24,7 +25,6 @@ from keo.youtube_dl import (
     embed_cover_art,
     embed_lyrics,
     fetch_lrclib_lyrics,
-    read_audio_duration,
     resolve_yt_dlp_output,
     terminate_active_youtube,
     write_tags,

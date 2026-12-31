@@ -525,12 +525,8 @@ def test_write_tags_writes_year_and_genre(tmp_path, monkeypatch):
 def test_lyrics_helpers_read_save_and_clear(tmp_path, monkeypatch):
     import mutagen
     from mutagen.mp4 import MP4
-    from keo.youtube_dl import (
-        is_synced_lrc,
-        read_lyrics,
-        save_lyrics,
-        strip_lrc_timestamps,
-    )
+    from keo.core.media_read import is_synced_lrc, read_lyrics, strip_lrc_timestamps
+    from keo.youtube_dl import save_lyrics
 
     assert is_synced_lrc("[00:01.20] Baby\n[00:03.40] Wait") is True
     assert is_synced_lrc("Plain lyrics only") is False

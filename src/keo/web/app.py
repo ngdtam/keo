@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from keo.catalog import CatalogError
+from keo.player.routes_media import router as media_router
 from keo.web.auth import ensure_services_auth_user, is_authorized
 from keo.web.deps import LoginRequired, Services
 from keo.web.routes_api import router as api_router
@@ -50,6 +51,7 @@ SPA_ROUTES = (
     "/review",
     "/review/{video_id}/pick",
     "/activity",
+    "/player",
     "/settings",
     "/settings/general",
     "/settings/connections",
@@ -156,7 +158,7 @@ def create_app(
             app.get(path, include_in_schema=False)(spa_index)
 
     for router in (
-        api_router, search_router, browse_router,
+        media_router, api_router, search_router, browse_router,
         queue_router, library_router, settings_router,
     ):
         app.include_router(router)

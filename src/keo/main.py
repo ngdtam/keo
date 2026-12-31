@@ -1,4 +1,4 @@
-"""Start Kéo: read settings, open the library, and serve the app.
+"""Start Kéo: read settings, select mode (all/manager/player), and serve the app.
 
 Run with: uvicorn --factory keo.main:build_app
 """
@@ -12,31 +12,58 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from keo.catalog import Catalog, open_ytmusic
-from keo.config import ConfigError, DownloadConfig, load_settings
-from keo.cookies import CookieGate
-from keo.deezer import Deezer
-from keo.history import Scheduler
-from keo.jobs import Worker
-from keo.library import Library
-from keo.notify import send_notification, trigger_media_refresh
-from keo.system import setup_file_logging
-from keo.web import Services, create_app
+from keo.config import ConfigError, Settings, load_settings
+
+log = logging.getLogger(__name__)
 
 
-def build_app() -> FastAPI:
-    logging.basicConfig(level=logging.INFO)
-    try:
-        settings = load_settings(os.environ)
-    except ConfigError as exc:
-        sys.exit(f"Kéo cannot start: {exc}")
+def open_ytmusic(*args, **kwargs):
+    """Late-imported wrapper so player mode never loads ytmusicapi/catalog."""
+    from keo.catalog import open_ytmusic as _open_ytmusic
+
+    return _open_ytmusic(*args, **kwargs)
+
+
+def _build_player_app(settings: Settings) -> FastAPI:
+    from keo.core.catalog_reader import CatalogReader
+    from keo.player.app import create_player_app
+    from keo.player.services import PlayerServices
+
+    db_path = settings.data_dir / "keo.db"
+    if not db_path.is_file():
+        sys.exit(f"Kéo cannot start: catalog database not found at {db_path}")
+    reader = CatalogReader(db_path)
+    services = PlayerServices(
+        token=settings.token,
+        catalog_reader=reader,
+        music_dir=settings.music_dir,
+        cover_cache_dir=settings.player_cache_dir,
+        disable_query_apikey=settings.disable_query_apikey,
+        mode="player",
+    )
+    log.info("Starting Kéo in player mode (read-only catalog)")
+    return create_player_app(services)
+
+
+def _build_manager_app(settings: Settings) -> FastAPI:
+    from keo.catalog import Catalog
+    from keo.config import DownloadConfig
+    from keo.cookies import CookieGate
+    from keo.deezer import Deezer
+    from keo.history import Scheduler
+    from keo.jobs import Worker
+    from keo.library import Library
+    from keo.notify import send_notification, trigger_media_refresh
+    from keo.system import setup_file_logging
+    from keo.web import ManagerServices, create_app
+
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     setup_file_logging(settings.data_dir)
     library = Library(settings.data_dir / "keo.db")
     library.requeue_running()
     spotdl = DownloadConfig(settings.spotdl)
     cookies = CookieGate()
-    services_ref: list[Services] = []
+    services_ref: list[ManagerServices] = []
 
     def _on_success(_job) -> None:
         if services_ref and services_ref[0].media_refresh_url:
@@ -65,7 +92,7 @@ def build_app() -> FastAPI:
         max_fallback_duration=settings.max_fallback_duration,
         on_success=_on_success, on_failure=_on_failure,
     )
-    services = Services(
+    services = ManagerServices(
         token=settings.token,
         catalog=catalog,
         library=library,
@@ -80,6 +107,7 @@ def build_app() -> FastAPI:
         timezone=settings.history_timezone,
         data_dir=settings.data_dir,
         music_dir=settings.music_dir,
+        mode=settings.mode,
         recycle_days=settings.recycle_days,
         notify_url=settings.notify_url,
         media_refresh_url=settings.media_refresh_url,
@@ -113,4 +141,16 @@ def build_app() -> FastAPI:
         scheduler.stop()
         worker.stop()
 
+    log.info("Starting Kéo in %s mode", settings.mode)
     return create_app(services, lifespan=lifespan)
+
+
+def build_app() -> FastAPI:
+    logging.basicConfig(level=logging.INFO)
+    try:
+        settings = load_settings(os.environ)
+    except ConfigError as exc:
+        sys.exit(f"Kéo cannot start: {exc}")
+    if settings.mode == "player":
+        return _build_player_app(settings)
+    return _build_manager_app(settings)

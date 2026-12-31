@@ -80,7 +80,7 @@ function connectEvents() {
 
 export function useSidebarState() {
   async function refreshSidebar(path: string) {
-    if (path === '/login' || path === '/setup') {
+    if (path === '/login' || path === '/setup' || path === '/player' || path.startsWith('/player/')) {
       disconnectEvents()
       return
     }

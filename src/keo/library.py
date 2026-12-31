@@ -18,6 +18,15 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from keo.core.catalog_reader import (
+    AUDIO_EXT,
+    AuthUser,
+    Song,
+    _row_to_auth_user,
+    _row_to_song,
+    inside_music,
+    list_audio,
+)
 from keo.match import (
     albums_match,
     artist_matches_song,
@@ -29,29 +38,6 @@ from keo.match import (
     titles_subsequence_match,
 )
 from keo.records import HistoryItem
-
-AUDIO_EXT = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav"}
-
-
-def list_audio(folder: Path) -> set[Path]:
-    if not folder.is_dir():
-        return set()
-    return {
-        path
-        for path in folder.rglob("*")
-        if path.is_file()
-        and path.suffix.lower() in AUDIO_EXT
-        and not any(part in {".recycle", ".tmp"} for part in path.relative_to(folder).parts)
-    }
-
-
-def inside_music(music: Path, candidate: Path) -> bool:
-    root = music.resolve()
-    try:
-        resolved = candidate.resolve()
-    except OSError:
-        return False
-    return resolved == root or root in resolved.parents
 
 
 SCHEMA = """
@@ -206,34 +192,6 @@ CREATE TABLE IF NOT EXISTS artist_covers (
 
 
 @dataclass(frozen=True)
-class Song:
-    id: int
-    video_id: str | None
-    artist_key: str
-    title_key: str
-    spotify_id: str | None
-    artist: str
-    title: str
-    audio_path: str | None = None
-    audio_mtime: float | None = None
-    audio_size: int | None = None
-    audio_card: str | None = None
-    audio_details: tuple[tuple[str, str], ...] = ()
-    has_cover: bool | None = None
-    album: str | None = None
-    deezer_album_id: str | None = None
-    cover_url: str | None = None
-    album_type: str | None = None
-    track_number: int | None = None
-    disc_number: int | None = None
-    year: str | None = None
-    genre: str | None = None
-    album_artist: str | None = None
-    file_state: str = "bookmarked"
-    tag_schema_version: int = 0
-
-
-@dataclass(frozen=True)
 class Job:
     id: int
     video_id: str
@@ -332,17 +290,6 @@ class ScheduledTask:
     last_summary: str = ""
 
 
-@dataclass(frozen=True)
-class AuthUser:
-    username: str
-    password_hash: str
-    salt: str
-    api_key: str
-    api_key_rotated: bool
-    updated_at: str
-    session_secret: str = ""
-
-
 class SetupAlreadyCompleteError(Exception):
     """Raised when initial user setup is attempted after credentials are already set."""
 
@@ -386,56 +333,6 @@ def _artist_in_filename(artist: str, audio_path: str) -> bool:
 
 
 LATEST_VERSION = 25
-
-
-def _row_to_song(row: sqlite3.Row) -> Song:
-    raw_details = row["audio_details"]
-    details: tuple[tuple[str, str], ...] = ()
-    if raw_details:
-        try:
-            details = tuple((str(k), str(v)) for k, v in json.loads(raw_details))
-        except (ValueError, TypeError):
-            details = ()
-    raw_cover = row["has_cover"]
-    keys = row.keys()
-    return Song(
-        id=row["id"],
-        video_id=row["video_id"],
-        artist_key=row["artist_key"],
-        title_key=row["title_key"],
-        spotify_id=row["spotify_id"],
-        artist=row["artist"],
-        title=row["title"],
-        audio_path=row["audio_path"],
-        audio_mtime=row["audio_mtime"],
-        audio_size=row["audio_size"],
-        audio_card=row["audio_card"],
-        audio_details=details,
-        has_cover=None if raw_cover is None else bool(raw_cover),
-        album=row["album"],
-        deezer_album_id=row["deezer_album_id"],
-        cover_url=row["cover_url"],
-        album_type=row["album_type"],
-        track_number=row["track_number"] if "track_number" in keys else None,
-        disc_number=row["disc_number"] if "disc_number" in keys else None,
-        year=row["year"] if "year" in keys else None,
-        genre=row["genre"] if "genre" in keys else None,
-        album_artist=row["album_artist"] if "album_artist" in keys else None,
-        file_state=row["file_state"] if "file_state" in keys else "bookmarked",
-        tag_schema_version=int(row["tag_schema_version"]) if "tag_schema_version" in keys and row["tag_schema_version"] is not None else 0,
-    )
-
-
-def _row_to_auth_user(row: sqlite3.Row) -> AuthUser:
-    return AuthUser(
-        username=row["username"],
-        password_hash=row["password_hash"],
-        salt=row["salt"],
-        api_key=row["api_key"],
-        api_key_rotated=bool(row["api_key_rotated"]),
-        updated_at=row["updated_at"],
-        session_secret=row["session_secret"],
-    )
 
 
 class Library:

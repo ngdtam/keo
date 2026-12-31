@@ -45,7 +45,9 @@ from keo.system import (
     run_health_checks,
     run_health_checks_structured,
 )
-from keo.youtube_dl import fetch_lrclib_lyrics, read_audio_duration, read_lyrics, save_lyrics
+from keo.core.media_read import read_audio_duration, read_lyrics
+from keo.player.routes_media import _resolve_song_audio_path
+from keo.youtube_dl import fetch_lrclib_lyrics, save_lyrics
 from keo.web.auth import (
     COOKIE_MAX_AGE,
     COOKIE_NAME,
@@ -66,10 +68,7 @@ from keo.web.routes_library import (
     _plan_organize,
     _redownload_missing,
     _rescan_library,
-    _resolve_song_audio_path,
     _restore_trash_item,
-    _song_cover_response,
-    _song_stream_response,
     _song_view,
     _upgrade_all,
 )
@@ -590,11 +589,6 @@ def api_library_trash_delete(request: Request, name: str):
     return {"ok": True}
 
 
-@router.get("/api/library/{kind}/{ident}/cover", **API, tags=["Library"])
-def api_library_cover(request: Request, kind: str, ident: str):
-    return _song_cover_response(get_services(request), kind, ident, request=request)
-
-
 @router.get("/api/library/duplicates", **API, tags=["Library"])
 def api_library_duplicates(request: Request):
     groups = _find_duplicates(get_services(request))
@@ -603,11 +597,6 @@ def api_library_duplicates(request: Request):
         "group_count": len(groups),
         "extra_count": sum(g["count"] - 1 for g in groups),
     }
-
-
-@router.get("/api/library/{kind}/{ident}/stream", **API, tags=["Library"])
-def api_library_stream(request: Request, kind: str, ident: str):
-    return _song_stream_response(get_services(request), kind, ident)
 
 
 @router.get("/api/library/{kind}/{ident}", **API, tags=["Library"])

@@ -1,4 +1,4 @@
 from keo.web.app import create_app
-from keo.web.deps import Services
+from keo.web.deps import ManagerServices, Services
 
-__all__ = ["Services", "create_app"]
+__all__ = ["ManagerServices", "Services", "create_app"]

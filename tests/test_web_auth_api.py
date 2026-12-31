@@ -412,10 +412,10 @@ def test_external_api_cover_library_trash_review_and_tasks(client, library, tmp_
     library.set_audio_path("sp1", str(audio_file))
 
     assert client.get("/api/library/spotify/sp1/cover").status_code == 401
-    monkeypatch.setattr("keo.web.routes_library.cover_bytes", lambda path: None)
+    monkeypatch.setattr("keo.player.routes_media.cover_bytes", lambda path: None)
     assert client.get(f"/api/library/spotify/sp1/cover?apikey={api_key}").status_code == 404
     monkeypatch.setattr(
-        "keo.web.routes_library.cover_bytes",
+        "keo.player.routes_media.cover_bytes",
         lambda path: (b"jpeg_data", "image/jpeg"),
     )
     cover = client.get(f"/api/library/spotify/sp1/cover?apikey={api_key}")
