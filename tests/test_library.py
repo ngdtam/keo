@@ -646,20 +646,20 @@ def test_migrate_v16_to_v17_deduplicates_and_restores_album(tmp_path):
     conn = sqlite3.connect(db)
     conn.executescript(SCHEMA)
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
-        " VALUES (1, 'yt1', 'soobin', 'giá như', 'bật nó lên', 'SOOBIN', 'giá như', 'BẬT NÓ LÊN', 'rg847', 5, '/music/1.m4a')"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path, track_uuid)"
+        " VALUES (1, 'yt1', 'soobin', 'giá như', 'bật nó lên', 'SOOBIN', 'giá như', 'BẬT NÓ LÊN', 'rg847', 5, '/music/1.m4a', 'u-v16-1')"
     )
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
-        " VALUES (2, 'dz:82', 'soobin', 'heyyy', 'bật nó lên', 'SOOBIN', 'Heyyy', 'Heyyy', 'rg847', 1, '/music/2.m4a')"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path, track_uuid)"
+        " VALUES (2, 'dz:82', 'soobin', 'heyyy', 'bật nó lên', 'SOOBIN', 'Heyyy', 'Heyyy', 'rg847', 1, '/music/2.m4a', 'u-v16-2')"
     )
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
-        " VALUES (3, 'dz:77', 'soobin', 'intro', 'bật nó lên', 'SOOBIN', 'Intro', 'BẬT NÓ LÊN', 'rg847', 1, '/music/3.m4a')"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path, track_uuid)"
+        " VALUES (3, 'dz:77', 'soobin', 'intro', 'bật nó lên', 'SOOBIN', 'Intro', 'BẬT NÓ LÊN', 'rg847', 1, '/music/3.m4a', 'u-v16-3')"
     )
     conn.execute(
-        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path)"
-        " VALUES (4, 'dz:428', 'soobin', 'giá như', 'heyyy', 'SOOBIN', 'giá như', 'Heyyy', 'rg847', 5, NULL)"
+        "INSERT INTO songs (id, video_id, artist_key, title_key, album_key, artist, title, album, deezer_album_id, track_number, audio_path, track_uuid)"
+        " VALUES (4, 'dz:428', 'soobin', 'giá như', 'heyyy', 'SOOBIN', 'giá như', 'Heyyy', 'rg847', 5, NULL, 'u-v16-4')"
     )
     conn.execute(
         "INSERT INTO songs_fts(rowid, artist, title, album) VALUES"
@@ -737,8 +737,8 @@ def test_migrate_v17_to_v18_backfills_file_state_indexes_and_fts_triggers(tmp_pa
     # FTS5 triggers keep songs_fts in sync even on direct SQL writes
     with lib._db:
         lib._db.execute(
-            "INSERT INTO songs (video_id, artist_key, title_key, album_key, artist, title, album)"
-            " VALUES ('v_trig', 'd', 'trigger song', '', 'D', 'Trigger Song', 'TrigAlbum')"
+            "INSERT INTO songs (video_id, artist_key, title_key, album_key, artist, title, album, track_uuid)"
+            " VALUES ('v_trig', 'd', 'trigger song', '', 'D', 'Trigger Song', 'TrigAlbum', 'u-v17-trig')"
         )
     assert lib.search_song_ids("TrigAlbum")
     with lib._db:

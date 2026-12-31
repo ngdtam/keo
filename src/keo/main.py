@@ -59,7 +59,7 @@ def _build_manager_app(settings: Settings) -> FastAPI:
 
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     setup_file_logging(settings.data_dir)
-    library = Library(settings.data_dir / "keo.db")
+    library = Library(settings.data_dir / "keo.db", music_dir=settings.music_dir)
     library.requeue_running()
     spotdl = DownloadConfig(settings.spotdl)
     cookies = CookieGate()

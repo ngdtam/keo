@@ -13,6 +13,7 @@ from typing import Any
 
 from keo.config import DownloadConfig, cookie_ready
 from keo.cookies import CookieGate, settings_are_premium
+from keo.core.catalog_reader import resolve_audio_path
 from keo.core.media_read import read_audio_duration
 from keo.deezer import _deezer_artist_matches, match_deezer_track
 from keo.library import Job, Library
@@ -421,6 +422,21 @@ class Worker:
         target_video_id = self._resolve_youtube_video_id(
             job, artist=dl_artist, title=dl_title, allow_swap=allow_swap
         )
+        # Guard against duplicate jobs for a video_id that is already downloaded on disk.
+        for check_vid in dict.fromkeys(v for v in (job.video_id, target_video_id) if v):
+            already = self._library.find_alive_on_disk_by_video_or_external(check_vid)
+            if already is None:
+                continue
+            if self._music is not None:
+                on_disk_path = resolve_audio_path(
+                    self._music, already.audio_rel_path, already.audio_path
+                )
+                if on_disk_path is None:
+                    continue
+            self._reset_backoff()
+            self._library.finish(job.id, ok=True)
+            self._library.record_event(f"{job.artist} - {job.title}", "skipped", "already on disk")
+            return
         kwargs = {}
         if self._youtube_runner is not None:
             kwargs["runner"] = self._youtube_runner

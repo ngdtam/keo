@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, Response
 
 from keo.audio_info import cover_bytes
 from keo.core.auth import get_services, require_api, require_page
-from keo.core.catalog_reader import Song, inside_music
+from keo.core.catalog_reader import Song, inside_music, resolve_audio_path
 
 router = APIRouter(tags=["Library"])
 
@@ -85,13 +85,12 @@ def _resolve_song_audio_path(services, kind: str, ident: str) -> tuple[Song | No
     if not jobs and song is None:
         raise HTTPException(status_code=404, detail="Unknown song")
     music = services.music_dir
-    raw = song.audio_path if song is not None else reader.audio_path(ident)
-    if not raw or music is None:
+    if music is None:
         return song, None
-    path = Path(raw)
-    if inside_music(music, path) and path.is_file():
-        return song, path
-    return song, None
+    if song is not None:
+        return song, resolve_audio_path(music, song.audio_rel_path, song.audio_path)
+    raw = reader.audio_path(ident)
+    return song, resolve_audio_path(music, None, raw)
 
 
 def _song_stream_response(services, kind: str, ident: str) -> FileResponse:

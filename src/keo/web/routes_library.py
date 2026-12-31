@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError, synthetic_dz_id
+from keo.core.catalog_reader import resolve_audio_path
 from keo.library import Job, Song, inside_music
 from keo.match import Name, albums_match, artists_overlap, clean_title, edition_flags, fold_diacritics, is_close, normalize, title_variants
 from keo.recycle import (
@@ -88,23 +89,23 @@ def _known_file(
     music_root: Path | None = None,
 ) -> Path | None:
     music = services.music_dir
-    raw = song.audio_path if song is not None else services.library.audio_path(ident)
-    if not raw or music is None:
+    if music is None:
         return None
-    path = Path(raw)
-    if (
-        not verify_disk
-        and song is not None
-        and song.has_cover is not None
-        and song.audio_size is not None
-    ):
-        root = music_root if music_root is not None else music.resolve()
-        if path.is_relative_to(root) or path.is_relative_to(music):
-            return path
-        return None
-    if inside_music(music, path) and path.is_file():
-        return path
-    return None
+    if song is not None:
+        fast_check = (
+            not verify_disk
+            and song.has_cover is not None
+            and song.audio_size is not None
+        )
+        return resolve_audio_path(
+            music,
+            song.audio_rel_path,
+            song.audio_path,
+            verify_disk=not fast_check,
+            music_root=music_root,
+        )
+    raw = services.library.audio_path(ident)
+    return resolve_audio_path(music, None, raw, verify_disk=verify_disk, music_root=music_root)
 
 
 def _row(
@@ -164,6 +165,7 @@ def _row(
         can_delete=True, ident=ident, cover=cover, kind=kind,
         spotify_id=spotify_id, video_id=video_id,
         song_id=song.id if song is not None else None,
+        track_uuid=song.track_uuid if song is not None else "",
         quality=quality, details=details,
     )
 

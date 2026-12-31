@@ -41,6 +41,106 @@ def inside_music(music: Path, candidate: Path) -> bool:
     return resolved == root or root in resolved.parents
 
 
+def derive_audio_rel_path(audio_path: str | None, music_dir: Path | None = None) -> str | None:
+    """Convert an absolute/legacy audio_path into a POSIX path relative to music_dir."""
+    if not audio_path:
+        return None
+    raw = str(audio_path).strip().replace("\\", "/")
+    if not raw:
+        return None
+    low = raw.casefold()
+    rel: str | None = None
+
+    if music_dir is not None:
+        for base in (music_dir, music_dir.resolve()):
+            prefix = base.as_posix().rstrip("/") + "/"
+            if low.startswith(prefix.casefold()):
+                rel = raw[len(prefix):]
+                break
+
+    if rel is None:
+        if low.startswith("/music/"):
+            rel = raw[7:]
+        elif low.startswith("music/"):
+            rel = raw[6:]
+        elif not raw.startswith("/") and not (len(raw) >= 2 and raw[1] == ":"):
+            rel = raw
+
+    if rel is None:
+        return None
+    rel = rel.lstrip("/")
+    parts = [p for p in rel.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def resolve_audio_path(
+    music_dir: Path | None,
+    audio_rel_path: str | None,
+    audio_path: str | None,
+    *,
+    verify_disk: bool = True,
+    music_root: Path | None = None,
+) -> Path | None:
+    """Resolve a song's path on disk, preferring audio_rel_path joined with music_dir."""
+    if music_dir is None:
+        return None
+    root = music_root if music_root is not None else music_dir.resolve()
+    candidates: list[Path] = []
+    if audio_rel_path:
+        rel = audio_rel_path.replace("\\", "/").lstrip("/")
+        if rel and ".." not in rel.split("/"):
+            candidates.append(music_dir / rel)
+    if audio_path:
+        candidates.append(Path(audio_path))
+
+    for path in candidates:
+        if not verify_disk:
+            if path.is_relative_to(root) or path.is_relative_to(music_dir):
+                return path
+            continue
+        if inside_music(music_dir, path) and path.is_file():
+            return path
+    return None
+
+
+def external_id_for_video_id(video_id: str) -> tuple[str, str]:
+    """Return ``(provider, external_id)`` preserving full ``dz:`` synthetic IDs."""
+    if video_id.startswith("dz:"):
+        return ("deezer", video_id)
+    return ("youtube", video_id)
+
+
+def resolve_track_uuid(
+    db: sqlite3.Connection,
+    track_uuid: str,
+    *,
+    max_hops: int = 16,
+) -> str:
+    """Follow ``track_aliases`` chain to the canonical track_uuid with cycle protection."""
+    current = (track_uuid or "").strip()
+    if not current:
+        return ""
+    visited: set[str] = {current}
+    for _ in range(max_hops):
+        try:
+            row = db.execute(
+                "SELECT canonical_track_uuid FROM track_aliases WHERE old_track_uuid = ?",
+                (current,),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return current
+        if row is None:
+            return current
+        nxt = str(row[0] or "").strip()
+        if not nxt or nxt in visited:
+            return current
+        visited.add(nxt)
+        current = nxt
+    return current
+
+
 @dataclass(frozen=True)
 class Song:
     id: int
@@ -67,6 +167,9 @@ class Song:
     album_artist: str | None = None
     file_state: str = "bookmarked"
     tag_schema_version: int = 0
+    track_uuid: str = ""
+    deleted_at: str | None = None
+    audio_rel_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +222,9 @@ def _row_to_song(row: sqlite3.Row) -> Song:
             if "tag_schema_version" in keys and row["tag_schema_version"] is not None
             else 0
         ),
+        track_uuid=str(row["track_uuid"] or "") if "track_uuid" in keys else "",
+        deleted_at=row["deleted_at"] if "deleted_at" in keys else None,
+        audio_rel_path=row["audio_rel_path"] if "audio_rel_path" in keys else None,
     )
 
 
@@ -157,10 +263,31 @@ class CatalogReader:
         with self._lock:
             self._db.close()
 
+    def resolve_track_uuid(self, track_uuid: str) -> str:
+        with self._lock:
+            return resolve_track_uuid(self._db, track_uuid)
+
+    def get_song_by_uuid(self, track_uuid: str) -> Song | None:
+        with self._lock:
+            canonical = resolve_track_uuid(self._db, track_uuid)
+            if not canonical:
+                return None
+            try:
+                row = self._db.execute(
+                    "SELECT * FROM songs WHERE track_uuid = ? AND deleted_at IS NULL",
+                    (canonical,),
+                ).fetchone()
+            except sqlite3.OperationalError:
+                return None
+        return _row_to_song(row) if row is not None else None
+
     def get_song(self, song_id: int) -> Song | None:
         with self._lock:
             try:
-                row = self._db.execute("SELECT * FROM songs WHERE id = ?", (song_id,)).fetchone()
+                row = self._db.execute(
+                    "SELECT * FROM songs WHERE id = ? AND deleted_at IS NULL",
+                    (song_id,),
+                ).fetchone()
             except sqlite3.OperationalError:
                 return None
         return _row_to_song(row) if row is not None else None
@@ -170,11 +297,13 @@ class CatalogReader:
             try:
                 if kind == "spotify":
                     row = self._db.execute(
-                        "SELECT * FROM songs WHERE spotify_id = ?", (ident,)
+                        "SELECT * FROM songs WHERE spotify_id = ? AND deleted_at IS NULL",
+                        (ident,),
                     ).fetchone()
                 elif kind == "video":
                     row = self._db.execute(
-                        "SELECT * FROM songs WHERE video_id = ?", (ident,)
+                        "SELECT * FROM songs WHERE video_id = ? AND deleted_at IS NULL",
+                        (ident,),
                     ).fetchone()
                 elif kind == "song":
                     try:
@@ -182,7 +311,16 @@ class CatalogReader:
                     except ValueError:
                         return None
                     row = self._db.execute(
-                        "SELECT * FROM songs WHERE id = ?", (song_id,)
+                        "SELECT * FROM songs WHERE id = ? AND deleted_at IS NULL",
+                        (song_id,),
+                    ).fetchone()
+                elif kind == "uuid":
+                    canonical = resolve_track_uuid(self._db, ident)
+                    if not canonical:
+                        return None
+                    row = self._db.execute(
+                        "SELECT * FROM songs WHERE track_uuid = ? AND deleted_at IS NULL",
+                        (canonical,),
                     ).fetchone()
                 else:
                     row = None
@@ -193,7 +331,9 @@ class CatalogReader:
     def list_songs(self) -> list[Song]:
         with self._lock:
             try:
-                rows = self._db.execute("SELECT * FROM songs ORDER BY id DESC").fetchall()
+                rows = self._db.execute(
+                    "SELECT * FROM songs WHERE deleted_at IS NULL ORDER BY id DESC"
+                ).fetchall()
             except sqlite3.OperationalError:
                 return []
         return [_row_to_song(row) for row in rows]
@@ -202,7 +342,7 @@ class CatalogReader:
         with self._lock:
             try:
                 row = self._db.execute(
-                    "SELECT audio_path FROM songs WHERE spotify_id = ? OR video_id = ?",
+                    "SELECT audio_path FROM songs WHERE (spotify_id = ? OR video_id = ?) AND deleted_at IS NULL",
                     (identifier, identifier),
                 ).fetchone()
             except sqlite3.OperationalError:

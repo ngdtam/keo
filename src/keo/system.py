@@ -94,6 +94,101 @@ def backup_data(
     return dest
 
 
+def _db_table_counts(con: sqlite3.Connection) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for table in ("songs", "jobs", "review", "track_external_ids", "track_aliases"):
+        exists = con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (table,),
+        ).fetchone()
+        if exists:
+            counts[table] = int(con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+    return counts
+
+
+def backup_catalog_db(
+    src_db: Path,
+    dest_dir: Path,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Create a timestamped SQLite backup via the online backup API and verify integrity."""
+    if not src_db.is_file():
+        raise FileNotFoundError(src_db)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d-%H%M%S")
+    src_uri = f"file:{src_db.resolve().as_posix()}?mode=ro"
+    src_con = sqlite3.connect(src_uri, uri=True)
+    try:
+        src_con.execute("PRAGMA query_only = ON")
+        user_version = int(src_con.execute("PRAGMA user_version").fetchone()[0])
+        src_counts = _db_table_counts(src_con)
+        out_path = dest_dir / f"keo-v{user_version}-{stamp}.db"
+        counter = 1
+        while out_path.exists():
+            out_path = dest_dir / f"keo-v{user_version}-{stamp}-{counter}.db"
+            counter += 1
+        dst_con = sqlite3.connect(out_path)
+        try:
+            src_con.backup(dst_con)
+            integrity = [r[0] for r in dst_con.execute("PRAGMA integrity_check").fetchall()]
+            dst_counts = _db_table_counts(dst_con)
+        finally:
+            dst_con.close()
+    finally:
+        src_con.close()
+    if integrity != ["ok"]:
+        raise RuntimeError(f"Backup integrity check failed: {integrity}")
+    if src_counts != dst_counts:
+        raise RuntimeError(f"Backup row count mismatch: src={src_counts} dst={dst_counts}")
+    return {
+        "path": out_path,
+        "user_version": user_version,
+        "integrity": integrity,
+        "counts": dst_counts,
+    }
+
+
+def restore_catalog_db(backup_db: Path, target_db: Path) -> dict[str, Any]:
+    """Validate a backup DB and restore it into target_db using the SQLite backup API."""
+    if not backup_db.is_file():
+        raise FileNotFoundError(backup_db)
+    src_uri = f"file:{backup_db.resolve().as_posix()}?mode=ro"
+    src_con = sqlite3.connect(src_uri, uri=True)
+    try:
+        integrity = [r[0] for r in src_con.execute("PRAGMA integrity_check").fetchall()]
+        if integrity != ["ok"]:
+            raise RuntimeError(f"Backup failed integrity check: {integrity}")
+        src_version = int(src_con.execute("PRAGMA user_version").fetchone()[0])
+        src_counts = _db_table_counts(src_con)
+        target_db.parent.mkdir(parents=True, exist_ok=True)
+        for sidecar in (Path(f"{target_db}-wal"), Path(f"{target_db}-shm")):
+            if sidecar.exists() and not target_db.exists():
+                sidecar.unlink(missing_ok=True)
+        dst_con = sqlite3.connect(target_db)
+        try:
+            src_con.backup(dst_con)
+            dst_integrity = [r[0] for r in dst_con.execute("PRAGMA integrity_check").fetchall()]
+            dst_version = int(dst_con.execute("PRAGMA user_version").fetchone()[0])
+            dst_counts = _db_table_counts(dst_con)
+        finally:
+            dst_con.close()
+    finally:
+        src_con.close()
+    if dst_integrity != ["ok"]:
+        raise RuntimeError(f"Restored DB failed integrity check: {dst_integrity}")
+    if dst_counts != src_counts or dst_version != src_version:
+        raise RuntimeError(
+            f"Restored DB mismatch: version {dst_version}!={src_version} counts {dst_counts}!={src_counts}"
+        )
+    return {
+        "path": target_db,
+        "user_version": dst_version,
+        "integrity": dst_integrity,
+        "counts": dst_counts,
+    }
+
+
 def backup_zip(
     data_dir: Path,
     config_path: Path | None = None,
