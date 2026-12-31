@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import type { NavigationMenuItem } from '@nuxt/ui'
 import { apiGet, apiPostForm, apiPostJson } from '../api'
+import StatusDot, { type StatusTone } from '../components/StatusDot.vue'
 
 interface SettingChoice {
   name: string
@@ -47,27 +47,6 @@ const activeSection = computed<SettingsSection>(() => {
   return 'general'
 })
 
-const settingsNav = computed<NavigationMenuItem[][]>(() => [
-  [
-    {
-      label: 'General',
-      icon: 'i-material-symbols:tune-rounded',
-      to: '/settings/general',
-      active: route.path === '/settings' || route.path === '/settings/general',
-    },
-    {
-      label: 'Connections',
-      icon: 'i-material-symbols:cable-rounded',
-      to: '/settings/connections',
-    },
-    {
-      label: 'Security',
-      icon: 'i-material-symbols:shield-lock-outline-rounded',
-      to: '/settings/security',
-    },
-  ],
-])
-
 const data = ref<SettingsResponse | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -98,6 +77,30 @@ const recycleGroup = computed(() =>
 
 function isVbrBitrateChoice(choice: SettingChoice): boolean {
   return choice.name === 'bitrate' && /^[0-9]$/.test(choice.value)
+}
+
+function isOffChoice(choice: SettingChoice): boolean {
+  return choice.value === 'false' || choice.label.trim().toLowerCase() === 'off'
+}
+
+function cookieStatusTone(line: string): StatusTone {
+  if (line === 'Premium' || line === 'Cookie file found') return 'success'
+  if (line === 'Cookies expired' || line === 'Cookie check failed') return 'error'
+  if (line === 'Cookie file missing' || line === 'Account is not Premium') return 'warning'
+  return 'neutral'
+}
+
+const settingHelp: Record<string, string> = {
+  format: 'Audio format for saved tracks. Opus and M4A need a YouTube Premium cookie for higher quality.',
+  bitrate: 'Target audio bitrate. Auto picks the best stream; Disable keeps the original YouTube stream without re-encoding.',
+  restrict: 'Limits characters in saved file names. Strict uses ASCII only, which avoids problems on Windows and NAS drives.',
+  sponsor_block: 'Cuts non-music parts like intros, outros, and sponsor reads using SponsorBlock.',
+  generate_lrc: 'Saves a matching .lrc lyrics file from LRCLIB next to each downloaded track.',
+  skip_album_art: 'Leaves cover art out of the audio file tags to save disk space.',
+  replay_gain: 'Writes loudness tags so music players keep volume steady across tracks and albums.',
+  charts_country: 'Country used on the Charts page. Global shows worldwide YouTube Music charts.',
+  output_template: 'Folder and file path layout inside your music folder. Use Preview rename to check before moving existing files.',
+  recycle_days: 'Days deleted tracks stay in Trash before automatic cleanup. Pick Never to keep them until you empty Trash.',
 }
 
 function showError(err: unknown, fallback: string) {
@@ -322,14 +325,6 @@ onMounted(loadSettings)
   <UDashboardPanel id="settings">
     <template #header>
       <UDashboardNavbar title="Settings" :ui="{ right: 'gap-3' }" />
-
-      <UDashboardToolbar>
-        <UNavigationMenu
-          :items="settingsNav"
-          highlight
-          class="-mx-1 flex-1"
-        />
-      </UDashboardToolbar>
     </template>
 
     <template #body>
@@ -370,15 +365,27 @@ onMounted(loadSettings)
                   class="py-3.5 first:pt-0 last:pb-0 flex flex-col gap-3"
                   :class="group.choices[0]?.name === 'bitrate' ? '' : 'sm:flex-row sm:items-center justify-between'"
                 >
-                  <span class="text-sm font-medium text-highlighted">{{ group.title }}</span>
+                  <UTooltip
+                    v-if="settingHelp[group.choices[0]?.name ?? '']"
+                    :text="settingHelp[group.choices[0]?.name ?? '']"
+                  >
+                    <span
+                      tabindex="0"
+                      class="text-sm font-medium text-highlighted cursor-help underline decoration-dotted decoration-muted/60 underline-offset-4 self-start sm:self-auto"
+                    >
+                      {{ group.title }}
+                    </span>
+                  </UTooltip>
+                  <span v-else class="text-sm font-medium text-highlighted">{{ group.title }}</span>
                   <div v-if="group.choices[0]?.name === 'bitrate'" class="flex flex-col gap-3">
                     <div class="flex flex-col gap-1.5">
                       <span class="text-xs font-medium text-muted">Presets</span>
-                      <UFieldGroup class="flex-wrap">
+                      <div class="flex flex-wrap gap-1.5">
                         <UButton
                           v-for="choice in group.choices.filter((c) => !isVbrBitrateChoice(c))"
                           :key="`${choice.name}:${choice.value}`"
                           size="sm"
+                          class="px-2.5"
                           :color="choice.selected ? 'primary' : 'neutral'"
                           :variant="choice.selected ? 'solid' : 'outline'"
                           :disabled="choice.disabled || !data.config_writable || busy !== ''"
@@ -393,7 +400,7 @@ onMounted(loadSettings)
                         >
                           {{ choice.label }}
                         </UButton>
-                      </UFieldGroup>
+                      </div>
                     </div>
                     <div class="flex flex-col gap-1.5">
                       <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -404,7 +411,7 @@ onMounted(loadSettings)
                         <UButton
                           v-for="choice in group.choices.filter(isVbrBitrateChoice)"
                           :key="`${choice.name}:${choice.value}`"
-                          size="sm"
+                          size="md"
                           :color="choice.selected ? 'primary' : 'neutral'"
                           :variant="choice.selected ? 'solid' : 'outline'"
                           :disabled="choice.disabled || !data.config_writable || busy !== ''"
@@ -426,9 +433,10 @@ onMounted(loadSettings)
                     <UButton
                       v-for="choice in group.choices"
                       :key="`${choice.name}:${choice.value}`"
-                      size="sm"
-                      :color="choice.selected ? 'primary' : 'neutral'"
-                      :variant="choice.selected ? 'solid' : 'outline'"
+                      size="md"
+                      :color="choice.selected ? (isOffChoice(choice) ? 'neutral' : 'primary') : 'neutral'"
+                      :variant="choice.selected ? (isOffChoice(choice) ? 'subtle' : 'solid') : 'outline'"
+                      :class="choice.selected && isOffChoice(choice) ? 'bg-stone-200/80 dark:bg-stone-700/80 text-highlighted font-medium' : ''"
                       :disabled="choice.disabled || !data.config_writable || busy !== ''"
                       @click="
                         runAction(
@@ -453,9 +461,18 @@ onMounted(loadSettings)
 
               <form class="flex flex-col gap-3" @submit.prevent="saveOutputTemplate">
                 <UFormField
-                  label="Output template"
                   help="Tokens: {album-artist}, {album}, {artist}, {artists}, {track-number}, {disc-number}, {title}, {output-ext}"
                 >
+                  <template #label>
+                    <UTooltip :text="settingHelp.output_template">
+                      <span
+                        tabindex="0"
+                        class="cursor-help underline decoration-dotted decoration-muted/60 underline-offset-4"
+                      >
+                        Output template
+                      </span>
+                    </UTooltip>
+                  </template>
                   <UInput
                     v-model="outputTemplate"
                     placeholder="{album-artist}/{album}/{track-number} - {title}.{output-ext}"
@@ -467,7 +484,7 @@ onMounted(loadSettings)
                 <div class="flex flex-wrap items-center gap-2">
                   <UButton
                     type="submit"
-                    size="sm"
+                    size="md"
                     color="primary"
                     :loading="busy === 'output_template'"
                     :disabled="!data.config_writable || busy !== '' || !outputTemplate.trim() || outputTemplate.trim() === data.output_template"
@@ -476,7 +493,7 @@ onMounted(loadSettings)
                   </UButton>
                   <UButton
                     type="button"
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     :disabled="!data.config_writable || busy !== '' || data.output_template === data.default_output_template"
@@ -486,7 +503,7 @@ onMounted(loadSettings)
                   </UButton>
                   <UButton
                     to="/library/organize/preview"
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="ghost"
                   >
@@ -503,14 +520,21 @@ onMounted(loadSettings)
 
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <p class="text-sm font-medium text-highlighted">{{ recycleGroup.title }}</p>
-                  <p class="text-xs text-muted">Soft-deleted tracks remain recoverable until purged.</p>
+                  <UTooltip :text="settingHelp.recycle_days">
+                    <span
+                      tabindex="0"
+                      class="inline-block text-sm font-medium text-highlighted cursor-help underline decoration-dotted decoration-muted/60 underline-offset-4"
+                    >
+                      {{ recycleGroup.title }}
+                    </span>
+                  </UTooltip>
+                  <p class="text-xs text-muted">Deleted tracks can be restored until cleanup runs.</p>
                 </div>
                 <UFieldGroup class="flex-wrap">
                   <UButton
                     v-for="choice in recycleGroup.choices"
                     :key="choice.value"
-                    size="sm"
+                    size="md"
                     :color="choice.selected ? 'primary' : 'neutral'"
                     :variant="choice.selected ? 'solid' : 'outline'"
                     :disabled="choice.disabled || !data.config_writable || busy !== ''"
@@ -572,11 +596,31 @@ onMounted(loadSettings)
                   :description="data.backoff_line"
                 />
 
-                <p class="text-sm text-muted">{{ data.cookie_line }}</p>
+                <div v-if="data.cookie_line === 'Premium'" class="flex flex-wrap items-center gap-2.5">
+                  <StatusDot tone="success" label="Connected" />
+                  <span class="inline-flex items-center gap-1 font-track text-[15px] leading-none tracking-tight text-highlighted" aria-label="YouTube Premium">
+                    <svg viewBox="0 0 24 24" class="size-4 shrink-0 fill-[#FF0000]" aria-hidden="true">
+                      <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81ZM9.98 15.02V8.98L15.22 12l-5.24 3.02Z" />
+                    </svg>
+                    <span>Premium</span>
+                  </span>
+                </div>
+                <StatusDot
+                  v-else
+                  :tone="cookieStatusTone(data.cookie_line)"
+                  :label="data.cookie_line"
+                />
 
                 <div class="text-xs text-muted leading-relaxed space-y-1">
                   <p>
-                    Upload a Netscape <code>cookies.txt</code> exported while signed in to <code>music.youtube.com</code> to connect both YouTube Music and Premium downloads.
+                    Upload a Netscape <code>cookies.txt</code> exported while signed in to <code>music.youtube.com</code> to connect both YouTube Music and
+                    <span class="inline-flex items-center gap-1 align-middle font-track text-[13px] leading-none tracking-tight text-highlighted mx-0.5">
+                      <svg viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-[#FF0000]" aria-hidden="true">
+                        <path d="M21.58 7.19a2.75 2.75 0 0 0-1.94-1.95C17.93 4.78 12 4.78 12 4.78s-5.93 0-7.64.46A2.75 2.75 0 0 0 2.42 7.2 28.6 28.6 0 0 0 1.96 12a28.6 28.6 0 0 0 .46 4.81 2.75 2.75 0 0 0 1.94 1.95c1.71.46 7.64.46 7.64.46s5.93 0 7.64-.46a2.75 2.75 0 0 0 1.94-1.95A28.6 28.6 0 0 0 22.04 12a28.6 28.6 0 0 0-.46-4.81ZM9.98 15.02V8.98L15.22 12l-5.24 3.02Z" />
+                      </svg>
+                      <span>Premium</span>
+                    </span>
+                    downloads.
                   </p>
                   <p>
                     Tip: export from a fresh incognito window and close it so cookies last longer.
@@ -588,7 +632,7 @@ onMounted(loadSettings)
                     v-model="cookieFile"
                     variant="area"
                     layout="list"
-                    size="md"
+                    size="lg"
                     color="neutral"
                     accept=".txt,text/plain"
                     label="Select cookies.txt"
@@ -599,7 +643,7 @@ onMounted(loadSettings)
                   <div class="flex flex-wrap items-center gap-2">
                     <UButton
                       type="submit"
-                      size="sm"
+                      size="md"
                       color="primary"
                       variant="solid"
                       :disabled="!cookieFile || !data.config_writable"
@@ -609,7 +653,7 @@ onMounted(loadSettings)
                     </UButton>
                     <UButton
                       type="button"
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="outline"
                       :loading="busy === 'cookie-check'"
@@ -620,7 +664,7 @@ onMounted(loadSettings)
                     <UButton
                       v-if="data.cookie_line !== 'Cookie file missing'"
                       type="button"
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="outline"
                       :loading="busy === 'ytm-auth'"
@@ -636,7 +680,7 @@ onMounted(loadSettings)
                   <div>
                     <UButton
                       type="button"
-                      size="sm"
+                      size="md"
                       color="neutral"
                       variant="outline"
                       :aria-expanded="showYtmForm"
@@ -654,7 +698,7 @@ onMounted(loadSettings)
                     <UFieldGroup>
                       <UButton
                         type="button"
-                        size="sm"
+                        size="md"
                         :color="ytmMode === 'headers' ? 'primary' : 'neutral'"
                         :variant="ytmMode === 'headers' ? 'solid' : 'outline'"
                         @click="ytmMode = 'headers'"
@@ -663,7 +707,7 @@ onMounted(loadSettings)
                       </UButton>
                       <UButton
                         type="button"
-                        size="sm"
+                        size="md"
                         :color="ytmMode === 'file' ? 'primary' : 'neutral'"
                         :variant="ytmMode === 'file' ? 'solid' : 'outline'"
                         @click="ytmMode = 'file'"
@@ -690,7 +734,7 @@ onMounted(loadSettings)
                         v-model="ytmAuthFile"
                         variant="area"
                         layout="list"
-                        size="md"
+                        size="lg"
                         color="neutral"
                         accept=".json,application/json"
                         label="Select browser.json"
@@ -702,7 +746,7 @@ onMounted(loadSettings)
                     <div class="flex flex-wrap items-center gap-2">
                       <UButton
                         type="submit"
-                        size="sm"
+                        size="md"
                         color="primary"
                         variant="solid"
                         :loading="busy === 'ytm-auth'"
@@ -715,7 +759,7 @@ onMounted(loadSettings)
                       </UButton>
                       <UButton
                         type="button"
-                        size="sm"
+                        size="md"
                         color="neutral"
                         variant="ghost"
                         :disabled="busy === 'ytm-auth'"
@@ -754,7 +798,7 @@ onMounted(loadSettings)
                 <div>
                   <UButton
                     type="submit"
-                    size="md"
+                    size="lg"
                     color="primary"
                     variant="solid"
                     :disabled="!data.config_writable"
@@ -824,7 +868,7 @@ onMounted(loadSettings)
                 <div>
                   <UButton
                     type="submit"
-                    size="md"
+                    size="lg"
                     color="primary"
                     variant="solid"
                     :disabled="busy !== '' && busy !== 'credentials'"
@@ -853,7 +897,7 @@ onMounted(loadSettings)
                     />
                     <UButton
                       type="button"
-                      size="md"
+                      size="lg"
                       color="neutral"
                       variant="outline"
                       :icon="showApiKey ? 'i-material-symbols:visibility-off-outline-rounded' : 'i-material-symbols:visibility-outline-rounded'"
@@ -862,7 +906,7 @@ onMounted(loadSettings)
                     />
                     <UButton
                       type="button"
-                      size="md"
+                      size="lg"
                       color="neutral"
                       variant="outline"
                       icon="i-material-symbols:content-copy-rounded"
@@ -873,7 +917,7 @@ onMounted(loadSettings)
                     <UButton
                       v-if="!confirmResetKey"
                       type="button"
-                      size="md"
+                      size="lg"
                       color="error"
                       variant="outline"
                       icon="i-material-symbols:refresh-rounded"
@@ -891,7 +935,7 @@ onMounted(loadSettings)
                   </span>
                   <UButton
                     type="button"
-                    size="sm"
+                    size="md"
                     color="error"
                     variant="solid"
                     :loading="busy === 'api-key-reset'"
@@ -901,7 +945,7 @@ onMounted(loadSettings)
                   </UButton>
                   <UButton
                     type="button"
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="ghost"
                     :disabled="busy === 'api-key-reset'"
@@ -920,7 +964,7 @@ onMounted(loadSettings)
                     href="/openapi.json"
                     target="_blank"
                     external
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                   >

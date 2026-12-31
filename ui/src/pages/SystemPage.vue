@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import type { NavigationMenuItem, TableColumn } from '@nuxt/ui'
+import type { TableColumn } from '@nuxt/ui'
 import { apiDelete, apiGet, apiPostJson } from '../api'
 import { useSidebarState } from '../composables/useSidebarState'
 import StatusDot from '../components/StatusDot.vue'
@@ -101,32 +101,13 @@ interface LogFileRow {
 
 const route = useRoute()
 const toast = useToast()
-const { healthCount, healthLevel, refreshSidebar } = useSidebarState()
+const { healthLevel, refreshSidebar } = useSidebarState()
 
 const activeSection = computed<SystemSection>(() => {
   const sec = route.meta.section
   if (sec === 'tasks' || sec === 'backups' || sec === 'events' || sec === 'logs') return sec
   return 'status'
 })
-
-const systemNav = computed<NavigationMenuItem[][]>(() => [
-  [
-    {
-      label: 'Status',
-      icon: 'i-material-symbols:health-and-safety-outline-rounded',
-      to: '/system/status',
-      active: route.path === '/system' || route.path === '/system/status',
-      badge:
-        healthCount.value > 0
-          ? { label: String(healthCount.value), color: healthLevel.value === 'error' ? 'error' : 'warning' }
-          : undefined,
-    },
-    { label: 'Tasks', icon: 'i-material-symbols:schedule-rounded', to: '/system/tasks' },
-    { label: 'Backups', icon: 'i-material-symbols:archive-outline-rounded', to: '/system/backups' },
-    { label: 'Events', icon: 'i-material-symbols:event-note-outline-rounded', to: '/system/events' },
-    { label: 'Logs', icon: 'i-material-symbols:article-outline-rounded', to: '/system/logs' },
-  ],
-])
 
 const loading = ref(false)
 const error = ref('')
@@ -583,7 +564,7 @@ onBeforeUnmount(() => {
           <UButton
             color="neutral"
             variant="outline"
-            size="md"
+            size="lg"
             icon="i-material-symbols:refresh-rounded"
             :loading="loading"
             @click="loadActiveSection"
@@ -592,10 +573,6 @@ onBeforeUnmount(() => {
           </UButton>
         </template>
       </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <UNavigationMenu :items="systemNav" highlight class="-mx-1 flex-1" />
-      </UDashboardToolbar>
     </template>
 
     <template #body>
@@ -639,7 +616,7 @@ onBeforeUnmount(() => {
                 <div class="flex items-center gap-2 shrink-0">
                   <UButton
                     v-if="issue.check_action === 'cookie'"
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     :loading="busy === 'cookie-check'"
@@ -649,7 +626,7 @@ onBeforeUnmount(() => {
                   </UButton>
                   <UButton
                     v-if="issue.action_to"
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     :to="issue.action_to"
@@ -705,7 +682,7 @@ onBeforeUnmount(() => {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-medium text-sm">About &amp; Updates</span>
                 <UButton
-                  size="sm"
+                  size="md"
                   color="neutral"
                   variant="outline"
                   icon="i-material-symbols:system-update-alt-rounded"
@@ -845,7 +822,7 @@ onBeforeUnmount(() => {
               <template #actions-cell="{ row }">
                 <div class="flex justify-end">
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     icon="i-material-symbols:play-arrow-rounded"
@@ -872,7 +849,7 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
                 <UButton
-                  size="sm"
+                  size="md"
                   color="primary"
                   variant="solid"
                   icon="i-material-symbols:archive-outline-rounded"
@@ -903,7 +880,7 @@ onBeforeUnmount(() => {
               <template #actions-cell="{ row }">
                 <div class="flex justify-end gap-2">
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     icon="i-material-symbols:download-rounded"
@@ -913,7 +890,7 @@ onBeforeUnmount(() => {
                     Download
                   </UButton>
                   <UButton
-                    size="sm"
+                    size="md"
                     color="error"
                     variant="outline"
                     icon="i-material-symbols:delete-outline-rounded"
@@ -953,17 +930,17 @@ onBeforeUnmount(() => {
                   <USelect
                     v-model="eventLevel"
                     :items="levelOptions"
-                    size="sm"
+                    size="md"
                     class="w-32"
                   />
                   <USelect
                     v-model="eventComponent"
                     :items="componentOptions"
-                    size="sm"
+                    size="md"
                     class="w-36"
                   />
                   <UButton
-                    size="sm"
+                    size="md"
                     color="error"
                     variant="outline"
                     icon="i-material-symbols:delete-sweep-rounded"
@@ -1009,7 +986,7 @@ onBeforeUnmount(() => {
                 </span>
                 <div class="flex items-center gap-2">
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     :disabled="eventsPage <= 1 || loading"
@@ -1018,7 +995,7 @@ onBeforeUnmount(() => {
                     Previous
                   </UButton>
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     :disabled="eventsPage >= totalEventPages || loading"
@@ -1060,7 +1037,7 @@ onBeforeUnmount(() => {
               <div class="flex items-center justify-between gap-2">
                 <span class="font-medium text-sm">Log files</span>
                 <UButton
-                  size="sm"
+                  size="md"
                   color="error"
                   variant="outline"
                   icon="i-material-symbols:delete-sweep-rounded"
@@ -1088,7 +1065,7 @@ onBeforeUnmount(() => {
               <template #actions-cell="{ row }">
                 <div class="flex justify-end">
                   <UButton
-                    size="sm"
+                    size="md"
                     color="neutral"
                     variant="outline"
                     icon="i-material-symbols:download-rounded"

@@ -465,6 +465,7 @@ def api_dashboard(request: Request):
     sidebar = _sidebar_status(request)
     return {
         **stats,
+        "version": _pkg_version("keo"),
         "auth_error": ctx["auth_error"],
         "gaps": list(ctx["gaps"]),
         "warnings": ctx["warnings"],

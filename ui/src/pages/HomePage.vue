@@ -24,6 +24,7 @@ interface FormatBreakdownItem {
 }
 
 interface DashboardData {
+  version?: string
   review_count: number
   library_count: number
   library_size: string
@@ -148,7 +149,7 @@ onMounted(async () => {
         <!-- Loading KPI strip -->
         <div
           v-if="!data && !error"
-          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/50 overflow-hidden"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/50 overflow-hidden"
         >
           <div v-for="n in 4" :key="n" class="p-5 flex flex-col gap-3">
             <div class="flex items-center justify-between">
@@ -165,7 +166,7 @@ onMounted(async () => {
         <!-- Connected 4-KPI strip -->
         <div
           v-else-if="data"
-          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-[4px] divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/50 overflow-hidden"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-default rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-default bg-elevated/50 overflow-hidden"
         >
           <RouterLink
             to="/library"
@@ -215,7 +216,7 @@ onMounted(async () => {
                 {{ data.active_count }}
               </span>
               <StatusDot v-if="data.failed_count > 0" tone="error" :label="`${data.failed_count} failed`" class="tabular-nums" />
-              <StatusDot v-else :tone="data.active_count > 0 ? 'primary' : 'success'" label="active" />
+              <StatusDot v-else :tone="data.active_count > 0 ? 'primary' : 'neutral'" :label="data.active_count > 0 ? 'active' : 'idle'" />
             </div>
           </RouterLink>
 
@@ -242,7 +243,7 @@ onMounted(async () => {
         <!-- Loading 8/4 graph overview strip -->
         <div
           v-if="!data && !error"
-          class="grid grid-cols-1 lg:grid-cols-12 border border-default rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-default bg-elevated/50 overflow-hidden"
+          class="grid grid-cols-1 lg:grid-cols-12 border border-default rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-default bg-elevated/50 overflow-hidden"
         >
           <div class="lg:col-span-8 p-5 flex flex-col justify-between gap-3 min-h-[192px]">
             <div class="flex items-center justify-between">
@@ -271,7 +272,7 @@ onMounted(async () => {
         <!-- 8/4 analog telemetry overview strip -->
         <div
           v-else-if="data"
-          class="grid grid-cols-1 lg:grid-cols-12 border border-default rounded-[4px] divide-y lg:divide-y-0 lg:divide-x divide-default bg-elevated/50 overflow-hidden"
+          class="grid grid-cols-1 lg:grid-cols-12 border border-default rounded-xl divide-y lg:divide-y-0 lg:divide-x divide-default bg-elevated/50 overflow-hidden"
         >
           <!-- Downloads bar chart -->
           <div class="lg:col-span-8 p-5 flex flex-col justify-between gap-3 min-h-[192px]">
@@ -282,7 +283,7 @@ onMounted(async () => {
                   {{ totalDownloaded }} tracks<span v-if="totalFailed > 0" class="text-error"> · {{ totalFailed }} failed</span>
                 </p>
               </div>
-              <UFieldGroup size="sm">
+              <UFieldGroup size="md">
                 <UButton
                   type="button"
                   color="neutral"
@@ -437,6 +438,32 @@ onMounted(async () => {
             Everything is up to date. No failed downloads or pending errors.
           </p>
         </UCard>
+
+        <footer
+          v-if="data"
+          class="flex items-center justify-end gap-2 pe-1 pb-2 text-xs text-muted opacity-80"
+        >
+          <a
+            href="https://github.com/ngdtam/keo"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1 hover:text-highlighted transition-colors duration-150"
+          >
+            <svg viewBox="0 0 24 24" class="size-3.5 shrink-0 fill-current" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.18a11.05 11.05 0 0 1 5.8 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.8 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.26 5.68.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+            </svg>
+            <span>GitHub</span>
+          </a>
+          <span class="h-2.5 w-px bg-border-accented" aria-hidden="true" />
+          <a
+            href="https://github.com/ngdtam/keo/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="tabular-nums hover:text-highlighted transition-colors duration-150"
+          >
+            Kéo {{ data.version || '' }}
+          </a>
+        </footer>
       </div>
     </template>
   </UDashboardPanel>

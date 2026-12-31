@@ -46,8 +46,33 @@ const cancellingId = ref<number | null>(null)
 const clearingFailed = ref(false)
 const confirmClearFailed = ref(false)
 const togglingPause = ref(false)
+const jobFilter = ref('')
+const jobStatusFilter = ref<'all' | 'active' | 'failed' | 'done'>('all')
 const failedJobsCount = computed(() => jobs.value.filter((j) => j.status === 'failed').length)
 const hasFailedJobs = computed(() => failedJobsCount.value > 0)
+
+const filteredJobs = computed(() => {
+  const q = jobFilter.value.trim().toLowerCase()
+  return jobs.value.filter((j) => {
+    if (jobStatusFilter.value === 'active' && !isPulling(j.status)) return false
+    if (jobStatusFilter.value === 'failed' && j.status !== 'failed') return false
+    if (jobStatusFilter.value === 'done' && j.status !== 'succeeded' && j.status !== 'done') return false
+    if (!q) return true
+    return (
+      j.title.toLowerCase().includes(q) ||
+      j.artist.toLowerCase().includes(q) ||
+      j.source.toLowerCase().includes(q) ||
+      (j.error ? j.error.toLowerCase().includes(q) : false)
+    )
+  })
+})
+
+const hasActiveJobFilter = computed(() => jobFilter.value.trim() !== '' || jobStatusFilter.value !== 'all')
+
+function clearJobFilters() {
+  jobFilter.value = ''
+  jobStatusFilter.value = 'all'
+}
 
 function jobLibraryHref(job: JobRow): string {
   if (job.video_id) return `/library/video/${encodeURIComponent(job.video_id)}`
@@ -243,7 +268,7 @@ onMounted(loadActivity)
             <UButton
               :color="paused ? 'warning' : 'neutral'"
               variant="outline"
-              size="md"
+              size="lg"
               :icon="
                 paused
                   ? 'i-material-symbols:play-arrow-rounded'
@@ -258,7 +283,7 @@ onMounted(loadActivity)
               v-if="hasFailedJobs"
               color="neutral"
               variant="outline"
-              size="md"
+              size="lg"
               icon="i-material-symbols:delete-sweep-rounded"
               :loading="clearingFailed"
               @click="confirmClearFailed = true"
@@ -268,7 +293,7 @@ onMounted(loadActivity)
             <UButton
               color="neutral"
               variant="outline"
-              size="md"
+              size="lg"
               icon="i-material-symbols:refresh-rounded"
               :loading="loading"
               @click="loadActivity(false)"
@@ -292,7 +317,38 @@ onMounted(loadActivity)
 
         <UCard>
           <template #header>
-            <span class="font-medium text-sm">Download jobs ({{ jobs.length }})</span>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-medium text-sm">
+                Download jobs ({{ hasActiveJobFilter ? `${filteredJobs.length} / ${jobs.length}` : jobs.length }})
+              </span>
+              <div v-if="jobs.length > 0" class="flex flex-wrap items-center gap-2">
+                <UInput
+                  id="activity-job-filter"
+                  v-model="jobFilter"
+                  name="job_filter"
+                  size="md"
+                  placeholder="Filter jobs..."
+                  icon="i-material-symbols:search-rounded"
+                  class="w-44 sm:w-52"
+                />
+                <UFieldGroup size="md">
+                  <UButton
+                    v-for="opt in [
+                      { value: 'all', label: 'All' },
+                      { value: 'active', label: 'Active' },
+                      { value: 'failed', label: 'Failed' },
+                      { value: 'done', label: 'Done' },
+                    ]"
+                    :key="opt.value"
+                    :color="jobStatusFilter === opt.value ? 'primary' : 'neutral'"
+                    :variant="jobStatusFilter === opt.value ? 'solid' : 'outline'"
+                    @click="jobStatusFilter = opt.value as 'all' | 'active' | 'failed' | 'done'"
+                  >
+                    {{ opt.label }}
+                  </UButton>
+                </UFieldGroup>
+              </div>
+            </div>
           </template>
 
           <UEmpty
@@ -303,7 +359,15 @@ onMounted(loadActivity)
             variant="naked"
             :actions="[{ label: 'Search music', to: '/search', color: 'primary' }]"
           />
-          <UTable v-else :data="jobs" :columns="jobColumns" :loading="loading">
+          <UEmpty
+            v-else-if="!loading && filteredJobs.length === 0"
+            icon="i-material-symbols:filter-alt-off-outline-rounded"
+            title="No matching jobs"
+            description="Try a different keyword or status filter."
+            variant="naked"
+            :actions="[{ label: 'Clear filters', color: 'neutral', variant: 'outline', onClick: clearJobFilters }]"
+          />
+          <UTable v-else :data="filteredJobs" :columns="jobColumns" :loading="loading">
             <template #status-cell="{ row }">
               <StatusDot :tone="statusColor(row.original.status)" :label="sentenceCase(row.original.status)" />
             </template>
@@ -314,7 +378,7 @@ onMounted(loadActivity)
                   <RouterLink
                     v-if="jobLibraryHref(row.original)"
                     :to="jobLibraryHref(row.original)"
-                    class="block truncate font-track text-highlighted underline decoration-(--ui-border-accented) underline-offset-2 hover:text-primary hover:decoration-primary transition-colors"
+                    class="block truncate font-track text-highlighted hover:text-primary hover:underline transition-colors"
                   >
                     {{ row.original.title }}
                   </RouterLink>
@@ -335,6 +399,12 @@ onMounted(loadActivity)
               </div>
             </template>
 
+            <template #source-cell="{ row }">
+              <UBadge color="neutral" variant="soft">
+                {{ sentenceCase(row.original.source) }}
+              </UBadge>
+            </template>
+
             <template #updated_at-cell="{ row }">
               <span class="text-[13px] text-muted tabular-nums whitespace-nowrap">
                 {{ formatTimestamp(row.original.updated_at) }}
@@ -345,7 +415,7 @@ onMounted(loadActivity)
               <div class="flex justify-end gap-2">
                 <UButton
                   v-if="isPulling(row.original.status)"
-                  size="sm"
+                  size="md"
                   color="error"
                   variant="outline"
                   :loading="cancellingId === row.original.id"
@@ -355,7 +425,7 @@ onMounted(loadActivity)
                 </UButton>
                 <UButton
                   v-if="row.original.status === 'failed'"
-                  size="sm"
+                  size="md"
                   color="primary"
                   variant="outline"
                   :loading="retryingId === row.original.id"
