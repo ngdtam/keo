@@ -1374,5 +1374,19 @@ def test_format_breakdown_empty_and_populated(library):
     assert by_label["Other"] == {"label": "Other", "count": 1, "bytes": 4000, "percent": 20}
 
 
+def test_has_audio_on_disk_is_album_scoped_for_existing_rows(library):
+    library.add_to_library("RPT MCK", "Ai Mới Là Kẻ Xấu Xa", album="HVL", video_id="dz:hvl1")
+    library.set_audio_path("dz:hvl1", "/music/RPT MCK/HVL/14 - Ai Mới Là Kẻ Xấu Xa.m4a")
+    library.add_to_library("RPT MCK", "Ai Mới Là Kẻ Xấu Xa", album="99%", video_id="dz:99p1")
+
+    assert library.has_audio_on_disk("dz:99p1", "RPT MCK", "Ai Mới Là Kẻ Xấu Xa") is False
+    assert library.has_audio_on_disk("dz:hvl1", "RPT MCK", "Ai Mới Là Kẻ Xấu Xa") is True
+    # Unknown video_id (e.g. Review/Search) keeps artist+title dedup.
+    assert library.has_audio_on_disk("new_vid", "RPT MCK", "Ai Mới Là Kẻ Xấu Xa") is True
+
+    library.set_audio_path("dz:99p1", "/music/RPT MCK/99%/13 - Ai Mới Là Kẻ Xấu Xa.m4a")
+    assert library.has_audio_on_disk("dz:99p1", "RPT MCK", "Ai Mới Là Kẻ Xấu Xa") is True
+
+
 
 

@@ -309,6 +309,7 @@ def build_yt_dlp_args(
     binary = shutil.which("yt-dlp") or "yt-dlp"
     args = [
         binary,
+        "--no-quiet",
         "--no-progress",
         "--no-simulate",
         "--print", "after_move:filepath",

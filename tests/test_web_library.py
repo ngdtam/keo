@@ -377,6 +377,27 @@ def test_download_refuses_when_another_song_owns_the_title(client, auth, library
     assert len(library.list_jobs()) == 1
 
 
+def test_download_allows_bookmarked_song_in_different_album(client, auth, library, tmp_path):
+    library.add_to_library(
+        "RPT MCK", "Ai Mới Là Kẻ Xấu Xa", album="HVL", video_id="dz:hvl1"
+    )
+    audio = tmp_path / "music" / "RPT MCK" / "HVL" / "14 - Ai Mới Là Kẻ Xấu Xa.m4a"
+    audio.parent.mkdir(parents=True, exist_ok=True)
+    audio.write_bytes(b"song")
+    library.set_audio_path("dz:hvl1", str(audio))
+
+    library.add_to_library(
+        "RPT MCK", "Ai Mới Là Kẻ Xấu Xa", album="99%", video_id="dz:99p1"
+    )
+
+    response = client.post("/api/library/video/dz:99p1/download", headers=auth)
+    assert response.status_code == 200
+    body = response.json()["job"]
+    assert body["status"] == "queued"
+    assert body["video_id"] == "dz:99p1"
+    assert body["source"] == "library"
+
+
 def test_unknown_library_song_is_404(client, auth):
     response = client.post("/api/library/spotify/missing/download", headers=auth)
     assert response.status_code == 404

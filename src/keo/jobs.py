@@ -37,6 +37,16 @@ BACKOFF_STEPS = (60, 300, 900, 3600)
 DEFAULT_RETRY_DELAY = 120.0
 
 
+def _extract_yt_dlp_reason(output: str) -> str:
+    lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
+    if not lines:
+        return ""
+    keywords = ("does not pass filter", "skipping", "error:", "warning:")
+    preferred = [line for line in lines if any(k in line.casefold() for k in keywords)]
+    reason = preferred[-1] if preferred else lines[-1]
+    return reason[:200]
+
+
 def _is_provider_error(output: str) -> bool:
     low = output.casefold()
     return any(
@@ -458,7 +468,12 @@ class Worker:
                     if cand.is_file():
                         path = cand
                 if path is None:
-                    error = "YouTube download completed without producing an audio file"
+                    reason = _extract_yt_dlp_reason(result.output)
+                    error = (
+                        f"YouTube download completed without producing an audio file ({reason})"
+                        if reason
+                        else "YouTube download completed without producing an audio file"
+                    )
                     self._library.finish(job.id, ok=False, error=error)
                     self._library.record_event(f"{job.artist} - {job.title}", "failed", error)
                     if self._on_failure is not None:

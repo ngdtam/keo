@@ -2267,20 +2267,35 @@ class Library:
         norm_artist = normalize(artist)
         norm_title = normalize(title)
         with self._lock:
-            if video_id and self._db.execute(
-                "SELECT 1 FROM songs WHERE video_id = ? AND audio_path IS NOT NULL",
-                (video_id,),
-            ).fetchone() is not None:
-                return True
-            if spotify_id and self._db.execute(
-                "SELECT 1 FROM songs WHERE spotify_id = ? AND audio_path IS NOT NULL",
-                (spotify_id,),
-            ).fetchone() is not None:
-                return True
-            if self._db.execute(
-                "SELECT 1 FROM songs WHERE artist_key = ? AND title_key = ? AND audio_path IS NOT NULL",
-                (norm_artist, norm_title),
-            ).fetchone() is not None:
+            row = None
+            if video_id:
+                row = self._db.execute(
+                    "SELECT audio_path, album_key FROM songs WHERE video_id = ?",
+                    (video_id,),
+                ).fetchone()
+            if row is None and spotify_id:
+                row = self._db.execute(
+                    "SELECT audio_path, album_key FROM songs WHERE spotify_id = ?",
+                    (spotify_id,),
+                ).fetchone()
+            if row is not None:
+                if row["audio_path"] is not None:
+                    return True
+                if row["album_key"]:
+                    return (
+                        self._db.execute(
+                            "SELECT 1 FROM songs WHERE artist_key = ? AND title_key = ? AND album_key = ? AND audio_path IS NOT NULL",
+                            (norm_artist, norm_title, row["album_key"]),
+                        ).fetchone()
+                        is not None
+                    )
+            if (
+                self._db.execute(
+                    "SELECT 1 FROM songs WHERE artist_key = ? AND title_key = ? AND audio_path IS NOT NULL",
+                    (norm_artist, norm_title),
+                ).fetchone()
+                is not None
+            ):
                 return True
         return False
 

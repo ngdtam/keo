@@ -22,6 +22,7 @@ def test_build_yt_dlp_args_default(tmp_path):
     music_dir = tmp_path / "music"
     args = build_yt_dlp_args("abc1234", "Low G", "An Thần", music_dir, audio_format="mp3")
     assert "yt-dlp" in args[0]
+    assert "--no-quiet" in args
     assert "--extract-audio" in args
     assert "--audio-format" in args
     assert "mp3" in args

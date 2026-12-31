@@ -82,6 +82,27 @@ def test_ytdlp_ok_without_audio_file_fails(library, spotdl, cookies, tmp_path):
     assert library.get_song_by_identifier("video", "vid1") is None
 
 
+def test_ytdlp_ok_without_audio_file_includes_filter_reason(library, spotdl, cookies, tmp_path):
+    music = tmp_path / "music"
+    music.mkdir()
+
+    def filtered_yt_runner(args, **kwargs):
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            stdout="[download] Some Long Video does not pass filter (duration <= 600), skipping ..\n",
+            stderr="",
+        )
+
+    w = Worker(library, spotdl, music_dir=music, cookies=cookies, youtube_runner=filtered_yt_runner)
+    job = submit(w)
+    assert w.run_once() is True
+    done = library.get_job(job.id)
+    assert done.status == "failed"
+    assert "without producing an audio file" in (done.error or "")
+    assert "does not pass filter (duration <= 600)" in (done.error or "")
+
+
 def test_retry_requeues_job_and_succeeds(library, spotdl, cookies):
     fail = [True]
 
