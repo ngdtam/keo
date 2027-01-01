@@ -665,3 +665,194 @@ test('batch 2 lyrics & now playing polish (desktop 1280x800 + mobile 390x844)', 
   }
   await rctx.close();
 });
+
+test('batch 3 layout consistency, queue slideover, track menu, multi-disc, shuffle, shortcuts, and mini-bar', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+
+  // Start playback on first track from Recently added
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible();
+
+  // C1: Desktop bottom bar Queue button opens slideover from Home & Search without leaving
+  const queueBtn = page.getByTestId('bottom-bar-queue-btn');
+  await expect(queueBtn).toBeVisible();
+  await queueBtn.click();
+  const slideover = page.getByRole('dialog', { name: 'Queue' });
+  await expect(slideover).toBeVisible();
+  await expect(slideover.getByTestId('queue-now-playing-header')).toBeVisible();
+  const initialQueueCount = await slideover.getByTestId('queue-item').count();
+  const initialUpNextItems = slideover.locator('[data-testid="queue-item"][data-section="up-next"]');
+  const initialUpNextTitles = await initialUpNextItems.locator('p.font-track').allTextContents();
+  expect(initialUpNextTitles.length).toBeGreaterThanOrEqual(3);
+  await expect(slideover.getByTestId('queue-up-next-count')).toContainText(
+    `Up next · ${initialUpNextTitles.length}`,
+  );
+  expect(await slideover.locator('[data-testid="queue-item"][data-section="now-playing"]').count()).toBe(1);
+  await page.waitForTimeout(350);
+  await saveShot(page, 'batch3-desktop-queue-slideover.png');
+  await page.keyboard.press('Escape');
+  await expect(slideover).toBeHidden();
+
+  // A10+C3: Track menu Play next on currently playing track is a no-op
+  const allRows = page.locator('main .group').filter({ has: page.getByRole('button', { name: 'Track actions' }) });
+  const firstRow = allRows.first();
+  await firstRow.hover();
+  const actionBtn = firstRow.getByRole('button', { name: 'Track actions' });
+  await actionBtn.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem', { name: 'Play next' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Add to queue' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Go to album' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Go to artist' })).toBeVisible();
+  await page.waitForTimeout(250);
+  await saveShot(page, 'batch3-desktop-track-menu.png');
+  await menu.getByRole('menuitem', { name: 'Play next' }).click();
+
+  await queueBtn.click();
+  await expect(slideover).toBeVisible();
+  expect(await slideover.getByTestId('queue-item').count()).toBe(initialQueueCount);
+  await page.keyboard.press('Escape');
+
+  // Play next on a track ALREADY in Up next moves it to the front of Up next without duplicating
+  const targetTitle = initialUpNextTitles[2];
+  const targetRow = allRows.filter({ hasText: targetTitle }).first();
+  await targetRow.hover();
+  await targetRow.getByRole('button', { name: 'Track actions' }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Play next' }).click();
+
+  await queueBtn.click();
+  await expect(slideover).toBeVisible();
+  expect(await slideover.getByTestId('queue-item').count()).toBe(initialQueueCount);
+  const movedUpNextTitles = await initialUpNextItems.locator('p.font-track').allTextContents();
+  expect(movedUpNextTitles.length).toBe(initialUpNextTitles.length);
+  expect(movedUpNextTitles[0]).toBe(targetTitle);
+  await page.keyboard.press('Escape');
+
+  // Add to queue still allows duplicates and increments count
+  await firstRow.hover();
+  await actionBtn.click();
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Add to queue' }).click();
+  await queueBtn.click();
+  expect(await slideover.getByTestId('queue-item').count()).toBe(initialQueueCount + 1);
+  await expect(slideover.getByTestId('queue-up-next-count')).toContainText(
+    `Up next · ${initialUpNextTitles.length + 1}`,
+  );
+  await page.keyboard.press('Escape');
+
+  // C5: Wheel volume & keyboard shortcuts (ArrowUp/ArrowDown, s, r)
+  const volSlider = page.getByRole('slider', { name: 'Volume (Player bar)' });
+  const volStart = Number(await volSlider.getAttribute('aria-valuenow'));
+  await page.getByTestId('bottom-bar-volume').dispatchEvent('wheel', { deltaY: -100 });
+  await page.waitForTimeout(100);
+  expect(Number(await volSlider.getAttribute('aria-valuenow'))).toBe(Math.min(100, volStart + 5));
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(100);
+  expect(Number(await volSlider.getAttribute('aria-valuenow'))).toBe(volStart);
+
+  const shuffleBtn = page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Toggle shuffle' });
+  const repeatBtn = page.getByTestId('player-bottom-bar').getByRole('button', { name: /Repeat:/ });
+  const repeatBefore = await repeatBtn.getAttribute('aria-label');
+  await page.keyboard.press('s');
+  await page.keyboard.press('r');
+  await page.waitForTimeout(100);
+  expect(await shuffleBtn.evaluate((el) => el.className)).toContain('text-primary');
+  expect(await repeatBtn.getAttribute('aria-label')).not.toBe(repeatBefore);
+
+  // Guard: shortcuts must NOT fire when typing in Search input
+  await page.getByRole('link', { name: 'Search', exact: true }).click();
+  const sInput = page.locator('#player-search-input');
+  await expect(sInput).toBeFocused();
+  const repeatWhileTyping = await repeatBtn.getAttribute('aria-label');
+  await sInput.type('sr');
+  expect(await repeatBtn.getAttribute('aria-label')).toBe(repeatWhileTyping);
+
+  // Appearance switcher toggles .dark and persists vueuse-color-scheme
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  expect(await page.evaluate(() => localStorage.getItem('vueuse-color-scheme'))).toBe('dark');
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Light' }).click();
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+
+  // C4: Sort Albums hits ?sort=artist|year and reorders cards
+  const sortRequests: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/api/player/albums?sort=')) sortRequests.push(req.url());
+  });
+  await page.getByRole('link', { name: 'Albums', exact: true }).click();
+  await expect(page.getByTestId('player-album-card').first()).toBeVisible();
+  await page.locator('#player-albums-sort').click();
+  await page.getByRole('option', { name: 'Artist' }).click();
+  await page.waitForTimeout(250);
+  expect(sortRequests.some((u) => u.includes('sort=artist'))).toBe(true);
+
+  // A8: Multi-disc album shows Disc 1 / Disc 2 headers & Shuffle button
+  if (process.env.KEO_BATCH3_TEST === '1') {
+    await page.getByTestId('player-album-card').filter({ hasText: 'Double Album' }).click();
+    await expect(page.getByTestId('disc-header')).toHaveCount(2);
+    await expect(page.getByTestId('disc-header').nth(0)).toHaveText(/Disc 1/i);
+    await expect(page.getByTestId('disc-header').nth(1)).toHaveText(/Disc 2/i);
+    await expect(page.getByRole('button', { name: 'Shuffle', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Shuffle', exact: true }).click();
+    await page.waitForTimeout(200);
+    expect(await shuffleBtn.evaluate((el) => el.className)).toContain('text-primary');
+
+    // A9: Playlist with duplicate track highlights ONLY the clicked index
+    await page.getByRole('link', { name: 'Dup Playlist' }).click();
+    const plRows = page.getByTestId('playlist-track-row');
+    await expect(plRows).toHaveCount(3);
+    await plRows.nth(2).locator('button').first().click();
+    await page.waitForTimeout(200);
+    const activeFlags = await plRows.evaluateAll((els) => els.map((el) => el.getAttribute('data-active')));
+    expect(activeFlags).toEqual(['false', 'false', 'true']);
+  }
+
+  expect(errors).toEqual([]);
+  await ctx.close();
+
+  // Mobile 390x844: Artists via account menu, always-visible ⋯ menu >=36px, mini-bar 2px hairline progress
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mpage = await mctx.newPage();
+  await mpage.goto(`${PLAYER_URL}/player`);
+  await mpage.locator('#player-username').fill(LISTENER_USER);
+  await mpage.locator('#player-password').fill(LISTENER_PASS);
+  await mpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(mpage.getByText('Welcome back')).toBeVisible();
+
+  const mActionBtn = mpage.getByRole('button', { name: 'Track actions' }).first();
+  await expect(mActionBtn).toBeVisible();
+  const mActionBox = await mActionBtn.boundingBox();
+  expect(mActionBox).not.toBeNull();
+  expect(mActionBox!.width).toBeGreaterThanOrEqual(36);
+  expect(mActionBox!.height).toBeGreaterThanOrEqual(36);
+
+  await mpage.getByRole('button', { name: 'Play', exact: true }).click();
+  const miniBar = mpage.getByTestId('player-mini-bar');
+  await expect(miniBar).toBeVisible();
+  const hairline = mpage.getByTestId('mini-bar-progress');
+  await expect(hairline).toBeVisible();
+  const w0 = await hairline.evaluate((el) => parseFloat((el as HTMLElement).style.width || '0'));
+  await mpage.waitForTimeout(1600);
+  const w1 = await hairline.evaluate((el) => parseFloat((el as HTMLElement).style.width || '0'));
+  expect(w1).toBeGreaterThan(w0);
+  await saveShot(mpage, 'batch3-mobile-minibar.png');
+
+  await mpage.getByRole('button', { name: 'Listener menu' }).click();
+  await mpage.getByRole('menuitem', { name: 'Artists' }).click();
+  await expect(mpage.getByRole('heading', { name: 'Artists', exact: true })).toBeVisible();
+  await mctx.close();
+});

@@ -29,6 +29,7 @@ interface PersistedPlayerState {
 
 const queue = ref<PlayerTrack[]>([])
 const currentIndex = ref(-1)
+const activeSourceKey = ref('')
 const isPlaying = ref(false)
 const currentTime = ref(0)
 const duration = ref(0)
@@ -439,10 +440,16 @@ function loadCurrentTrack(autoplay = true, restoreTime = 0) {
   }
 }
 
-function playTrack(track: PlayerTrack, list?: PlayerTrack[], startIndex?: number) {
+function playTrack(track: PlayerTrack, list?: PlayerTrack[], startIndex?: number, sourceKey?: string) {
   flushHistory(false)
   if (list && list.length > 0) {
-    queue.value = [...list]
+    const isSameQueueRef = list === queue.value
+    if (!isSameQueueRef) {
+      queue.value = [...list]
+      activeSourceKey.value = sourceKey ?? ''
+    } else if (sourceKey !== undefined) {
+      activeSourceKey.value = sourceKey
+    }
     if (typeof startIndex === 'number' && startIndex >= 0 && startIndex < list.length) {
       currentIndex.value = startIndex
     } else {
@@ -456,11 +463,19 @@ function playTrack(track: PlayerTrack, list?: PlayerTrack[], startIndex?: number
     } else {
       queue.value = [...queue.value, track]
       currentIndex.value = queue.value.length - 1
+      activeSourceKey.value = ''
     }
   }
   if (shuffle.value) initShuffleHistory(currentIndex.value)
   loadCurrentTrack(true)
   savePlayerState()
+}
+
+function playShuffled(tracks: PlayerTrack[], sourceKey?: string) {
+  if (tracks.length === 0) return
+  shuffle.value = true
+  const startIdx = Math.floor(Math.random() * tracks.length)
+  playTrack(tracks[startIdx], tracks, startIdx, sourceKey)
 }
 
 function togglePlay() {
@@ -618,8 +633,39 @@ function enqueueNext(track: PlayerTrack) {
     playTrack(track, [track], 0)
     return
   }
+  // Clicking Play next on the currently playing track is a no-op
+  if (currentTrack.value?.track_uuid === track.track_uuid) {
+    return
+  }
   const nextPos = currentIndex.value + 1
+  const existingIdx = queue.value.findIndex(
+    (item, idx) => idx > currentIndex.value && item.track_uuid === track.track_uuid,
+  )
   const copy = [...queue.value]
+  if (existingIdx > currentIndex.value) {
+    if (existingIdx !== nextPos) {
+      const [moved] = copy.splice(existingIdx, 1)
+      copy.splice(nextPos, 0, moved)
+      queue.value = copy
+    }
+    if (shuffle.value) {
+      ensureShuffleHistory()
+      const remapMove = (idx: number) => {
+        if (idx === existingIdx) return nextPos
+        if (idx >= nextPos && idx < existingIdx) return idx + 1
+        return idx
+      }
+      shuffleHistory = shuffleHistory.map(remapMove)
+      shuffleBag = shuffleBag.map(remapMove).filter((idx) => idx !== nextPos)
+      if (shuffleHistoryPos + 1 < shuffleHistory.length) {
+        shuffleHistory.splice(shuffleHistoryPos + 1, 0, nextPos)
+      } else {
+        shuffleBag.unshift(nextPos)
+      }
+    }
+    savePlayerState()
+    return
+  }
   copy.splice(nextPos, 0, track)
   queue.value = copy
   if (shuffle.value) {
@@ -811,6 +857,7 @@ function resetAudio() {
   }
   queue.value = []
   currentIndex.value = -1
+  activeSourceKey.value = ''
   shuffleHistory = []
   shuffleHistoryPos = -1
   shuffleBag = []
@@ -831,6 +878,7 @@ export function usePlayerAudio() {
   return {
     queue,
     currentIndex,
+    activeSourceKey,
     currentTrack,
     isPlaying,
     currentTime,
@@ -846,6 +894,7 @@ export function usePlayerAudio() {
     fullscreenOpen,
     lastHistoryAt,
     playTrack,
+    playShuffled,
     togglePlay,
     pause,
     next,

@@ -4,8 +4,9 @@ import { usePlayerAudio } from '../../composables/usePlayerAudio'
 import { formatTime } from '../../player/lrc'
 import type { PlayerTrack } from '../../player/api'
 import PlayerLyrics from './PlayerLyrics.vue'
+import PlayerQueueList from './PlayerQueueList.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     fullscreen?: boolean
   }>(),
@@ -118,6 +119,15 @@ const volumeValue = computed({
   get: () => (audio.muted.value ? 0 : Math.round(audio.volume.value * 100)),
   set: (val: number) => audio.setVolume(val / 100),
 })
+
+function onVolumeWheel(e: WheelEvent) {
+  const step = e.deltaY < 0 ? 0.05 : -0.05
+  audio.setVolume(audio.volume.value + step)
+}
+
+function onArtistNavigate() {
+  if (props.fullscreen) emit('close')
+}
 
 const coverUrl = computed(() => {
   if (coverFailed.value) return ''
@@ -336,7 +346,15 @@ const coverUrl = computed(() => {
                 {{ audio.currentTrack.value.title }}
               </h2>
               <p class="text-sm text-stone-300 truncate">
-                {{ audio.currentTrack.value.artist }}
+                <RouterLink
+                  v-if="audio.currentTrack.value.artist_id"
+                  :to="`/player/artists/${audio.currentTrack.value.artist_id}`"
+                  class="hover:text-white hover:underline"
+                  @click="onArtistNavigate"
+                >
+                  {{ audio.currentTrack.value.artist }}
+                </RouterLink>
+                <span v-else>{{ audio.currentTrack.value.artist }}</span>
                 <span v-if="audio.currentTrack.value.album"> · {{ audio.currentTrack.value.album }}</span>
               </p>
             </div>
@@ -429,7 +447,7 @@ const coverUrl = computed(() => {
               />
             </div>
 
-            <div class="flex items-center gap-2 pt-1">
+            <div class="flex items-center gap-2 pt-1" @wheel.prevent="onVolumeWheel">
               <UButton
                 color="neutral"
                 variant="ghost"
@@ -519,78 +537,7 @@ const coverUrl = computed(() => {
               desktopPanel === 'queue' ? 'lg:flex' : 'lg:hidden',
             ]"
           >
-            <div class="flex items-center justify-between px-2 py-2 shrink-0">
-              <span class="text-xs uppercase tracking-wider text-stone-400">
-                Up next · {{ audio.queue.value.length }} {{ audio.queue.value.length === 1 ? 'track' : 'tracks' }}
-              </span>
-              <UButton
-                v-if="audio.queue.value.length > 0"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                class="text-stone-300 hover:bg-white/10"
-                @click="audio.clearQueue()"
-              >
-                Clear
-              </UButton>
-            </div>
-
-            <div class="flex-1 overflow-y-auto divide-y divide-white/10">
-              <div
-                v-for="(item, idx) in audio.queue.value"
-                :key="`${item.track_uuid}-${idx}`"
-                class="flex items-center gap-3 px-2 py-2.5 hover:bg-white/5 rounded-lg"
-                :class="idx === audio.currentIndex.value ? 'bg-orange-500/15' : ''"
-              >
-                <button
-                  type="button"
-                  class="flex-1 min-w-0 text-start cursor-pointer"
-                  @click="audio.playTrack(item, audio.queue.value, idx)"
-                >
-                  <p
-                    class="text-sm font-medium truncate"
-                    :class="idx === audio.currentIndex.value ? 'text-orange-300' : 'text-stone-100'"
-                  >
-                    {{ item.title }}
-                  </p>
-                  <p class="text-xs text-stone-400 truncate">{{ item.artist }}</p>
-                </button>
-                <span class="text-xs text-stone-400 tabular-nums shrink-0">
-                  {{ formatTime(item.duration) }}
-                </span>
-                <div class="flex items-center gap-0.5 shrink-0">
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-material-symbols:arrow-upward-rounded"
-                    :disabled="idx === 0"
-                    class="min-h-9 min-w-9 justify-center text-stone-300"
-                    aria-label="Move up"
-                    @click="audio.moveQueueItem(idx, idx - 1)"
-                  />
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-material-symbols:arrow-downward-rounded"
-                    :disabled="idx === audio.queue.value.length - 1"
-                    class="min-h-9 min-w-9 justify-center text-stone-300"
-                    aria-label="Move down"
-                    @click="audio.moveQueueItem(idx, idx + 1)"
-                  />
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-material-symbols:close-rounded"
-                    class="min-h-9 min-w-9 justify-center text-stone-400 hover:text-red-300"
-                    aria-label="Remove from queue"
-                    @click="audio.removeFromQueue(idx)"
-                  />
-                </div>
-              </div>
-            </div>
+            <PlayerQueueList tone="dark" />
           </div>
         </div>
       </div>
@@ -612,7 +559,7 @@ const coverUrl = computed(() => {
             color="primary"
             aria-label="Seek track (Mobile player)"
           />
-          <div class="flex justify-between text-[11px] text-stone-400 tabular-nums">
+          <div class="flex justify-between text-xs text-stone-400 tabular-nums">
             <span>{{ formatTime(audio.currentTime.value) }}</span>
             <span>{{ formatTime(effectiveDuration) }}</span>
           </div>

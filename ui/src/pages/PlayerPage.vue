@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import KeoLogo from '../components/KeoLogo.vue'
 import PlayerNowPlaying from '../components/player/PlayerNowPlaying.vue'
+import PlayerQueueList from '../components/player/PlayerQueueList.vue'
 import { usePlayerAudio } from '../composables/usePlayerAudio'
 import { formatTime } from '../player/lrc'
 import {
@@ -74,7 +75,38 @@ const recentTracks = ref<PlayerTrack[]>([])
 const historyItems = ref<PlayerHistoryItem[]>([])
 const topTracks = ref<PlayerTrack[]>([])
 
-// Modals
+const COLOR_SCHEME_KEY = 'vueuse-color-scheme'
+type AppearanceMode = 'system' | 'light' | 'dark'
+
+const appearance = ref<AppearanceMode>('system')
+
+function applyAppearance(mode: AppearanceMode) {
+  appearance.value = mode
+  if (typeof window === 'undefined') return
+  localStorage.setItem(COLOR_SCHEME_KEY, mode === 'system' ? 'auto' : mode)
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  const isDark = mode === 'dark' || (mode === 'system' && prefersDark)
+  document.documentElement.classList.toggle('dark', isDark)
+}
+
+if (typeof window !== 'undefined') {
+  const saved = localStorage.getItem(COLOR_SCHEME_KEY)
+  if (saved === 'light' || saved === 'dark') {
+    appearance.value = saved
+  } else {
+    appearance.value = 'system'
+  }
+}
+
+const albumSort = ref<'album' | 'artist' | 'year'>('album')
+const albumSortItems = [
+  { label: 'A–Z', value: 'album' },
+  { label: 'Artist', value: 'artist' },
+  { label: 'Year', value: 'year' },
+]
+
+// Modals & drawers
+const queueSlideoverOpen = ref(false)
 const createPlaylistOpen = ref(false)
 const newPlaylistName = ref('')
 const renamePlaylistOpen = ref(false)
@@ -95,21 +127,21 @@ const currentView = computed<PlayerView>(() => {
 })
 
 const navItems = [
-  { to: '/player', label: 'Home', icon: 'i-material-symbols:home-rounded', view: 'home' },
-  { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-rounded', view: 'albums' },
-  { to: '/player/artists', label: 'Artists', icon: 'i-material-symbols:artist-rounded', view: 'artists' },
+  { to: '/player', label: 'Home', icon: 'i-material-symbols:home-outline-rounded', view: 'home' },
+  { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-outline', view: 'albums' },
+  { to: '/player/artists', label: 'Artists', icon: 'i-material-symbols:person-outline-rounded', view: 'artists' },
   { to: '/player/search', label: 'Search', icon: 'i-material-symbols:search-rounded', view: 'search' },
   { to: '/player/playlists', label: 'Playlists', icon: 'i-material-symbols:queue-music-rounded', view: 'playlists' },
-  { to: '/player/favorites', label: 'Favorites', icon: 'i-material-symbols:star-rounded', view: 'favorites' },
+  { to: '/player/favorites', label: 'Favorites', icon: 'i-material-symbols:star-outline-rounded', view: 'favorites' },
   { to: '/player/history', label: 'History', icon: 'i-material-symbols:history-rounded', view: 'history' },
 ]
 
 const mobileNavItems = [
-  { to: '/player', label: 'Home', icon: 'i-material-symbols:home-rounded', view: 'home' },
-  { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-rounded', view: 'albums' },
+  { to: '/player', label: 'Home', icon: 'i-material-symbols:home-outline-rounded', view: 'home' },
+  { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-outline', view: 'albums' },
   { to: '/player/search', label: 'Search', icon: 'i-material-symbols:search-rounded', view: 'search' },
   { to: '/player/playlists', label: 'Playlists', icon: 'i-material-symbols:queue-music-rounded', view: 'playlists' },
-  { to: '/player/favorites', label: 'Favs', icon: 'i-material-symbols:star-rounded', view: 'favorites' },
+  { to: '/player/favorites', label: 'Favs', icon: 'i-material-symbols:star-outline-rounded', view: 'favorites' },
   { to: '/player/history', label: 'History', icon: 'i-material-symbols:history-rounded', view: 'history' },
 ]
 
@@ -122,12 +154,53 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
   ],
   [
     {
+      label: 'Artists',
+      icon: 'i-material-symbols:person-outline-rounded',
+      onSelect: () => {
+        router.push('/player/artists')
+      },
+    },
+    {
       label: 'Now Playing',
       icon: 'i-material-symbols:graphic-eq-rounded',
       onSelect: () => {
         router.push('/player/now-playing')
       },
     },
+    {
+      label: 'Appearance',
+      icon:
+        appearance.value === 'dark'
+          ? 'i-material-symbols:dark-mode-outline-rounded'
+          : appearance.value === 'light'
+            ? 'i-material-symbols:light-mode-outline-rounded'
+            : 'i-material-symbols:computer-outline-rounded',
+      children: [
+        {
+          label: 'System',
+          icon: 'i-material-symbols:computer-outline-rounded',
+          type: 'checkbox',
+          checked: appearance.value === 'system',
+          onSelect: () => applyAppearance('system'),
+        },
+        {
+          label: 'Light',
+          icon: 'i-material-symbols:light-mode-outline-rounded',
+          type: 'checkbox',
+          checked: appearance.value === 'light',
+          onSelect: () => applyAppearance('light'),
+        },
+        {
+          label: 'Dark',
+          icon: 'i-material-symbols:dark-mode-outline-rounded',
+          type: 'checkbox',
+          checked: appearance.value === 'dark',
+          onSelect: () => applyAppearance('dark'),
+        },
+      ],
+    },
+  ],
+  [
     {
       label: 'Sign out',
       icon: 'i-material-symbols:logout-rounded',
@@ -153,6 +226,97 @@ const barVolume = computed({
   get: () => (audio.muted.value ? 0 : Math.round(audio.volume.value * 100)),
   set: (val: number) => audio.setVolume(val / 100),
 })
+
+const miniBarProgressPct = computed(() => {
+  const pct = (audio.currentTime.value / effectiveDuration.value) * 100
+  return Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0))
+})
+
+const albumDiscGroups = computed(() => {
+  const map = new Map<number, { track: PlayerTrack; flatIdx: number }[]>()
+  activeAlbumTracks.value.forEach((track, flatIdx) => {
+    const disc = track.disc_number && track.disc_number > 0 ? track.disc_number : 1
+    const bucket = map.get(disc)
+    if (bucket) bucket.push({ track, flatIdx })
+    else map.set(disc, [{ track, flatIdx }])
+  })
+  return Array.from(map.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([disc, items]) => ({ disc, items }))
+})
+
+const hasMultipleDiscs = computed(() => albumDiscGroups.value.length > 1)
+
+function isCurrentPlaylistRow(track: PlayerTrack, idx: number): boolean {
+  if (!isCurrentTrack(track.track_uuid)) return false
+  if (activePlaylist.value && audio.activeSourceKey.value === `playlist:${activePlaylist.value.id}`) {
+    return idx === audio.currentIndex.value
+  }
+  return idx === activePlaylistTracks.value.findIndex((t) => t.track_uuid === track.track_uuid)
+}
+
+function onVolumeWheel(e: WheelEvent) {
+  const step = e.deltaY < 0 ? 0.05 : -0.05
+  audio.setVolume(audio.volume.value + step)
+}
+
+function trackMenuItems(track: PlayerTrack): DropdownMenuItem[][] {
+  const queueGroup: DropdownMenuItem[] = [
+    {
+      label: 'Play next',
+      icon: 'i-material-symbols:playlist-play-rounded',
+      onSelect: () => {
+        audio.enqueueNext(track)
+        toast.add({ title: `Playing "${track.title}" next`, color: 'success' })
+      },
+    },
+    {
+      label: 'Add to queue',
+      icon: 'i-material-symbols:add-to-queue-rounded',
+      onSelect: () => {
+        audio.addToQueue(track)
+        toast.add({ title: `Added "${track.title}" to queue`, color: 'success' })
+      },
+    },
+  ]
+
+  const navGroup: DropdownMenuItem[] = []
+  if (track.album_id) {
+    navGroup.push({
+      label: 'Go to album',
+      icon: 'i-material-symbols:album-outline',
+      onSelect: () => {
+        void router.push(`/player/albums/${track.album_id}`)
+      },
+    })
+  }
+  if (track.artist_id) {
+    navGroup.push({
+      label: 'Go to artist',
+      icon: 'i-material-symbols:person-outline-rounded',
+      onSelect: () => {
+        void router.push(`/player/artists/${track.artist_id}`)
+      },
+    })
+  }
+
+  const actionGroup: DropdownMenuItem[] = [
+    {
+      label: 'Add to playlist',
+      icon: 'i-material-symbols:playlist-add-rounded',
+      onSelect: () => openAddToPlaylist(track),
+    },
+    {
+      label: track.starred ? 'Remove from favorites' : 'Favorite',
+      icon: track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded',
+      onSelect: () => {
+        void toggleStar(track)
+      },
+    },
+  ]
+
+  return navGroup.length > 0 ? [queueGroup, navGroup, actionGroup] : [queueGroup, actionGroup]
+}
 
 function pluralize(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`
@@ -335,7 +499,9 @@ async function loadCurrentView() {
     if (view === 'home') {
       homeData.value = await playerGet<PlayerHomeResponse>('/api/player/home')
     } else if (view === 'albums') {
-      const res = await playerGet<{ albums: PlayerAlbum[] }>('/api/player/albums?limit=200')
+      const res = await playerGet<{ albums: PlayerAlbum[] }>(
+        `/api/player/albums?sort=${encodeURIComponent(albumSort.value)}&limit=200`,
+      )
       albums.value = res.albums
     } else if (view === 'album-detail') {
       const id = String(route.params.albumId || '')
@@ -610,6 +776,7 @@ async function movePlaylistItem(index: number, delta: number) {
 function handleKeydown(e: KeyboardEvent) {
   if (!user.value) return
   if (
+    queueSlideoverOpen.value ||
     createPlaylistOpen.value ||
     renamePlaylistOpen.value ||
     deletePlaylistOpen.value ||
@@ -639,6 +806,16 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === 'ArrowRight') {
     e.preventDefault()
     audio.seek(audio.currentTime.value + 5)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    audio.setVolume(audio.volume.value + 0.05)
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    audio.setVolume(audio.volume.value - 0.05)
+  } else if (e.key.toLowerCase() === 's') {
+    audio.toggleShuffle()
+  } else if (e.key.toLowerCase() === 'r') {
+    audio.cycleRepeat()
   } else if (e.key.toLowerCase() === 'n') {
     audio.next()
   } else if (e.key.toLowerCase() === 'p') {
@@ -771,12 +948,12 @@ onBeforeUnmount(() => {
   <div v-else class="h-dvh flex flex-col bg-default text-default overflow-hidden">
     <div class="flex-1 min-h-0 flex overflow-hidden">
       <!-- Desktop Left Rail -->
-      <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-default bg-elevated/40">
-        <div class="h-14 px-4 flex items-center justify-between border-b border-default shrink-0">
+      <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-default bg-default">
+        <div class="h-16 px-4 flex items-center justify-between border-b border-default shrink-0">
           <RouterLink to="/player" class="flex items-center">
-            <KeoLogo variant="lockup" :size="26" class="text-highlighted" />
+            <KeoLogo variant="lockup" :size="32" class="text-highlighted" />
           </RouterLink>
-          <span class="text-[11px] uppercase tracking-wider text-muted font-medium">Player</span>
+          <span class="text-xs uppercase tracking-wider text-muted font-medium">Player</span>
         </div>
 
         <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-5" aria-label="Player navigation">
@@ -785,11 +962,11 @@ onBeforeUnmount(() => {
               v-for="item in navItems"
               :key="item.to"
               :to="item.to"
-              class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+              class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[15px] leading-6 font-medium transition-colors"
               :class="
                 isNavActive(item.view)
-                  ? 'bg-primary/12 text-primary'
-                  : 'text-default hover:bg-muted/60'
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-default hover:bg-elevated/60'
               "
             >
               <UIcon :name="item.icon" class="size-5 shrink-0" aria-hidden="true" />
@@ -797,11 +974,11 @@ onBeforeUnmount(() => {
             </RouterLink>
             <RouterLink
               to="/player/now-playing"
-              class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+              class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[15px] leading-6 font-medium transition-colors"
               :class="
                 isNavActive('now-playing')
-                  ? 'bg-primary/12 text-primary'
-                  : 'text-default hover:bg-muted/60'
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-default hover:bg-elevated/60'
               "
             >
               <UIcon name="i-material-symbols:graphic-eq-rounded" class="size-5 shrink-0" aria-hidden="true" />
@@ -811,7 +988,7 @@ onBeforeUnmount(() => {
 
           <div class="space-y-1">
             <div class="flex items-center justify-between px-3 pb-1">
-              <span class="text-[11px] uppercase tracking-wider text-muted font-medium">Your Playlists</span>
+              <span class="text-xs uppercase tracking-wider text-muted font-medium">Your Playlists</span>
               <UButton
                 size="sm"
                 color="neutral"
@@ -829,12 +1006,12 @@ onBeforeUnmount(() => {
               class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-sm transition-colors"
               :class="
                 currentView === 'playlist-detail' && String(route.params.playlistId) === String(pl.id)
-                  ? 'bg-primary/12 text-primary font-medium'
-                  : 'text-muted hover:text-default hover:bg-muted/60'
+                  ? 'bg-primary/10 text-primary font-medium'
+                  : 'text-muted hover:text-default hover:bg-elevated/60'
               "
             >
               <span class="truncate">{{ pl.name }}</span>
-              <span class="text-[11px] tabular-nums opacity-70">{{ pl.track_count }}</span>
+              <span class="text-xs tabular-nums opacity-70">{{ pl.track_count }}</span>
             </RouterLink>
           </div>
         </nav>
@@ -887,7 +1064,7 @@ onBeforeUnmount(() => {
           :class="
             currentView === 'now-playing'
               ? 'overflow-hidden p-2 sm:p-3 pb-16 md:pb-3 flex flex-col'
-              : 'overflow-y-auto px-4 sm:px-6 lg:px-8 py-5 pb-36 md:pb-6'
+              : 'overflow-y-auto px-4 sm:px-6 py-5 pb-36 md:pb-6'
           "
         >
           <UAlert v-if="viewError" color="error" variant="soft" :title="viewError" class="mb-4" />
@@ -906,7 +1083,7 @@ onBeforeUnmount(() => {
             role="status"
             aria-busy="true"
             aria-label="Loading view"
-            class="space-y-5 max-w-6xl"
+            class="space-y-5"
           >
             <div class="h-8 w-48 rounded-lg bg-elevated animate-pulse" aria-hidden="true" />
             <div
@@ -922,11 +1099,11 @@ onBeforeUnmount(() => {
                 currentView === 'favorites' ||
                 currentView === 'history'
               "
-              class="divide-y divide-default rounded-xl border border-default overflow-hidden"
+              class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default"
               aria-hidden="true"
             >
-              <div v-for="n in 6" :key="n" class="flex items-center gap-3 px-3 py-2.5">
-                <div class="size-10 rounded-lg bg-elevated animate-pulse shrink-0" />
+              <div v-for="n in 6" :key="n" class="flex items-center gap-3 px-3.5 py-2.5">
+                <div class="size-10 rounded-md bg-elevated animate-pulse shrink-0" />
                 <div class="flex-1 space-y-2">
                   <div class="h-3.5 w-48 max-w-full rounded bg-elevated animate-pulse" />
                   <div class="h-3 w-32 max-w-full rounded bg-elevated animate-pulse" />
@@ -935,15 +1112,20 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-else
-              class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"
+              class="grid gap-x-4 gap-y-6"
+              :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
               aria-hidden="true"
             >
-              <div v-for="n in 8" :key="n" class="h-44 rounded-xl bg-elevated animate-pulse" />
+              <div v-for="n in 10" :key="n" class="flex flex-col gap-2">
+                <div class="aspect-square w-full rounded-lg bg-elevated animate-pulse" />
+                <div class="h-4 w-3/4 rounded bg-elevated animate-pulse" />
+                <div class="h-3 w-1/2 rounded bg-elevated animate-pulse" />
+              </div>
             </div>
           </div>
 
           <!-- Home -->
-          <div v-else-if="currentView === 'home'" class="space-y-8 max-w-6xl">
+          <div v-else-if="currentView === 'home'" class="space-y-8">
             <div class="flex items-center justify-between gap-3">
               <div>
                 <h1 class="text-2xl font-semibold text-highlighted">
@@ -968,25 +1150,25 @@ onBeforeUnmount(() => {
                 <div
                   v-for="(track, idx) in homeData.recently_played"
                   :key="track.track_uuid"
-                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40 transition-colors"
-                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                  class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
                 >
                   <button
                     type="button"
                     class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
                     @click="audio.playTrack(track, homeData.recently_played, idx)"
                   >
-                    <div class="relative size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                    <div class="relative size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                       <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                      <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                         <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                         <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                         <span class="truncate">{{ track.title }}</span>
                       </p>
-                      <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                      <p class="text-sm text-muted truncate">{{ track.artist }}</p>
                     </div>
                   </button>
                   <span class="hidden sm:block text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
@@ -1008,6 +1190,16 @@ onBeforeUnmount(() => {
                     aria-label="Add to playlist"
                     @click="openAddToPlaylist(track)"
                   />
+                  <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
             </section>
@@ -1017,19 +1209,24 @@ onBeforeUnmount(() => {
                 <h2 class="text-lg font-semibold text-highlighted">Albums to spin</h2>
                 <UButton to="/player/albums" variant="ghost" color="neutral" size="sm">View all</UButton>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+              <div
+                class="grid gap-x-4 gap-y-6"
+                :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+              >
                 <RouterLink
                   v-for="alb in homeData.random_albums"
                   :key="alb.album_id"
                   :to="`/player/albums/${alb.album_id}`"
-                  class="group rounded-xl border border-default p-2.5 hover:bg-muted/40 transition-colors min-w-0"
+                  class="group flex flex-col min-w-0"
                 >
-                  <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
-                    <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" @error="markCoverBroken(alb.cover_url)" />
-                    <UIcon v-else name="i-material-symbols:album-rounded" class="size-10 text-muted" aria-hidden="true" />
+                  <div class="aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center">
+                    <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200" @error="markCoverBroken(alb.cover_url)" />
+                    <UIcon v-else name="i-material-symbols:album-outline" class="size-10 text-muted" aria-hidden="true" />
                   </div>
-                  <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
-                  <p class="text-xs text-muted truncate">{{ alb.artist }}</p>
+                  <div class="pt-2 flex flex-col gap-0.5 min-w-0">
+                    <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ alb.album }}</p>
+                    <p class="text-sm text-muted truncate">{{ alb.artist }}</p>
+                  </div>
                 </RouterLink>
               </div>
             </section>
@@ -1040,25 +1237,25 @@ onBeforeUnmount(() => {
                 <div
                   v-for="(track, idx) in homeData.recently_added"
                   :key="track.track_uuid"
-                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40 transition-colors"
-                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                  class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
                 >
                   <button
                     type="button"
                     class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
                     @click="audio.playTrack(track, homeData.recently_added, idx)"
                   >
-                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                    <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                       <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                      <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                         <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                         <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                         <span class="truncate">{{ track.title }}</span>
                       </p>
-                      <p class="text-xs text-muted truncate">
+                      <p class="text-sm text-muted truncate">
                         {{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span>
                       </p>
                     </div>
@@ -1082,6 +1279,16 @@ onBeforeUnmount(() => {
                     aria-label="Add to playlist"
                     @click="openAddToPlaylist(track)"
                   />
+                  <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
             </section>
@@ -1095,219 +1302,125 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Albums grid -->
-          <div v-else-if="currentView === 'albums'" class="space-y-5 max-w-6xl">
-            <h1 class="text-2xl font-semibold text-highlighted">Albums</h1>
-            <div v-if="albums.length" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+          <div v-else-if="currentView === 'albums'" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h1 class="text-2xl font-semibold text-highlighted">Albums</h1>
+              <USelect
+                id="player-albums-sort"
+                v-model="albumSort"
+                name="player_albums_sort"
+                aria-label="Sort albums"
+                :items="albumSortItems"
+                class="w-36"
+                @update:model-value="loadCurrentView()"
+              />
+            </div>
+            <div
+              v-if="albums.length"
+              class="grid gap-x-4 gap-y-6"
+              :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+            >
               <RouterLink
                 v-for="alb in albums"
                 :key="alb.album_id"
                 :to="`/player/albums/${alb.album_id}`"
-                class="group rounded-xl border border-default p-3 hover:bg-muted/40 transition-colors min-w-0"
+                class="group flex flex-col min-w-0"
+                data-testid="player-album-card"
               >
-                <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2.5 flex items-center justify-center">
-                  <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" @error="markCoverBroken(alb.cover_url)" />
-                  <UIcon v-else name="i-material-symbols:album-rounded" class="size-10 text-muted" aria-hidden="true" />
+                <div class="aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center">
+                  <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200" @error="markCoverBroken(alb.cover_url)" />
+                  <UIcon v-else name="i-material-symbols:album-outline" class="size-10 text-muted" aria-hidden="true" />
                 </div>
-                <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
-                <p class="text-xs text-muted truncate">{{ alb.artist }}<span v-if="alb.year"> · {{ alb.year }}</span></p>
+                <div class="pt-2 flex flex-col gap-0.5 min-w-0">
+                  <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ alb.album }}</p>
+                  <p class="text-sm text-muted truncate">{{ alb.artist }}</p>
+                  <p v-if="alb.year || alb.track_count" class="text-xs text-muted tabular-nums truncate">
+                    <span v-if="alb.year">{{ alb.year }}</span>
+                    <span v-if="alb.year && alb.track_count"> · </span>
+                    <span v-if="alb.track_count">{{ pluralize(alb.track_count, 'track') }}</span>
+                  </p>
+                </div>
               </RouterLink>
             </div>
-            <UEmpty v-else icon="i-material-symbols:album-rounded" title="No albums found" />
+            <UEmpty v-else icon="i-material-symbols:album-outline" title="No albums found" />
           </div>
 
           <!-- Album detail -->
-          <div v-else-if="currentView === 'album-detail' && activeAlbum" class="space-y-6 max-w-5xl">
+          <div v-else-if="currentView === 'album-detail' && activeAlbum" class="space-y-6">
             <div class="flex flex-col sm:flex-row gap-5 sm:items-end">
-              <div class="size-40 sm:size-44 rounded-2xl overflow-hidden bg-elevated shrink-0 flex items-center justify-center border border-default">
+              <div class="size-40 sm:size-44 rounded-2xl overflow-hidden bg-muted shrink-0 flex items-center justify-center ring-1 ring-inset ring-black/10 dark:ring-white/10">
                 <img v-if="coverSrc(activeAlbum.cover_url)" :src="coverSrc(activeAlbum.cover_url)" :alt="activeAlbum.album" class="size-full object-cover" @error="markCoverBroken(activeAlbum.cover_url)" />
-                <UIcon v-else name="i-material-symbols:album-rounded" class="size-14 text-muted" aria-hidden="true" />
+                <UIcon v-else name="i-material-symbols:album-outline" class="size-14 text-muted" aria-hidden="true" />
               </div>
               <div class="space-y-2 min-w-0">
                 <p class="text-xs uppercase tracking-wider text-muted font-medium">{{ activeAlbum.album_type || 'Album' }}</p>
                 <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeAlbum.album }}</h1>
                 <p class="text-sm text-muted">
-                  {{ activeAlbum.artist }}
+                  <RouterLink
+                    v-if="activeAlbum.artist_id"
+                    :to="`/player/artists/${activeAlbum.artist_id}`"
+                    class="hover:text-highlighted hover:underline"
+                  >
+                    {{ activeAlbum.artist }}
+                  </RouterLink>
+                  <span v-else>{{ activeAlbum.artist }}</span>
                   <span v-if="activeAlbum.year"> · {{ activeAlbum.year }}</span>
                   · {{ pluralize(activeAlbumTracks.length, 'track') }}
                 </p>
-                <div class="flex items-center gap-2 pt-1">
+                <div class="flex flex-wrap items-center gap-2 pt-1">
                   <UButton
                     v-if="activeAlbumTracks.length"
                     color="primary"
                     variant="solid"
                     icon="i-material-symbols:play-arrow-rounded"
-                    @click="audio.playTrack(activeAlbumTracks[0], activeAlbumTracks, 0)"
+                    @click="audio.playTrack(activeAlbumTracks[0], activeAlbumTracks, 0, `album:${activeAlbum.album_id}`)"
                   >
                     Play album
+                  </UButton>
+                  <UButton
+                    v-if="activeAlbumTracks.length > 1"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-material-symbols:shuffle-rounded"
+                    @click="audio.playShuffled(activeAlbumTracks, `album:${activeAlbum.album_id}`)"
+                  >
+                    Shuffle
                   </UButton>
                   <UButton to="/player/albums" color="neutral" variant="outline">Back</UButton>
                 </div>
               </div>
             </div>
 
-            <div class="divide-y divide-default rounded-xl border border-default overflow-hidden">
-              <div
-                v-for="(track, idx) in activeAlbumTracks"
-                :key="track.track_uuid"
-                class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40"
-                :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
-              >
-                <button
-                  type="button"
-                  class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
-                  @click="audio.playTrack(track, activeAlbumTracks, idx)"
-                >
-                  <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="w-6 flex justify-end shrink-0" role="img" aria-label="Playing">
-                    <span class="keo-eq"><span /><span /><span /></span>
-                  </span>
-                  <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="w-6 size-4 text-primary shrink-0" aria-label="Paused" />
-                  <span v-else class="w-6 text-xs text-muted tabular-nums text-end shrink-0">{{ track.track_number ?? idx + 1 }}</span>
-                  <div class="min-w-0">
-                    <p class="text-sm font-medium truncate" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
-                      {{ track.title }}
-                    </p>
-                    <p class="text-xs text-muted truncate">{{ track.artist }}</p>
-                  </div>
-                </button>
-                <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="ghost"
-                  :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
-                  :class="track.starred ? 'min-h-9 min-w-9 justify-center text-primary' : 'min-h-9 min-w-9 justify-center text-muted'"
-                  aria-label="Toggle favorite"
-                  @click="toggleStar(track)"
-                />
-                <UButton
-                  size="sm"
-                  color="neutral"
-                  variant="ghost"
-                  icon="i-material-symbols:playlist-add-rounded"
-                  class="min-h-9 min-w-9 justify-center"
-                  aria-label="Add to playlist"
-                  @click="openAddToPlaylist(track)"
-                />
-              </div>
-            </div>
-          </div>
-
-          <!-- Artists grid -->
-          <div v-else-if="currentView === 'artists'" class="space-y-5 max-w-6xl">
-            <h1 class="text-2xl font-semibold text-highlighted">Artists</h1>
-            <div v-if="artists.length" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              <RouterLink
-                v-for="art in artists"
-                :key="art.artist_id"
-                :to="`/player/artists/${art.artist_id}`"
-                class="group rounded-xl border border-default p-3 hover:bg-muted/40 transition-colors text-center min-w-0"
-              >
+            <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+              <template v-for="group in albumDiscGroups" :key="`disc-${group.disc}`">
                 <div
-                  class="aspect-square overflow-hidden bg-muted dark:bg-stone-800/80 ring-1 ring-inset ring-default mb-2.5 flex items-center justify-center"
-                  :class="artistCoverSrc(art.cover_url) && isArtistCoverLocal(art.cover_url) ? 'rounded-2xl' : 'rounded-full'"
+                  v-if="hasMultipleDiscs"
+                  data-testid="disc-header"
+                  class="px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-muted bg-muted/40"
                 >
-                  <img
-                    v-if="artistCoverSrc(art.cover_url)"
-                    :src="artistCoverSrc(art.cover_url)"
-                    :alt="art.artist"
-                    class="size-full object-cover group-hover:scale-[1.03] transition-transform"
-                    :class="isArtistCoverLocal(art.cover_url) ? '' : 'object-top'"
-                    @error="markArtistCoverBroken(art.cover_url)"
-                  />
-                  <span v-else class="text-3xl font-semibold text-muted select-none">
-                    {{ art.artist.trim().slice(0, 1).toUpperCase() || '?' }}
-                  </span>
+                  Disc {{ group.disc }}
                 </div>
-                <p class="text-sm font-medium text-highlighted truncate">{{ art.artist }}</p>
-                <p class="text-xs text-muted">{{ pluralize(art.track_count, 'track') }}</p>
-              </RouterLink>
-            </div>
-            <UEmpty v-else icon="i-material-symbols:artist-rounded" title="No artists found" />
-          </div>
-
-          <!-- Artist detail -->
-          <div v-else-if="currentView === 'artist-detail' && activeArtist" class="space-y-6 max-w-5xl">
-            <div class="flex flex-col sm:flex-row gap-4 sm:items-center">
-              <div
-                class="size-28 overflow-hidden bg-muted dark:bg-stone-800/80 ring-1 ring-inset ring-default shrink-0 flex items-center justify-center"
-                :class="artistCoverSrc(activeArtist.cover_url) && isArtistCoverLocal(activeArtist.cover_url) ? 'rounded-2xl' : 'rounded-full'"
-              >
-                <img
-                  v-if="artistCoverSrc(activeArtist.cover_url)"
-                  :src="artistCoverSrc(activeArtist.cover_url)"
-                  :alt="activeArtist.artist"
-                  class="size-full object-cover"
-                  :class="isArtistCoverLocal(activeArtist.cover_url) ? '' : 'object-top'"
-                  @error="markArtistCoverBroken(activeArtist.cover_url)"
-                />
-                <span v-else class="text-4xl font-semibold text-muted select-none">
-                  {{ activeArtist.artist.trim().slice(0, 1).toUpperCase() || '?' }}
-                </span>
-              </div>
-              <div class="space-y-2">
-                <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeArtist.artist }}</h1>
-                <p class="text-sm text-muted">
-                  {{ pluralize(activeArtistAlbums.length, 'album') }} · {{ pluralize(activeArtistTracks.length, 'track') }}
-                </p>
-                <div class="flex items-center gap-2">
-                  <UButton
-                    v-if="activeArtistTracks.length"
-                    color="primary"
-                    variant="solid"
-                    icon="i-material-symbols:play-arrow-rounded"
-                    @click="audio.playTrack(activeArtistTracks[0], activeArtistTracks, 0)"
-                  >
-                    Play all
-                  </UButton>
-                  <UButton to="/player/artists" color="neutral" variant="outline">Back</UButton>
-                </div>
-              </div>
-            </div>
-
-            <section v-if="activeArtistAlbums.length" class="space-y-3">
-              <h2 class="text-lg font-semibold text-highlighted">Albums</h2>
-              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
-                <RouterLink
-                  v-for="alb in activeArtistAlbums"
-                  :key="alb.album_id"
-                  :to="`/player/albums/${alb.album_id}`"
-                  class="rounded-xl border border-default p-2.5 hover:bg-muted/40 min-w-0"
-                >
-                  <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
-                    <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover" @error="markCoverBroken(alb.cover_url)" />
-                    <UIcon v-else name="i-material-symbols:album-rounded" class="size-8 text-muted" aria-hidden="true" />
-                  </div>
-                  <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
-                  <p class="text-xs text-muted">{{ alb.year || alb.album_type }}</p>
-                </RouterLink>
-              </div>
-            </section>
-
-            <section class="space-y-3">
-              <h2 class="text-lg font-semibold text-highlighted">Tracks</h2>
-              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden">
                 <div
-                  v-for="(track, idx) in activeArtistTracks"
+                  v-for="{ track, flatIdx } in group.items"
                   :key="track.track_uuid"
-                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
-                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                  class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
                 >
                   <button
                     type="button"
                     class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
-                    @click="audio.playTrack(track, activeArtistTracks, idx)"
+                    @click="audio.playTrack(track, activeAlbumTracks, flatIdx, `album:${activeAlbum.album_id}`)"
                   >
-                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
-                      <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
-                        <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
-                        <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
-                        <span class="truncate">{{ track.title }}</span>
+                    <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="w-6 flex justify-end shrink-0" role="img" aria-label="Playing">
+                      <span class="keo-eq"><span /><span /><span /></span>
+                    </span>
+                    <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="w-6 size-4 text-primary shrink-0" aria-label="Paused" />
+                    <span v-else class="w-6 text-xs text-muted tabular-nums text-end shrink-0">{{ track.track_number ?? flatIdx + 1 }}</span>
+                    <div class="min-w-0">
+                      <p class="font-track truncate" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                        {{ track.title }}
                       </p>
-                      <p class="text-xs text-muted truncate">{{ track.album }}</p>
+                      <p class="text-sm text-muted truncate">{{ track.artist }}</p>
                     </div>
                   </button>
                   <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
@@ -1329,13 +1442,195 @@ onBeforeUnmount(() => {
                     aria-label="Add to playlist"
                     @click="openAddToPlaylist(track)"
                   />
+                  <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <!-- Artists grid -->
+          <div v-else-if="currentView === 'artists'" class="space-y-5">
+            <h1 class="text-2xl font-semibold text-highlighted">Artists</h1>
+            <div
+              v-if="artists.length"
+              class="grid gap-x-4 gap-y-6"
+              :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+            >
+              <RouterLink
+                v-for="art in artists"
+                :key="art.artist_id"
+                :to="`/player/artists/${art.artist_id}`"
+                class="group flex flex-col text-center min-w-0"
+              >
+                <div
+                  class="aspect-square w-full overflow-hidden bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center"
+                  :class="artistCoverSrc(art.cover_url) && isArtistCoverLocal(art.cover_url) ? 'rounded-2xl' : 'rounded-full'"
+                >
+                  <img
+                    v-if="artistCoverSrc(art.cover_url)"
+                    :src="artistCoverSrc(art.cover_url)"
+                    :alt="art.artist"
+                    class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                    :class="isArtistCoverLocal(art.cover_url) ? '' : 'object-top'"
+                    @error="markArtistCoverBroken(art.cover_url)"
+                  />
+                  <span v-else class="text-3xl font-semibold text-muted select-none">
+                    {{ art.artist.trim().slice(0, 1).toUpperCase() || '?' }}
+                  </span>
+                </div>
+                <div class="pt-2 flex flex-col gap-0.5 min-w-0">
+                  <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ art.artist }}</p>
+                  <p class="text-xs text-muted tabular-nums">{{ pluralize(art.track_count, 'track') }}</p>
+                </div>
+              </RouterLink>
+            </div>
+            <UEmpty v-else icon="i-material-symbols:person-outline-rounded" title="No artists found" />
+          </div>
+
+          <!-- Artist detail -->
+          <div v-else-if="currentView === 'artist-detail' && activeArtist" class="space-y-6">
+            <div class="flex flex-col sm:flex-row gap-4 sm:items-center">
+              <div
+                class="size-28 overflow-hidden bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 shrink-0 flex items-center justify-center"
+                :class="artistCoverSrc(activeArtist.cover_url) && isArtistCoverLocal(activeArtist.cover_url) ? 'rounded-2xl' : 'rounded-full'"
+              >
+                <img
+                  v-if="artistCoverSrc(activeArtist.cover_url)"
+                  :src="artistCoverSrc(activeArtist.cover_url)"
+                  :alt="activeArtist.artist"
+                  class="size-full object-cover"
+                  :class="isArtistCoverLocal(activeArtist.cover_url) ? '' : 'object-top'"
+                  @error="markArtistCoverBroken(activeArtist.cover_url)"
+                />
+                <span v-else class="text-4xl font-semibold text-muted select-none">
+                  {{ activeArtist.artist.trim().slice(0, 1).toUpperCase() || '?' }}
+                </span>
+              </div>
+              <div class="space-y-2">
+                <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeArtist.artist }}</h1>
+                <p class="text-sm text-muted tabular-nums">
+                  {{ pluralize(activeArtistAlbums.length, 'album') }} · {{ pluralize(activeArtistTracks.length, 'track') }}
+                </p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    v-if="activeArtistTracks.length"
+                    color="primary"
+                    variant="solid"
+                    icon="i-material-symbols:play-arrow-rounded"
+                    @click="audio.playTrack(activeArtistTracks[0], activeArtistTracks, 0, `artist:${activeArtist.artist_id}`)"
+                  >
+                    Play all
+                  </UButton>
+                  <UButton
+                    v-if="activeArtistTracks.length > 1"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-material-symbols:shuffle-rounded"
+                    @click="audio.playShuffled(activeArtistTracks, `artist:${activeArtist.artist_id}`)"
+                  >
+                    Shuffle
+                  </UButton>
+                  <UButton to="/player/artists" color="neutral" variant="outline">Back</UButton>
+                </div>
+              </div>
+            </div>
+
+            <section v-if="activeArtistAlbums.length" class="space-y-3">
+              <h2 class="text-lg font-semibold text-highlighted">Albums</h2>
+              <div
+                class="grid gap-x-4 gap-y-6"
+                :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+              >
+                <RouterLink
+                  v-for="alb in activeArtistAlbums"
+                  :key="alb.album_id"
+                  :to="`/player/albums/${alb.album_id}`"
+                  class="group flex flex-col min-w-0"
+                >
+                  <div class="aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center">
+                    <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200" @error="markCoverBroken(alb.cover_url)" />
+                    <UIcon v-else name="i-material-symbols:album-outline" class="size-8 text-muted" aria-hidden="true" />
+                  </div>
+                  <div class="pt-2 flex flex-col gap-0.5 min-w-0">
+                    <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ alb.album }}</p>
+                    <p class="text-xs text-muted tabular-nums">{{ alb.year || alb.album_type }}</p>
+                  </div>
+                </RouterLink>
+              </div>
+            </section>
+
+            <section class="space-y-3">
+              <h2 class="text-lg font-semibold text-highlighted">Tracks</h2>
+              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+                <div
+                  v-for="(track, idx) in activeArtistTracks"
+                  :key="track.track_uuid"
+                  class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
+                >
+                  <button
+                    type="button"
+                    class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
+                    @click="audio.playTrack(track, activeArtistTracks, idx, `artist:${activeArtist.artist_id}`)"
+                  >
+                    <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
+                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
+                      <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                        <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
+                        <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
+                        <span class="truncate">{{ track.title }}</span>
+                      </p>
+                      <p class="text-sm text-muted truncate">{{ track.album }}</p>
+                    </div>
+                  </button>
+                  <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+                    :class="track.starred ? 'min-h-9 min-w-9 justify-center text-primary' : 'min-h-9 min-w-9 justify-center text-muted'"
+                    aria-label="Toggle favorite"
+                    @click="toggleStar(track)"
+                  />
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-material-symbols:playlist-add-rounded"
+                    class="min-h-9 min-w-9 justify-center"
+                    aria-label="Add to playlist"
+                    @click="openAddToPlaylist(track)"
+                  />
+                  <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
             </section>
           </div>
 
           <!-- Search -->
-          <div v-else-if="currentView === 'search'" class="space-y-6 max-w-5xl">
+          <div v-else-if="currentView === 'search'" class="space-y-6">
             <div class="space-y-2">
               <h1 class="text-2xl font-semibold text-highlighted">Search</h1>
               <UInput
@@ -1363,29 +1658,29 @@ onBeforeUnmount(() => {
             <template v-else-if="searchResults && searchQuery.trim()">
               <section v-if="searchResults.tracks.length" class="space-y-2">
                 <h2 class="text-lg font-semibold text-highlighted">Tracks</h2>
-                <div class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+                <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
                   <div
                     v-for="(track, idx) in searchResults.tracks"
                     :key="track.track_uuid"
-                    class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
-                    :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                    class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                    :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
                   >
                     <button
                       type="button"
                       class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
                       @click="audio.playTrack(track, searchResults.tracks, idx)"
                     >
-                      <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                      <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                         <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                         <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                       </div>
                       <div class="min-w-0 flex-1">
-                        <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                        <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                           <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                           <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                           <span class="truncate">{{ track.title }}</span>
                         </p>
-                        <p class="text-xs text-muted truncate">{{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span></p>
+                        <p class="text-sm text-muted truncate">{{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span></p>
                       </div>
                     </button>
                     <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
@@ -1407,25 +1702,40 @@ onBeforeUnmount(() => {
                       aria-label="Add to playlist"
                       @click="openAddToPlaylist(track)"
                     />
+                    <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                      <UButton
+                        size="sm"
+                        color="neutral"
+                        variant="ghost"
+                        icon="i-material-symbols:more-horiz"
+                        class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                        aria-label="Track actions"
+                      />
+                    </UDropdownMenu>
                   </div>
                 </div>
               </section>
 
               <section v-if="searchResults.albums.length" class="space-y-2">
                 <h2 class="text-lg font-semibold text-highlighted">Albums</h2>
-                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                <div
+                  class="grid gap-x-4 gap-y-6"
+                  :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+                >
                   <RouterLink
                     v-for="alb in searchResults.albums"
                     :key="alb.album_id"
                     :to="`/player/albums/${alb.album_id}`"
-                    class="rounded-xl border border-default p-2.5 hover:bg-muted/40 min-w-0"
+                    class="group flex flex-col min-w-0"
                   >
-                    <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
-                      <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover" @error="markCoverBroken(alb.cover_url)" />
-                      <UIcon v-else name="i-material-symbols:album-rounded" class="size-8 text-muted" aria-hidden="true" />
+                    <div class="aspect-square w-full overflow-hidden rounded-lg bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center">
+                      <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200" @error="markCoverBroken(alb.cover_url)" />
+                      <UIcon v-else name="i-material-symbols:album-outline" class="size-8 text-muted" aria-hidden="true" />
                     </div>
-                    <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
-                    <p class="text-xs text-muted truncate">{{ alb.artist }}</p>
+                    <div class="pt-2 flex flex-col gap-0.5 min-w-0">
+                      <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ alb.album }}</p>
+                      <p class="text-sm text-muted truncate">{{ alb.artist }}</p>
+                    </div>
                   </RouterLink>
                 </div>
               </section>
@@ -1454,7 +1764,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Playlists list -->
-          <div v-else-if="currentView === 'playlists'" class="space-y-5 max-w-5xl">
+          <div v-else-if="currentView === 'playlists'" class="space-y-5">
             <div class="flex items-center justify-between gap-3">
               <h1 class="text-2xl font-semibold text-highlighted">Playlists</h1>
               <UButton
@@ -1471,11 +1781,11 @@ onBeforeUnmount(() => {
                 v-for="pl in playlists"
                 :key="pl.id"
                 :to="`/player/playlists/${pl.id}`"
-                class="rounded-xl border border-default p-4 hover:bg-muted/40 transition-colors flex items-center justify-between gap-3"
+                class="rounded-xl border border-default bg-default p-4 hover:bg-elevated/60 transition-colors flex items-center justify-between gap-3"
               >
                 <div class="min-w-0">
-                  <p class="text-base font-medium text-highlighted truncate">{{ pl.name }}</p>
-                  <p class="text-xs text-muted">{{ pluralize(pl.track_count, 'playable track') }}</p>
+                  <p class="font-track text-highlighted truncate">{{ pl.name }}</p>
+                  <p class="text-xs text-muted tabular-nums">{{ pluralize(pl.track_count, 'playable track') }}</p>
                 </div>
                 <UIcon name="i-material-symbols:chevron-right-rounded" class="size-5 text-muted shrink-0" aria-hidden="true" />
               </RouterLink>
@@ -1489,50 +1799,61 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Playlist detail -->
-          <div v-else-if="currentView === 'playlist-detail' && activePlaylist" class="space-y-5 max-w-5xl">
+          <div v-else-if="currentView === 'playlist-detail' && activePlaylist" class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 class="text-2xl font-semibold text-highlighted">{{ activePlaylist.name }}</h1>
-                <p class="text-sm text-muted">{{ pluralize(activePlaylistTracks.length, 'track') }}</p>
+                <p class="text-sm text-muted tabular-nums">{{ pluralize(activePlaylistTracks.length, 'track') }}</p>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <UButton
                   v-if="activePlaylistTracks.length"
                   color="primary"
                   variant="solid"
                   icon="i-material-symbols:play-arrow-rounded"
-                  @click="audio.playTrack(activePlaylistTracks[0], activePlaylistTracks, 0)"
+                  @click="audio.playTrack(activePlaylistTracks[0], activePlaylistTracks, 0, `playlist:${activePlaylist.id}`)"
                 >
                   Play
+                </UButton>
+                <UButton
+                  v-if="activePlaylistTracks.length > 1"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-material-symbols:shuffle-rounded"
+                  @click="audio.playShuffled(activePlaylistTracks, `playlist:${activePlaylist.id}`)"
+                >
+                  Shuffle
                 </UButton>
                 <UButton color="neutral" variant="outline" @click="openRenamePlaylist">Rename</UButton>
                 <UButton color="error" variant="outline" @click="deletePlaylistOpen = true">Delete</UButton>
               </div>
             </div>
 
-            <div v-if="activePlaylistTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+            <div v-if="activePlaylistTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
               <div
                 v-for="(track, idx) in activePlaylistTracks"
                 :key="`${track.track_uuid}-${idx}`"
-                class="flex items-center gap-2 px-3 py-2.5 hover:bg-muted/40"
-                :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                class="group flex items-center gap-2 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                :class="isCurrentPlaylistRow(track, idx) ? 'bg-primary/10' : ''"
+                data-testid="playlist-track-row"
+                :data-active="isCurrentPlaylistRow(track, idx) ? 'true' : 'false'"
               >
                 <button
                   type="button"
                   class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
-                  @click="audio.playTrack(track, activePlaylistTracks, idx)"
+                  @click="audio.playTrack(track, activePlaylistTracks, idx, `playlist:${activePlaylist.id}`)"
                 >
-                  <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                  <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                     <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                     <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                   </div>
                   <div class="min-w-0 flex-1">
-                    <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
-                      <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
-                      <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
+                    <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentPlaylistRow(track, idx) ? 'text-primary' : 'text-highlighted'">
+                      <span v-if="isCurrentPlaylistRow(track, idx) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
+                      <UIcon v-else-if="isCurrentPlaylistRow(track, idx)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                       <span class="truncate">{{ track.title }}</span>
                     </p>
-                    <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                    <p class="text-sm text-muted truncate">{{ track.artist }}</p>
                   </div>
                 </button>
                 <span class="hidden sm:block text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
@@ -1565,6 +1886,16 @@ onBeforeUnmount(() => {
                   aria-label="Remove from playlist"
                   @click="removePlaylistItem(track.position ?? idx)"
                 />
+                <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-material-symbols:more-horiz"
+                    class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                    aria-label="Track actions"
+                  />
+                </UDropdownMenu>
               </div>
             </div>
             <UEmpty
@@ -1581,45 +1912,55 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Favorites -->
-          <div v-else-if="currentView === 'favorites'" class="space-y-5 max-w-5xl">
-            <div class="flex items-center justify-between gap-3">
+          <div v-else-if="currentView === 'favorites'" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 class="text-2xl font-semibold text-highlighted">Favorites</h1>
-                <p class="text-sm text-muted">{{ pluralize(favorites.length, 'starred track') }}</p>
+                <p class="text-sm text-muted tabular-nums">{{ pluralize(favorites.length, 'starred track') }}</p>
               </div>
-              <UButton
-                v-if="favorites.length"
-                color="primary"
-                variant="solid"
-                icon="i-material-symbols:play-arrow-rounded"
-                @click="audio.playTrack(favorites[0], favorites, 0)"
-              >
-                Play all
-              </UButton>
+              <div v-if="favorites.length" class="flex items-center gap-2">
+                <UButton
+                  color="primary"
+                  variant="solid"
+                  icon="i-material-symbols:play-arrow-rounded"
+                  @click="audio.playTrack(favorites[0], favorites, 0, 'favorites')"
+                >
+                  Play all
+                </UButton>
+                <UButton
+                  v-if="favorites.length > 1"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-material-symbols:shuffle-rounded"
+                  @click="audio.playShuffled(favorites, 'favorites')"
+                >
+                  Shuffle
+                </UButton>
+              </div>
             </div>
-            <div v-if="favorites.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+            <div v-if="favorites.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
               <div
                 v-for="(track, idx) in favorites"
                 :key="track.track_uuid"
-                class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
-                :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
               >
                 <button
                   type="button"
                   class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
-                  @click="audio.playTrack(track, favorites, idx)"
+                  @click="audio.playTrack(track, favorites, idx, 'favorites')"
                 >
-                  <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                  <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                     <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                     <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                   </div>
                   <div class="min-w-0 flex-1">
-                    <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                    <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                       <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                       <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                       <span class="truncate">{{ track.title }}</span>
                     </p>
-                    <p class="text-xs text-muted truncate">{{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span></p>
+                    <p class="text-sm text-muted truncate">{{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span></p>
                   </div>
                 </button>
                 <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
@@ -1641,6 +1982,16 @@ onBeforeUnmount(() => {
                   aria-label="Add to playlist"
                   @click="openAddToPlaylist(track)"
                 />
+                <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                  <UButton
+                    size="sm"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-material-symbols:more-horiz"
+                    class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                    aria-label="Track actions"
+                  />
+                </UDropdownMenu>
               </div>
             </div>
             <UEmpty
@@ -1657,7 +2008,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- History -->
-          <div v-else-if="currentView === 'history'" class="space-y-5 max-w-5xl">
+          <div v-else-if="currentView === 'history'" class="space-y-5">
             <div class="flex flex-wrap items-center gap-4">
               <h1 class="text-2xl font-semibold text-highlighted">History</h1>
               <div class="flex items-center gap-1.5">
@@ -1689,46 +2040,56 @@ onBeforeUnmount(() => {
             </div>
 
             <template v-if="historyTab === 'recent'">
-              <div v-if="recentTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+              <div v-if="recentTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
                 <div
                   v-for="(track, idx) in recentTracks"
                   :key="track.track_uuid"
-                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
-                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                  class="group flex items-center gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
                 >
                   <button
                     type="button"
                     class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
                     @click="audio.playTrack(track, recentTracks, idx)"
                   >
-                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                    <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                       <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                      <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                         <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                         <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                         <span class="truncate">{{ track.title }}</span>
                       </p>
-                      <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                      <p class="text-sm text-muted truncate">{{ track.artist }}</p>
                     </div>
                   </button>
                   <span class="text-xs text-muted tabular-nums shrink-0">{{ formatTime(track.duration) }}</span>
+                  <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
               <UEmpty v-else icon="i-material-symbols:history-rounded" title="No listening history yet" />
             </template>
 
             <template v-else-if="historyTab === 'log'">
-              <div v-if="historyItems.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+              <div v-if="historyItems.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
                 <div
                   v-for="entry in historyItems"
                   :key="entry.id"
-                  class="flex items-center justify-between gap-3 px-3 py-2.5"
+                  class="group flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors"
                   :class="[
-                    entry.available && entry.track ? 'hover:bg-muted/40' : '',
-                    entry.available && entry.track && isCurrentTrack(entry.track.track_uuid) ? 'bg-primary/8' : '',
+                    entry.available && entry.track ? 'hover:bg-elevated/60' : '',
+                    entry.available && entry.track && isCurrentTrack(entry.track.track_uuid) ? 'bg-primary/10' : '',
                   ]"
                 >
                   <button
@@ -1737,23 +2098,23 @@ onBeforeUnmount(() => {
                     class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
                     @click="playHistoryEntry(entry)"
                   >
-                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                    <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                       <img v-if="coverSrc(entry.track.cover_url)" :src="coverSrc(entry.track.cover_url)" :alt="entry.track.title" class="size-full object-cover" @error="markCoverBroken(entry.track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(entry.track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                      <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(entry.track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                         <span v-if="isCurrentTrack(entry.track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                         <UIcon v-else-if="isCurrentTrack(entry.track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                         <span class="truncate">{{ entry.track.title }}</span>
                       </p>
-                      <p class="text-xs text-muted truncate">
+                      <p class="text-sm text-muted truncate">
                         {{ entry.track.artist }} · {{ entry.seconds_played }}s<span v-if="entry.completed"> · completed</span>
                       </p>
                     </div>
                   </button>
                   <div v-else class="flex items-center gap-3 flex-1 min-w-0">
-                    <div class="size-10 rounded-lg bg-elevated shrink-0 flex items-center justify-center">
+                    <div class="size-10 rounded-md bg-muted shrink-0 flex items-center justify-center">
                       <UIcon name="i-material-symbols:music-off-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0">
@@ -1764,18 +2125,28 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                   <span class="text-xs text-muted tabular-nums shrink-0">{{ new Date(entry.played_at).toLocaleString() }}</span>
+                  <UDropdownMenu v-if="entry.available && entry.track" :items="trackMenuItems(entry.track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
               <UEmpty v-else icon="i-material-symbols:history-rounded" title="No play events yet" />
             </template>
 
             <template v-else>
-              <div v-if="topTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+              <div v-if="topTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
                 <div
                   v-for="(track, idx) in topTracks"
                   :key="track.track_uuid"
-                  class="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-muted/40"
-                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/8' : ''"
+                  class="group flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-elevated/60 transition-colors"
+                  :class="isCurrentTrack(track.track_uuid) ? 'bg-primary/10' : ''"
                 >
                   <button
                     type="button"
@@ -1783,20 +2154,30 @@ onBeforeUnmount(() => {
                     @click="audio.playTrack(track, topTracks, idx)"
                   >
                     <span class="w-5 text-xs text-muted tabular-nums text-end shrink-0">{{ idx + 1 }}</span>
-                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                    <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
                       <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
-                      <p class="flex items-center gap-1.5 text-sm font-medium min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
+                      <p class="flex items-center gap-1.5 font-track min-w-0" :class="isCurrentTrack(track.track_uuid) ? 'text-primary' : 'text-highlighted'">
                         <span v-if="isCurrentTrack(track.track_uuid) && audio.isPlaying.value" class="keo-eq shrink-0" role="img" aria-label="Playing"><span /><span /><span /></span>
                         <UIcon v-else-if="isCurrentTrack(track.track_uuid)" name="i-material-symbols:pause-rounded" class="size-4 text-primary shrink-0" aria-label="Paused" />
                         <span class="truncate">{{ track.title }}</span>
                       </p>
-                      <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                      <p class="text-sm text-muted truncate">{{ track.artist }}</p>
                     </div>
                   </button>
                   <span class="text-xs text-muted tabular-nums shrink-0">{{ pluralize(track.play_count ?? 0, 'play') }}</span>
+                  <UDropdownMenu :items="trackMenuItems(track)" :content="{ align: 'end' }">
+                    <UButton
+                      size="sm"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:more-horiz"
+                      class="min-h-9 min-w-9 justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+                      aria-label="Track actions"
+                    />
+                  </UDropdownMenu>
                 </div>
               </div>
               <UEmpty v-else icon="i-material-symbols:trending-up-rounded" title="No top tracks yet" />
@@ -1825,12 +2206,21 @@ onBeforeUnmount(() => {
         <div class="min-w-0 flex-1">
           <button
             type="button"
-            class="text-sm font-medium text-highlighted truncate block hover:underline cursor-pointer text-start w-full"
+            class="font-track text-highlighted truncate block hover:underline cursor-pointer text-start w-full"
             @click="router.push('/player/now-playing')"
           >
             {{ audio.currentTrack.value.title }}
           </button>
-          <p class="text-xs text-muted truncate">{{ audio.currentTrack.value.artist }}</p>
+          <p class="text-sm text-muted truncate">
+            <RouterLink
+              v-if="audio.currentTrack.value.artist_id"
+              :to="`/player/artists/${audio.currentTrack.value.artist_id}`"
+              class="hover:text-highlighted hover:underline"
+            >
+              {{ audio.currentTrack.value.artist }}
+            </RouterLink>
+            <span v-else>{{ audio.currentTrack.value.artist }}</span>
+          </p>
         </div>
         <UButton
           size="sm"
@@ -1875,7 +2265,7 @@ onBeforeUnmount(() => {
           />
         </div>
         <div class="flex items-center gap-3 w-full max-w-md">
-          <span class="text-[11px] text-muted tabular-nums w-9 text-end shrink-0">{{ formatTime(audio.currentTime.value) }}</span>
+          <span class="text-xs text-muted tabular-nums w-10 text-end shrink-0">{{ formatTime(audio.currentTime.value) }}</span>
           <USlider
             v-model="barScrubber"
             :min="0"
@@ -1887,11 +2277,23 @@ onBeforeUnmount(() => {
             aria-label="Seek track (Player bar)"
             class="flex-1"
           />
-          <span class="text-[11px] text-muted tabular-nums w-9 shrink-0">{{ formatTime(effectiveDuration) }}</span>
+          <span class="text-xs text-muted tabular-nums w-10 shrink-0">{{ formatTime(effectiveDuration) }}</span>
         </div>
       </div>
 
-      <div class="col-span-4 flex items-center justify-end gap-2">
+      <div class="col-span-4 flex items-center justify-end gap-1.5">
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          icon="i-material-symbols:queue-music-rounded"
+          aria-label="Open queue"
+          data-testid="bottom-bar-queue-btn"
+          class="min-h-9 tabular-nums"
+          @click="queueSlideoverOpen = true"
+        >
+          <span class="text-xs">{{ audio.queue.value.length }}</span>
+        </UButton>
         <UButton
           size="sm"
           color="neutral"
@@ -1908,25 +2310,27 @@ onBeforeUnmount(() => {
           aria-label="Fullscreen player"
           @click="audio.fullscreenOpen.value = true"
         />
-        <UButton
-          size="sm"
-          color="neutral"
-          variant="ghost"
-          :icon="audio.muted.value || audio.volume.value === 0 ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
-          aria-label="Toggle mute"
-          @click="audio.toggleMute()"
-        />
-        <USlider
-          v-model="barVolume"
-          :min="0"
-          :max="100"
-          :step="1"
-          size="xs"
-          :ui="{ thumb: 'size-3 ring-2' }"
-          color="neutral"
-          aria-label="Volume (Player bar)"
-          class="w-24"
-        />
+        <div class="flex items-center gap-1.5" data-testid="bottom-bar-volume" @wheel.prevent="onVolumeWheel">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :icon="audio.muted.value || audio.volume.value === 0 ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
+            aria-label="Toggle mute"
+            @click="audio.toggleMute()"
+          />
+          <USlider
+            v-model="barVolume"
+            :min="0"
+            :max="100"
+            :step="1"
+            size="xs"
+            :ui="{ thumb: 'size-3 ring-2' }"
+            color="neutral"
+            aria-label="Volume (Player bar)"
+            class="w-24"
+          />
+        </div>
       </div>
     </footer>
 
@@ -1934,21 +2338,31 @@ onBeforeUnmount(() => {
     <div class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-default/95 backdrop-blur-md border-t border-default">
       <div
         v-if="audio.currentTrack.value && currentView !== 'now-playing'"
-        class="flex items-center gap-2.5 px-3 py-2 border-b border-default/60"
+        class="relative flex items-center gap-2.5 px-3 py-2 border-b border-default/60"
         data-testid="player-mini-bar"
       >
+        <div
+          class="pointer-events-none absolute top-0 inset-x-0 h-0.5 bg-muted/60 overflow-hidden"
+          aria-hidden="true"
+        >
+          <div
+            data-testid="mini-bar-progress"
+            class="h-full bg-primary transition-[width] duration-150 ease-linear"
+            :style="{ width: `${miniBarProgressPct}%` }"
+          />
+        </div>
         <button
           type="button"
           class="flex items-center gap-2.5 flex-1 min-w-0 text-start cursor-pointer"
           @click="router.push('/player/now-playing')"
         >
-          <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+          <div class="size-10 rounded-md overflow-hidden bg-muted shrink-0 flex items-center justify-center">
             <img v-if="coverSrc(audio.currentTrack.value.cover_url)" :src="coverSrc(audio.currentTrack.value.cover_url)" :alt="audio.currentTrack.value.title" class="size-full object-cover" @error="markCoverBroken(audio.currentTrack.value.cover_url)" />
             <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
           </div>
           <div class="min-w-0">
-            <p class="text-sm font-medium text-highlighted truncate">{{ audio.currentTrack.value.title }}</p>
-            <p class="text-xs text-muted truncate">{{ audio.currentTrack.value.artist }}</p>
+            <p class="font-track text-highlighted truncate">{{ audio.currentTrack.value.title }}</p>
+            <p class="text-sm text-muted truncate">{{ audio.currentTrack.value.artist }}</p>
           </div>
         </button>
         <UButton
@@ -1976,7 +2390,7 @@ onBeforeUnmount(() => {
           v-for="item in mobileNavItems"
           :key="item.to"
           :to="item.to"
-          class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium"
+          class="flex flex-col items-center justify-center gap-0.5 text-xs leading-tight font-medium"
           :class="isNavActive(item.view) ? 'text-primary' : 'text-muted'"
         >
           <UIcon :name="item.icon" class="size-5" aria-hidden="true" />
@@ -1984,6 +2398,17 @@ onBeforeUnmount(() => {
         </RouterLink>
       </nav>
     </div>
+
+    <!-- Desktop Queue Slideover -->
+    <USlideover
+      v-model:open="queueSlideoverOpen"
+      title="Queue"
+      :ui="{ content: 'max-w-md flex flex-col', body: 'flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4' }"
+    >
+      <template #body>
+        <PlayerQueueList tone="surface" />
+      </template>
+    </USlideover>
 
     <!-- Fullscreen Now Playing Overlay -->
     <PlayerNowPlaying
