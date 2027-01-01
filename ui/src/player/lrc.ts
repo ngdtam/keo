@@ -4,14 +4,23 @@ export interface LrcLine {
 }
 
 const TIMESTAMP_RE = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g
+const OFFSET_RE = /^\[offset:\s*([+-]?\d+)\s*\]$/i
 const HEADER_RE = /^\[(?:ar|ti|al|au|by|re|ve|length|offset):[^\]]*\]$/i
 
 export function parseLrc(raw: string): LrcLine[] {
   if (!raw) return []
   const lines: LrcLine[] = []
+  let offsetMs = 0
   for (const rawLine of raw.split(/\r?\n/)) {
     const trimmed = rawLine.trim()
-    if (!trimmed || HEADER_RE.test(trimmed)) continue
+    if (!trimmed) continue
+    const offsetMatch = OFFSET_RE.exec(trimmed)
+    if (offsetMatch) {
+      const parsed = Number(offsetMatch[1])
+      if (Number.isFinite(parsed)) offsetMs = parsed
+      continue
+    }
+    if (HEADER_RE.test(trimmed)) continue
     TIMESTAMP_RE.lastIndex = 0
     const stamps: number[] = []
     let match: RegExpExecArray | null
@@ -29,6 +38,12 @@ export function parseLrc(raw: string): LrcLine[] {
     const text = trimmed.slice(lastEnd).trim()
     for (const time of stamps) {
       lines.push({ time, text: text || '♪' })
+    }
+  }
+  if (offsetMs !== 0) {
+    const delta = offsetMs / 1000
+    for (const line of lines) {
+      line.time = Math.max(0, line.time - delta)
     }
   }
   lines.sort((a, b) => a.time - b.time)

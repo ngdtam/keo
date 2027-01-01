@@ -105,7 +105,7 @@ const coverUrl = computed(() => {
 
       <div class="flex items-center gap-1.5">
         <UButton
-          v-if="audio.currentTrack.value"
+          v-if="audio.currentTrack.value && mobileTab !== 'cover'"
           color="neutral"
           variant="ghost"
           :icon="audio.currentTrack.value.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
@@ -315,11 +315,15 @@ const coverUrl = computed(() => {
                 class="flex-1"
               />
             </div>
-
-            <p v-if="audio.audioError.value" class="text-xs text-red-300 text-center">
-              {{ audio.audioError.value }}
-            </p>
           </div>
+
+          <p
+            v-if="audio.audioError.value"
+            role="alert"
+            class="text-xs text-red-300 text-center max-w-sm w-full mx-auto"
+          >
+            {{ audio.audioError.value }}
+          </p>
         </div>
 
         <!-- Right column: Lyrics / Queue -->
@@ -420,7 +424,7 @@ const coverUrl = computed(() => {
                     variant="ghost"
                     icon="i-material-symbols:arrow-upward-rounded"
                     :disabled="idx === 0"
-                    class="text-stone-300"
+                    class="min-h-9 min-w-9 justify-center text-stone-300"
                     aria-label="Move up"
                     @click="audio.moveQueueItem(idx, idx - 1)"
                   />
@@ -430,7 +434,7 @@ const coverUrl = computed(() => {
                     variant="ghost"
                     icon="i-material-symbols:arrow-downward-rounded"
                     :disabled="idx === audio.queue.value.length - 1"
-                    class="text-stone-300"
+                    class="min-h-9 min-w-9 justify-center text-stone-300"
                     aria-label="Move down"
                     @click="audio.moveQueueItem(idx, idx + 1)"
                   />
@@ -439,7 +443,7 @@ const coverUrl = computed(() => {
                     color="neutral"
                     variant="ghost"
                     icon="i-material-symbols:close-rounded"
-                    class="text-stone-400 hover:text-red-300"
+                    class="min-h-9 min-w-9 justify-center text-stone-400 hover:text-red-300"
                     aria-label="Remove from queue"
                     @click="audio.removeFromQueue(idx)"
                   />

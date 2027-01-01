@@ -96,6 +96,16 @@ export class PlayerAuthError extends Error {
   }
 }
 
+export class PlayerHttpError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'PlayerHttpError'
+    this.status = status
+  }
+}
+
 async function parseDetail(res: Response, fallback: string): Promise<string> {
   try {
     const data = await res.json()
@@ -124,7 +134,7 @@ async function handle(res: Response): Promise<Response> {
     throw new PlayerAuthError(await parseDetail(res, 'Listener login required'))
   }
   if (!res.ok) {
-    throw new Error(await parseDetail(res, `Request failed (${res.status})`))
+    throw new PlayerHttpError(res.status, await parseDetail(res, `Request failed (${res.status})`))
   }
   return res
 }

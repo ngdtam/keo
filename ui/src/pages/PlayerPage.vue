@@ -53,6 +53,7 @@ const viewLoading = ref(false)
 const viewError = ref('')
 const searchLoading = ref(false)
 const brokenArtistCovers = ref<Set<string>>(new Set())
+const brokenCovers = ref<Set<string>>(new Set())
 
 const homeData = ref<PlayerHomeResponse | null>(null)
 const albums = ref<PlayerAlbum[]>([])
@@ -165,6 +166,18 @@ function isArtistCoverLocal(url: string): boolean {
   return url.startsWith('/api/')
 }
 
+function markCoverBroken(url: string) {
+  if (!url || brokenCovers.value.has(url)) return
+  const next = new Set(brokenCovers.value)
+  next.add(url)
+  brokenCovers.value = next
+}
+
+function coverSrc(url: string): string {
+  if (!url || brokenCovers.value.has(url)) return ''
+  return url
+}
+
 function markArtistCoverBroken(url: string) {
   if (!url) return
   const next = new Set(brokenArtistCovers.value)
@@ -227,6 +240,12 @@ async function checkAuth() {
     const res = await playerGet<{ user: PlayerUser }>('/api/player/auth/me')
     user.value = res.user
     await Promise.all([loadPlaylists(), loadCurrentView()])
+    await audio.restorePlayerState().catch((err) => {
+      if (err instanceof PlayerAuthError) {
+        user.value = null
+        audio.resetAudio()
+      }
+    })
   } catch (err) {
     if (!(err instanceof PlayerAuthError)) {
       loginError.value = err instanceof Error ? err.message : 'Unable to reach server'
@@ -253,6 +272,7 @@ async function handleLogin() {
     user.value = res.user
     loginPassword.value = ''
     await Promise.all([loadPlaylists(), loadCurrentView()])
+    await audio.restorePlayerState().catch(() => undefined)
   } catch (err) {
     loginError.value = err instanceof Error ? err.message : 'Invalid username or password'
   } finally {
@@ -589,6 +609,15 @@ async function movePlaylistItem(index: number, delta: number) {
 
 function handleKeydown(e: KeyboardEvent) {
   if (!user.value) return
+  if (
+    createPlaylistOpen.value ||
+    renamePlaylistOpen.value ||
+    deletePlaylistOpen.value ||
+    addToPlaylistOpen.value ||
+    Boolean(document.querySelector('[role="dialog"]'))
+  ) {
+    return
+  }
   const target = e.target as HTMLElement | null
   if (
     target &&
@@ -655,6 +684,13 @@ watch(renamePlaylistOpen, (open) => {
 watch(addToPlaylistOpen, (open) => {
   if (open && !playlists.value.length) focusInputById('quick-playlist-name')
 })
+
+watch(
+  () => audio.audioError.value,
+  (msg) => {
+    if (msg) toast.add({ title: msg, color: 'error' })
+  },
+)
 
 watch(
   () => audio.lastHistoryAt.value,
@@ -941,7 +977,7 @@ onBeforeUnmount(() => {
                     @click="audio.playTrack(track, homeData.recently_played, idx)"
                   >
                     <div class="relative size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
@@ -989,7 +1025,7 @@ onBeforeUnmount(() => {
                   class="group rounded-xl border border-default p-2.5 hover:bg-muted/40 transition-colors min-w-0"
                 >
                   <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
-                    <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" />
+                    <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" @error="markCoverBroken(alb.cover_url)" />
                     <UIcon v-else name="i-material-symbols:album-rounded" class="size-10 text-muted" aria-hidden="true" />
                   </div>
                   <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
@@ -1013,7 +1049,7 @@ onBeforeUnmount(() => {
                     @click="audio.playTrack(track, homeData.recently_added, idx)"
                   >
                     <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
@@ -1069,7 +1105,7 @@ onBeforeUnmount(() => {
                 class="group rounded-xl border border-default p-3 hover:bg-muted/40 transition-colors min-w-0"
               >
                 <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2.5 flex items-center justify-center">
-                  <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" />
+                  <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" @error="markCoverBroken(alb.cover_url)" />
                   <UIcon v-else name="i-material-symbols:album-rounded" class="size-10 text-muted" aria-hidden="true" />
                 </div>
                 <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
@@ -1083,7 +1119,7 @@ onBeforeUnmount(() => {
           <div v-else-if="currentView === 'album-detail' && activeAlbum" class="space-y-6 max-w-5xl">
             <div class="flex flex-col sm:flex-row gap-5 sm:items-end">
               <div class="size-40 sm:size-44 rounded-2xl overflow-hidden bg-elevated shrink-0 flex items-center justify-center border border-default">
-                <img v-if="activeAlbum.cover_url" :src="activeAlbum.cover_url" :alt="activeAlbum.album" class="size-full object-cover" />
+                <img v-if="coverSrc(activeAlbum.cover_url)" :src="coverSrc(activeAlbum.cover_url)" :alt="activeAlbum.album" class="size-full object-cover" @error="markCoverBroken(activeAlbum.cover_url)" />
                 <UIcon v-else name="i-material-symbols:album-rounded" class="size-14 text-muted" aria-hidden="true" />
               </div>
               <div class="space-y-2 min-w-0">
@@ -1238,7 +1274,7 @@ onBeforeUnmount(() => {
                   class="rounded-xl border border-default p-2.5 hover:bg-muted/40 min-w-0"
                 >
                   <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
-                    <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover" />
+                    <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover" @error="markCoverBroken(alb.cover_url)" />
                     <UIcon v-else name="i-material-symbols:album-rounded" class="size-8 text-muted" aria-hidden="true" />
                   </div>
                   <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
@@ -1262,7 +1298,7 @@ onBeforeUnmount(() => {
                     @click="audio.playTrack(track, activeArtistTracks, idx)"
                   >
                     <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
@@ -1340,7 +1376,7 @@ onBeforeUnmount(() => {
                       @click="audio.playTrack(track, searchResults.tracks, idx)"
                     >
                       <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                        <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                        <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                         <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                       </div>
                       <div class="min-w-0 flex-1">
@@ -1385,7 +1421,7 @@ onBeforeUnmount(() => {
                     class="rounded-xl border border-default p-2.5 hover:bg-muted/40 min-w-0"
                   >
                     <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
-                      <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover" />
+                      <img v-if="coverSrc(alb.cover_url)" :src="coverSrc(alb.cover_url)" :alt="alb.album" class="size-full object-cover" @error="markCoverBroken(alb.cover_url)" />
                       <UIcon v-else name="i-material-symbols:album-rounded" class="size-8 text-muted" aria-hidden="true" />
                     </div>
                     <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
@@ -1487,7 +1523,7 @@ onBeforeUnmount(() => {
                   @click="audio.playTrack(track, activePlaylistTracks, idx)"
                 >
                   <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                    <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                    <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                     <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                   </div>
                   <div class="min-w-0 flex-1">
@@ -1574,7 +1610,7 @@ onBeforeUnmount(() => {
                   @click="audio.playTrack(track, favorites, idx)"
                 >
                   <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                    <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                    <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                     <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                   </div>
                   <div class="min-w-0 flex-1">
@@ -1666,7 +1702,7 @@ onBeforeUnmount(() => {
                     @click="audio.playTrack(track, recentTracks, idx)"
                   >
                     <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
@@ -1702,7 +1738,7 @@ onBeforeUnmount(() => {
                     @click="playHistoryEntry(entry)"
                   >
                     <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="entry.track.cover_url" :src="entry.track.cover_url" :alt="entry.track.title" class="size-full object-cover" />
+                      <img v-if="coverSrc(entry.track.cover_url)" :src="coverSrc(entry.track.cover_url)" :alt="entry.track.title" class="size-full object-cover" @error="markCoverBroken(entry.track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
@@ -1748,7 +1784,7 @@ onBeforeUnmount(() => {
                   >
                     <span class="w-5 text-xs text-muted tabular-nums text-end shrink-0">{{ idx + 1 }}</span>
                     <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <img v-if="coverSrc(track.cover_url)" :src="coverSrc(track.cover_url)" :alt="track.title" class="size-full object-cover" @error="markCoverBroken(track.cover_url)" />
                       <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
                     </div>
                     <div class="min-w-0 flex-1">
@@ -1780,9 +1816,10 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="size-12 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center cursor-pointer"
+          aria-label="Open Now Playing"
           @click="router.push('/player/now-playing')"
         >
-          <img v-if="audio.currentTrack.value.cover_url" :src="audio.currentTrack.value.cover_url" :alt="audio.currentTrack.value.title" class="size-full object-cover" />
+          <img v-if="coverSrc(audio.currentTrack.value.cover_url)" :src="coverSrc(audio.currentTrack.value.cover_url)" :alt="audio.currentTrack.value.title" class="size-full object-cover" @error="markCoverBroken(audio.currentTrack.value.cover_url)" />
           <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-6 text-muted" aria-hidden="true" />
         </button>
         <div class="min-w-0 flex-1">
@@ -1906,7 +1943,7 @@ onBeforeUnmount(() => {
           @click="router.push('/player/now-playing')"
         >
           <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
-            <img v-if="audio.currentTrack.value.cover_url" :src="audio.currentTrack.value.cover_url" :alt="audio.currentTrack.value.title" class="size-full object-cover" />
+            <img v-if="coverSrc(audio.currentTrack.value.cover_url)" :src="coverSrc(audio.currentTrack.value.cover_url)" :alt="audio.currentTrack.value.title" class="size-full object-cover" @error="markCoverBroken(audio.currentTrack.value.cover_url)" />
             <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
           </div>
           <div class="min-w-0">
@@ -1919,7 +1956,7 @@ onBeforeUnmount(() => {
           color="neutral"
           variant="ghost"
           :icon="audio.currentTrack.value.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
-          :class="audio.currentTrack.value.starred ? 'text-primary' : 'text-muted'"
+          :class="audio.currentTrack.value.starred ? 'min-h-9 min-w-9 justify-center text-primary' : 'min-h-9 min-w-9 justify-center text-muted'"
           aria-label="Toggle favorite"
           @click="toggleStar(audio.currentTrack.value)"
         />

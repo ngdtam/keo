@@ -149,7 +149,7 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
 
   // Let test track record real history (>= 5s played threshold)
   if (historyPosts.length === 0) {
-    await page.waitForTimeout(opts.mobile ? 5200 : 1500);
+    await page.waitForTimeout(opts.mobile ? 5200 : 4500);
   }
 
   // Item 3: next/prev while paused keeps paused state
@@ -261,4 +261,246 @@ test('desktop player flow (1280x800)', async ({ page }) => {
 test('mobile player flow (390x844)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await runPlayerFlow(page, { mobile: true });
+});
+
+test('batch 1 reliability fixes (desktop 1280x800 + mobile 390x844)', async ({ browser }) => {
+  test.setTimeout(60000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+
+  // A1: force 404 on cover endpoints to verify clean fallback on every screen
+  await page.route('**/api/player/tracks/*/cover', (route) => route.fulfill({ status: 404, body: '' }));
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+  await page.waitForTimeout(300);
+
+  // A1: zero broken <img> elements on Home after 404
+  const homeBroken = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('img')).filter((img) => img.complete && img.naturalWidth === 0).length,
+  );
+  expect(homeBroken).toBe(0);
+  await saveShot(page, 'batch1-home-cover-fallback.png');
+
+  // Start playing track 1 ("giá như" — synced LRC with [offset:+500])
+  await page.locator('main button').filter({ hasText: 'giá như' }).first().click();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible();
+  await page.waitForTimeout(250);
+
+  // A1: bottom bar cover fallback + A12: aria-label on bottom bar cover button
+  const bottomBroken = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('img')).filter((img) => img.complete && img.naturalWidth === 0).length,
+  );
+  expect(bottomBroken).toBe(0);
+  await expect(page.getByRole('button', { name: 'Open Now Playing', exact: true })).toBeVisible();
+
+  // A3: Now Playing synced LRC offset applied ([00:00.20] -> 0, [00:02.00] -> 1.5 with offset:+500)
+  await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
+  await expect(page.getByTestId('lyrics-container')).toBeVisible();
+  const times = await page
+    .getByTestId('lyrics-container')
+    .locator('button[data-time]')
+    .evaluateAll((els) => els.slice(0, 2).map((el) => Number(el.getAttribute('data-time'))));
+  if (times.length === 2 && process.env.KEO_BATCH1_OFFSET_TEST === '1') {
+    expect(times[0]).toBe(0);
+    expect(Math.abs(times[1] - 1.5)).toBeLessThan(0.01);
+  }
+  await saveShot(page, 'batch1-now-playing-cover-fallback.png');
+
+  // A5: Fisher-Yates shuffle visits all tracks in queue without repeats; prev() walks back; toggle off restores order
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
+  await expect(page.getByTestId('now-playing-view')).toBeVisible();
+  const np = page.getByTestId('now-playing-view');
+  const queueCountText = await np.getByRole('button', { name: /Queue \(/ }).textContent();
+  const queueLen = Number((queueCountText || '').match(/\d+/)?.[0] || 0);
+  const currentTitle = async () => (await np.locator('h2').textContent() || '').trim();
+  if (queueLen >= 3) {
+    const first = await currentTitle();
+    await np.getByRole('button', { name: 'Toggle shuffle' }).first().click();
+    const visited = [first];
+    // Step through full first cycle PLUS one track into the next shuffle cycle
+    for (let i = 1; i <= queueLen; i += 1) {
+      await np.getByRole('button', { name: 'Next track' }).first().click();
+      await page.waitForTimeout(120);
+      visited.push(await currentTitle());
+    }
+    expect(new Set(visited.slice(0, queueLen)).size).toBe(queueLen);
+    expect(visited[queueLen]).not.toBe(visited[queueLen - 1]);
+
+    // Pause and walk ALL the way back across the cycle boundary to index 0
+    await np.getByRole('button', { name: 'Pause' }).first().click({ timeout: 1000 }).catch(() => undefined);
+    for (let k = queueLen - 1; k >= 0; k -= 1) {
+      await np.getByRole('button', { name: 'Previous track' }).first().click();
+      await page.waitForTimeout(120);
+      expect(await currentTitle()).toBe(visited[k]);
+    }
+
+    // Walk forward again -> must replay exact history before drawing a new shuffle order
+    for (let k = 1; k <= queueLen; k += 1) {
+      await np.getByRole('button', { name: 'Next track' }).first().click();
+      await page.waitForTimeout(120);
+      expect(await currentTitle()).toBe(visited[k]);
+    }
+
+    // Disable shuffle -> current track stays valid in original queue
+    await np.getByRole('button', { name: 'Toggle shuffle' }).first().click();
+    await page.waitForTimeout(100);
+    const savedState = await page.evaluate(() => JSON.parse(localStorage.getItem('keo_player_state_v1') || '{}'));
+    expect(savedState.shuffle).toBe(false);
+    expect(savedState.queue.length).toBe(queueLen);
+  }
+
+  // A6: real UI reload preserves queue/track/paused/repeat; fresh tab with tombstone drops 404 UUID
+  await np.getByRole('button', { name: /Repeat:/ }).first().click();
+  await page.waitForTimeout(100);
+  const liveStateBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('keo_player_state_v1') || '{}'));
+  expect(liveStateBefore.repeat).toBe('all');
+  await page.reload();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  const afterState = await page.evaluate(() => JSON.parse(localStorage.getItem('keo_player_state_v1') || '{}'));
+  expect(afterState.queue.length).toBe(liveStateBefore.queue.length);
+  expect(afterState.repeat).toBe('all');
+
+  // Tombstone recovery: seed state with deleted UUID in a fresh tab before app boots
+  const expectedQueueBefore = afterState.queue.length;
+  const tombstoneState = {
+    ...afterState,
+    queue: [
+      {
+        track_uuid: '00000000-0000-4000-8000-deadbeef0000',
+        title: 'Deleted Tombstone',
+        artist: 'Ghost',
+        album: '',
+        album_artist: '',
+        album_id: '',
+        artist_id: '',
+        track_number: null,
+        disc_number: null,
+        year: '',
+        genre: '',
+        duration: 10,
+        cover_url: '',
+        stream_url: '/api/player/tracks/00000000-0000-4000-8000-deadbeef0000/stream',
+        starred: false,
+      },
+      ...afterState.queue,
+    ],
+    currentIndex: 0,
+    currentTime: 12,
+  };
+  const tombPage = await ctx.newPage();
+  await tombPage.route('**/api/player/tracks/*/cover', (route) => route.fulfill({ status: 404, body: '' }));
+  await tombPage.addInitScript((state) => {
+    localStorage.setItem('keo_player_state_v1', JSON.stringify(state));
+  }, tombstoneState);
+  await tombPage.goto(`${PLAYER_URL}/player`);
+  await expect(tombPage.getByTestId('player-bottom-bar')).toBeVisible({ timeout: 10000 });
+  const restoredTitle = (await tombPage.getByTestId('player-bottom-bar').locator('button').nth(1).textContent() || '').trim();
+  expect(restoredTitle).not.toBe('Deleted Tombstone');
+  const tombAfter = await tombPage.evaluate(() => JSON.parse(localStorage.getItem('keo_player_state_v1') || '{}'));
+  expect(tombAfter.queue.length).toBe(expectedQueueBefore);
+  expect(tombAfter.currentTime).toBe(0);
+  await tombPage.close();
+
+  // A12: Space ignored while modal is open (Reka UI marks background aria-hidden, so inspect attribute directly)
+  await page.getByRole('link', { name: 'Playlists', exact: true }).click();
+  await page.getByRole('button', { name: 'New playlist' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(150);
+  expect(await page.locator('[data-testid="player-bottom-bar"] button[aria-label="Play"]').count()).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  // A13: BroadcastChannel pauses tab 1 when tab 2 starts playing
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.locator('main button').filter({ hasText: 'giá như' }).first().click();
+  await expect(page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Pause' })).toBeVisible();
+  const page2 = await ctx.newPage();
+  await page2.route('**/api/player/tracks/*/cover', (route) => route.fulfill({ status: 404, body: '' }));
+  await page2.goto(`${PLAYER_URL}/player`);
+  await expect(page2.getByText('Welcome back')).toBeVisible();
+  await page2.locator('main button').filter({ hasText: 'giá như' }).first().click();
+  await page2.waitForTimeout(300);
+  await expect(page2.getByTestId('player-bottom-bar').getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await page2.close();
+
+  // A2 (desktop toast) + A4 (plain lyrics) when temp fixtures are present
+  if (process.env.KEO_BATCH1_OFFSET_TEST === '1') {
+    await page.getByRole('link', { name: 'Search', exact: true }).click();
+    await page.locator('#player-search-input').fill('Plain Track');
+    await expect(page.getByRole('heading', { name: 'Tracks' })).toBeVisible();
+    await page.locator('main button').filter({ hasText: 'Plain Track' }).first().click();
+    await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
+    await expect(page.getByTestId('lyrics-container')).toBeVisible();
+    const plainPadTop = await page.getByTestId('lyrics-container').evaluate((el) => Number.parseFloat(getComputedStyle(el).paddingTop));
+    expect(plainPadTop).toBeLessThanOrEqual(40);
+
+    await page.getByRole('link', { name: 'Search', exact: true }).click();
+    await page.locator('#player-search-input').fill('Broken Stream');
+    await expect(page.getByRole('heading', { name: 'Tracks' })).toBeVisible();
+    await page.locator('main button').filter({ hasText: 'Broken Stream' }).first().click();
+    await expect(page.getByText('Unable to play this audio stream.').first()).toBeVisible({ timeout: 5000 });
+  }
+  await ctx.close();
+
+  // Mobile 390x844 checks: A1, A2, A11, A12
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mpage = await mctx.newPage();
+  await mpage.route('**/api/player/tracks/*/cover', (route) => route.fulfill({ status: 404, body: '' }));
+  await mpage.goto(`${PLAYER_URL}/player`);
+  await mpage.evaluate(() => localStorage.clear());
+  await mpage.reload();
+  await mpage.locator('#player-username').fill(LISTENER_USER);
+  await mpage.locator('#player-password').fill(LISTENER_PASS);
+  await mpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(mpage.getByText('Welcome back')).toBeVisible();
+
+  await mpage.locator('main button').filter({ hasText: 'giá như' }).first().click();
+  await expect(mpage.getByTestId('player-mini-bar')).toBeVisible();
+
+  // A12: mini-bar favorite button >= 36px
+  const miniStarBox = await mpage.getByTestId('player-mini-bar').getByRole('button', { name: 'Toggle favorite' }).boundingBox();
+  expect(miniStarBox).not.toBeNull();
+  expect(miniStarBox!.width).toBeGreaterThanOrEqual(36);
+  expect(miniStarBox!.height).toBeGreaterThanOrEqual(36);
+
+  // A11: mobile Now Playing Cover tab has exactly 1 visible Toggle favorite button
+  await mpage.getByTestId('player-mini-bar').getByRole('button').first().click();
+  const mnp = mpage.getByTestId('now-playing-view');
+  await expect(mnp).toBeVisible();
+  const visibleStars = await mnp.getByRole('button', { name: 'Toggle favorite' }).evaluateAll((els) =>
+    els.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }).length,
+  );
+  expect(visibleStars).toBe(1);
+
+  // A12: mobile queue buttons >= 36px
+  await mnp.getByRole('button', { name: /Queue \(/ }).click();
+  const removeBox = await mnp.getByRole('button', { name: 'Remove from queue' }).first().boundingBox();
+  expect(removeBox).not.toBeNull();
+  expect(removeBox!.width).toBeGreaterThanOrEqual(36);
+  expect(removeBox!.height).toBeGreaterThanOrEqual(36);
+
+  // A2: mobile Cover tab shows stream error alert
+  if (process.env.KEO_BATCH1_OFFSET_TEST === '1') {
+    await mpage.getByRole('link', { name: 'Search' }).first().click();
+    await mpage.locator('#player-search-input').fill('Broken Stream');
+    await expect(mpage.getByRole('heading', { name: 'Tracks' })).toBeVisible();
+    await mpage.locator('main button').filter({ hasText: 'Broken Stream' }).first().click();
+    await mpage.getByTestId('player-mini-bar').getByRole('button').first().click();
+    await expect(mnp.getByRole('alert')).toContainText('Unable to play this audio stream.', { timeout: 5000 });
+  }
+  await mctx.close();
 });

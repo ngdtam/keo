@@ -1,10 +1,31 @@
 import { computed, ref } from 'vue'
-import { playerGet, playerPost, type PlayerLyricsResponse, type PlayerTrack } from '../player/api'
+import {
+  PlayerAuthError,
+  PlayerHttpError,
+  playerGet,
+  playerPost,
+  type PlayerLyricsResponse,
+  type PlayerTrack,
+} from '../player/api'
 
 export type RepeatMode = 'off' | 'all' | 'one'
 
 const VOLUME_STORAGE_KEY = 'keo_player_volume'
+const STATE_STORAGE_KEY = 'keo_player_state_v1'
+const PLAYBACK_CHANNEL_NAME = 'keo_player_playback'
 const DEFAULT_VOLUME = 0.8
+const PERSIST_DEBOUNCE_MS = 2500
+const MAX_SHUFFLE_HISTORY = 200
+
+interface PersistedPlayerState {
+  queue: PlayerTrack[]
+  currentIndex: number
+  currentTime: number
+  shuffle: boolean
+  repeat: RepeatMode
+  muted: boolean
+  volume: number
+}
 
 const queue = ref<PlayerTrack[]>([])
 const currentIndex = ref(-1)
@@ -22,7 +43,16 @@ const lyricsLoading = ref(false)
 const fullscreenOpen = ref(false)
 const lastHistoryAt = ref(0)
 
+const TAB_ID = newPlaySessionId()
+
 let audioEl: HTMLAudioElement | null = null
+let playbackChannel: BroadcastChannel | null = null
+let shuffleHistory: number[] = []
+let shuffleHistoryPos = -1
+let shuffleBag: number[] = []
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+let pendingRestoreTime = 0
+let unloadBound = false
 let activeLyricsUuid = ''
 let playedTrackUuid = ''
 let playSessionId = ''
@@ -30,6 +60,121 @@ let playedSeconds = 0
 let lastTickTime = 0
 let reportedCompleted = false
 let reportedAtThreshold = false
+
+function buildShuffledPool(length: number, excludeIdx: number): number[] {
+  const pool: number[] = []
+  for (let i = 0; i < length; i += 1) {
+    if (i !== excludeIdx) pool.push(i)
+  }
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const tmp = pool[i]
+    pool[i] = pool[j]
+    pool[j] = tmp
+  }
+  return pool
+}
+
+function initShuffleHistory(startIdx = currentIndex.value) {
+  if (!shuffle.value || queue.value.length === 0) {
+    shuffleHistory = []
+    shuffleHistoryPos = -1
+    shuffleBag = []
+    return
+  }
+  const validStart = startIdx >= 0 && startIdx < queue.value.length ? startIdx : 0
+  shuffleHistory = [validStart]
+  shuffleHistoryPos = 0
+  shuffleBag = buildShuffledPool(queue.value.length, validStart)
+}
+
+function ensureShuffleHistory() {
+  if (!shuffle.value || queue.value.length === 0) return
+  if (
+    shuffleHistoryPos < 0 ||
+    shuffleHistoryPos >= shuffleHistory.length ||
+    shuffleHistory[shuffleHistoryPos] !== currentIndex.value
+  ) {
+    initShuffleHistory(currentIndex.value)
+  }
+}
+
+function pushShuffleHistory(idx: number) {
+  shuffleHistory.push(idx)
+  if (shuffleHistory.length > MAX_SHUFFLE_HISTORY) {
+    shuffleHistory.shift()
+  }
+  shuffleHistoryPos = shuffleHistory.length - 1
+}
+
+function clearPersistTimer() {
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+}
+
+function savePlayerState() {
+  if (typeof window === 'undefined') return
+  clearPersistTimer()
+  try {
+    const payload: PersistedPlayerState = {
+      queue: queue.value,
+      currentIndex: currentIndex.value,
+      currentTime: Number.isFinite(currentTime.value) && currentTime.value >= 0 ? currentTime.value : 0,
+      shuffle: shuffle.value,
+      repeat: repeat.value,
+      muted: muted.value,
+      volume: volume.value,
+    }
+    localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(payload))
+  } catch {
+    // ignore storage quota / privacy errors
+  }
+}
+
+function schedulePersistState() {
+  if (typeof window === 'undefined' || persistTimer) return
+  persistTimer = setTimeout(() => {
+    persistTimer = null
+    savePlayerState()
+  }, PERSIST_DEBOUNCE_MS)
+}
+
+function clearSavedPlayerState() {
+  clearPersistTimer()
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.removeItem(STATE_STORAGE_KEY)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function bindUnloadPersist() {
+  if (unloadBound || typeof window === 'undefined') return
+  unloadBound = true
+  const onUnload = () => {
+    if (queue.value.length > 0) savePlayerState()
+  }
+  window.addEventListener('beforeunload', onUnload)
+  window.addEventListener('pagehide', onUnload)
+}
+
+function ensurePlaybackChannel() {
+  if (playbackChannel || typeof BroadcastChannel === 'undefined') return
+  try {
+    playbackChannel = new BroadcastChannel(PLAYBACK_CHANNEL_NAME)
+    playbackChannel.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; tabId?: string } | null
+      if (data?.type === 'playing' && data.tabId && data.tabId !== TAB_ID) {
+        audioEl?.pause()
+      }
+    }
+  } catch {
+    playbackChannel = null
+  }
+}
 
 function newPlaySessionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -159,6 +304,8 @@ function bindMediaSessionHandlers() {
 
 function ensureAudio(): HTMLAudioElement {
   if (audioEl) return audioEl
+  bindUnloadPersist()
+  ensurePlaybackChannel()
   const el = new Audio()
   el.preload = 'metadata'
   el.volume = muted.value ? 0 : volume.value
@@ -166,6 +313,7 @@ function ensureAudio(): HTMLAudioElement {
     isPlaying.value = true
     audioError.value = ''
     lastTickTime = el.currentTime
+    playbackChannel?.postMessage({ type: 'playing', tabId: TAB_ID })
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'playing'
     }
@@ -173,6 +321,7 @@ function ensureAudio(): HTMLAudioElement {
   el.onpause = () => {
     isPlaying.value = false
     flushHistory(false)
+    if (queue.value.length > 0) savePlayerState()
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'paused'
     }
@@ -187,6 +336,16 @@ function ensureAudio(): HTMLAudioElement {
     if (Number.isFinite(el.duration) && el.duration > 0) {
       duration.value = el.duration
     }
+    if (pendingRestoreTime > 0) {
+      const target =
+        Number.isFinite(el.duration) && el.duration > 0
+          ? Math.min(pendingRestoreTime, el.duration)
+          : pendingRestoreTime
+      el.currentTime = target
+      currentTime.value = target
+      lastTickTime = target
+      pendingRestoreTime = 0
+    }
     updateMediaSessionPosition()
   }
   el.ontimeupdate = () => {
@@ -198,6 +357,9 @@ function ensureAudio(): HTMLAudioElement {
     lastTickTime = now
     currentTime.value = now
     updateMediaSessionPosition()
+    if (queue.value.length > 0 && !el.paused) {
+      schedulePersistState()
+    }
 
     const threshold = duration.value > 0 ? Math.min(30, Math.max(5, duration.value * 0.5)) : 30
     if (!reportedAtThreshold && playedSeconds >= threshold && playedTrackUuid) {
@@ -210,6 +372,7 @@ function ensureAudio(): HTMLAudioElement {
     if (repeat.value === 'one') {
       el.currentTime = 0
       resetPlayTracking(currentTrack.value?.track_uuid || '')
+      savePlayerState()
       el.play().catch(() => undefined)
       return
     }
@@ -246,13 +409,15 @@ async function fetchLyricsFor(trackUuid: string) {
   }
 }
 
-function loadCurrentTrack(autoplay = true) {
+function loadCurrentTrack(autoplay = true, restoreTime = 0) {
   const track = currentTrack.value
   if (!track) return
   const el = ensureAudio()
   audioError.value = ''
   loading.value = true
-  currentTime.value = 0
+  const safeRestore = Number.isFinite(restoreTime) && restoreTime > 0 ? restoreTime : 0
+  pendingRestoreTime = safeRestore
+  currentTime.value = safeRestore
   duration.value = track.duration || 0
   resetPlayTracking(track.track_uuid)
   el.src = track.stream_url
@@ -293,7 +458,9 @@ function playTrack(track: PlayerTrack, list?: PlayerTrack[], startIndex?: number
       currentIndex.value = queue.value.length - 1
     }
   }
+  if (shuffle.value) initShuffleHistory(currentIndex.value)
   loadCurrentTrack(true)
+  savePlayerState()
 }
 
 function togglePlay() {
@@ -319,25 +486,56 @@ function next(fromEnded = false) {
   const shouldPlay = fromEnded || isPlaying.value
   flushHistory(fromEnded)
   if (shuffle.value && queue.value.length > 1) {
-    let pick = currentIndex.value
-    while (pick === currentIndex.value) {
-      pick = Math.floor(Math.random() * queue.value.length)
+    ensureShuffleHistory()
+    if (shuffleHistoryPos + 1 < shuffleHistory.length) {
+      shuffleHistoryPos += 1
+      currentIndex.value = shuffleHistory[shuffleHistoryPos]
+      loadCurrentTrack(shouldPlay)
+      savePlayerState()
+      return
     }
-    currentIndex.value = pick
-    loadCurrentTrack(shouldPlay)
+    if (shuffleBag.length > 0) {
+      const nextIdx = shuffleBag.shift()!
+      pushShuffleHistory(nextIdx)
+      currentIndex.value = nextIdx
+      loadCurrentTrack(shouldPlay)
+      savePlayerState()
+      return
+    }
+    if (repeat.value === 'all' || !fromEnded) {
+      const fresh = buildShuffledPool(queue.value.length, -1)
+      // Avoid repeating the track that just finished as the first track of the next cycle
+      if (fresh.length > 1 && fresh[0] === currentIndex.value) {
+        const tmp = fresh[0]
+        fresh[0] = fresh[1]
+        fresh[1] = tmp
+      }
+      const nextIdx = fresh.shift()!
+      shuffleBag = fresh
+      pushShuffleHistory(nextIdx)
+      currentIndex.value = nextIdx
+      loadCurrentTrack(fromEnded ? repeat.value === 'all' : shouldPlay)
+      savePlayerState()
+      return
+    }
+    isPlaying.value = false
+    savePlayerState()
     return
   }
   if (currentIndex.value + 1 < queue.value.length) {
     currentIndex.value += 1
     loadCurrentTrack(shouldPlay)
+    savePlayerState()
     return
   }
   if (repeat.value === 'all' || !fromEnded) {
     currentIndex.value = 0
     loadCurrentTrack(fromEnded ? repeat.value === 'all' : shouldPlay)
+    savePlayerState()
     return
   }
   isPlaying.value = false
+  savePlayerState()
 }
 
 function prev() {
@@ -348,12 +546,25 @@ function prev() {
   }
   const shouldPlay = isPlaying.value
   flushHistory(false)
+  if (shuffle.value && queue.value.length > 1) {
+    ensureShuffleHistory()
+    if (shuffleHistoryPos > 0) {
+      shuffleHistoryPos -= 1
+      currentIndex.value = shuffleHistory[shuffleHistoryPos]
+      loadCurrentTrack(shouldPlay)
+      savePlayerState()
+      return
+    }
+    seek(0)
+    return
+  }
   if (currentIndex.value > 0) {
     currentIndex.value -= 1
   } else {
     currentIndex.value = queue.value.length - 1
   }
   loadCurrentTrack(shouldPlay)
+  savePlayerState()
 }
 
 function seek(seconds: number) {
@@ -363,7 +574,9 @@ function seek(seconds: number) {
   audioEl.currentTime = clamped
   currentTime.value = clamped
   lastTickTime = clamped
+  pendingRestoreTime = 0
   updateMediaSessionPosition()
+  savePlayerState()
 }
 
 function setVolume(val: number) {
@@ -374,6 +587,7 @@ function setVolume(val: number) {
   if (typeof window !== 'undefined') {
     localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped))
   }
+  savePlayerState()
 }
 
 function toggleMute() {
@@ -385,14 +599,18 @@ function toggleMute() {
     }
   }
   if (audioEl) audioEl.volume = muted.value ? 0 : volume.value
+  savePlayerState()
 }
 
 function toggleShuffle() {
   shuffle.value = !shuffle.value
+  initShuffleHistory(currentIndex.value)
+  savePlayerState()
 }
 
 function cycleRepeat() {
   repeat.value = repeat.value === 'off' ? 'all' : repeat.value === 'all' ? 'one' : 'off'
+  savePlayerState()
 }
 
 function enqueueNext(track: PlayerTrack) {
@@ -404,14 +622,30 @@ function enqueueNext(track: PlayerTrack) {
   const copy = [...queue.value]
   copy.splice(nextPos, 0, track)
   queue.value = copy
+  if (shuffle.value) {
+    ensureShuffleHistory()
+    shuffleHistory = shuffleHistory.map((idx) => (idx >= nextPos ? idx + 1 : idx))
+    shuffleBag = shuffleBag.map((idx) => (idx >= nextPos ? idx + 1 : idx))
+    if (shuffleHistoryPos + 1 < shuffleHistory.length) {
+      shuffleHistory.splice(shuffleHistoryPos + 1, 0, nextPos)
+    } else {
+      shuffleBag.unshift(nextPos)
+    }
+  }
+  savePlayerState()
 }
 
 function addToQueue(track: PlayerTrack) {
   queue.value = [...queue.value, track]
   if (currentIndex.value < 0) {
     currentIndex.value = 0
+    if (shuffle.value) initShuffleHistory(0)
     loadCurrentTrack(false)
+  } else if (shuffle.value) {
+    ensureShuffleHistory()
+    shuffleBag.push(queue.value.length - 1)
   }
+  savePlayerState()
 }
 
 function removeFromQueue(idx: number) {
@@ -425,10 +659,15 @@ function removeFromQueue(idx: number) {
   }
   if (idx < currentIndex.value) {
     currentIndex.value -= 1
+    if (shuffle.value) initShuffleHistory(currentIndex.value)
   } else if (idx === currentIndex.value) {
     currentIndex.value = Math.min(currentIndex.value, copy.length - 1)
+    if (shuffle.value) initShuffleHistory(currentIndex.value)
     loadCurrentTrack(isPlaying.value)
+  } else if (shuffle.value) {
+    initShuffleHistory(currentIndex.value)
   }
+  savePlayerState()
 }
 
 function moveQueueItem(from: number, to: number) {
@@ -446,10 +685,105 @@ function moveQueueItem(from: number, to: number) {
   } else if (from > currentIndex.value && to <= currentIndex.value) {
     currentIndex.value += 1
   }
+  if (shuffle.value) initShuffleHistory(currentIndex.value)
+  savePlayerState()
 }
 
 function clearQueue() {
   resetAudio()
+}
+
+async function restorePlayerState() {
+  if (typeof window === 'undefined' || queue.value.length > 0) return
+  let parsed: Partial<PersistedPlayerState> | null = null
+  try {
+    const raw = localStorage.getItem(STATE_STORAGE_KEY)
+    if (!raw) return
+    parsed = JSON.parse(raw) as Partial<PersistedPlayerState>
+  } catch {
+    return
+  }
+  if (!parsed || typeof parsed !== 'object') return
+
+  if (typeof parsed.shuffle === 'boolean') shuffle.value = parsed.shuffle
+  if (parsed.repeat === 'off' || parsed.repeat === 'all' || parsed.repeat === 'one') {
+    repeat.value = parsed.repeat
+  }
+  if (typeof parsed.muted === 'boolean') muted.value = parsed.muted
+  if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume) && parsed.volume >= 0 && parsed.volume <= 1) {
+    volume.value = parsed.volume
+  }
+
+  const savedQueue = Array.isArray(parsed.queue)
+    ? parsed.queue.filter(
+        (item): item is PlayerTrack =>
+          Boolean(item && typeof item === 'object' && typeof item.track_uuid === 'string' && item.track_uuid),
+      )
+    : []
+  if (savedQueue.length === 0) return
+
+  const uniqueUuids = Array.from(new Set(savedQueue.map((item) => item.track_uuid)))
+  const freshByUuid = new Map<string, PlayerTrack>()
+  const missingUuids = new Set<string>()
+  const checks = await Promise.allSettled(
+    uniqueUuids.map(async (uuid) => {
+      const res = await playerGet<{ track: PlayerTrack }>(`/api/player/tracks/${encodeURIComponent(uuid)}`)
+      return { uuid, track: res.track }
+    }),
+  )
+  for (let i = 0; i < checks.length; i += 1) {
+    const result = checks[i]
+    const uuid = uniqueUuids[i]
+    if (result.status === 'fulfilled') {
+      freshByUuid.set(uuid, result.value.track)
+    } else if (result.reason instanceof PlayerAuthError) {
+      throw result.reason
+    } else if (result.reason instanceof PlayerHttpError && result.reason.status === 404) {
+      missingUuids.add(uuid)
+    }
+  }
+
+  // Bail if user started playing while we were validating tracks
+  if (queue.value.length > 0) return
+
+  const savedIdx =
+    typeof parsed.currentIndex === 'number' && Number.isInteger(parsed.currentIndex)
+      ? Math.max(0, Math.min(parsed.currentIndex, savedQueue.length - 1))
+      : 0
+  let restoredTime =
+    typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime) && parsed.currentTime >= 0
+      ? parsed.currentTime
+      : 0
+
+  const surviving: PlayerTrack[] = []
+  let nextIdx = -1
+  let activeRemoved = false
+  for (let i = 0; i < savedQueue.length; i += 1) {
+    const item = savedQueue[i]
+    if (missingUuids.has(item.track_uuid)) {
+      if (i === savedIdx) activeRemoved = true
+      continue
+    }
+    const fresh = freshByUuid.get(item.track_uuid)
+    if (i === savedIdx) nextIdx = surviving.length
+    surviving.push(fresh || item)
+  }
+
+  if (surviving.length === 0) {
+    clearSavedPlayerState()
+    return
+  }
+
+  if (activeRemoved || nextIdx < 0) {
+    nextIdx = Math.max(0, Math.min(savedIdx, surviving.length - 1))
+    restoredTime = 0
+  }
+
+  queue.value = surviving
+  currentIndex.value = nextIdx
+  if (shuffle.value) initShuffleHistory(nextIdx)
+  loadCurrentTrack(false, restoredTime)
+  savePlayerState()
 }
 
 function updateTrackStarred(trackUuid: string, starred: boolean) {
@@ -460,6 +794,7 @@ function updateTrackStarred(trackUuid: string, starred: boolean) {
 
 function resetAudio() {
   flushHistory(false)
+  clearSavedPlayerState()
   if (audioEl) {
     audioEl.onplay = null
     audioEl.onpause = null
@@ -476,6 +811,10 @@ function resetAudio() {
   }
   queue.value = []
   currentIndex.value = -1
+  shuffleHistory = []
+  shuffleHistoryPos = -1
+  shuffleBag = []
+  pendingRestoreTime = 0
   isPlaying.value = false
   currentTime.value = 0
   duration.value = 0
@@ -521,6 +860,7 @@ export function usePlayerAudio() {
     removeFromQueue,
     moveQueueItem,
     clearQueue,
+    restorePlayerState,
     updateTrackStarred,
     resetAudio,
   }

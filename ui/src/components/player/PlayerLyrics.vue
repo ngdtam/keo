@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
       <div
         ref="containerRef"
         class="keo-lyrics-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 space-y-4 select-none"
-        :class="compact ? 'py-[18vh] sm:py-[18vh]' : 'py-[36vh] sm:py-[28vh]'"
+        :class="isSynced ? (compact ? 'py-[18vh] sm:py-[18vh]' : 'py-[36vh] sm:py-[28vh]') : 'py-6'"
         data-testid="lyrics-container"
         @scroll.passive="handleUserScroll"
         @wheel.passive="handleUserScroll"
