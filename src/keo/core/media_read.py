@@ -28,6 +28,45 @@ def read_audio_duration(path: Path) -> float | None:
     return None
 
 
+def song_duration_seconds(
+    audio_details: tuple[tuple[str, str], ...],
+    path: Path | None = None,
+) -> int | None:
+    """Parse duration in seconds from cached ``audio_details``, with optional disk fallback."""
+    for key, raw in audio_details:
+        if str(key).strip().casefold() != "duration":
+            continue
+        text = str(raw).strip()
+        if not text:
+            continue
+        if ":" in text:
+            parts = text.split(":")
+            try:
+                nums = [float(p) for p in parts]
+            except ValueError:
+                continue
+            if len(nums) == 2:
+                total = nums[0] * 60 + nums[1]
+            elif len(nums) == 3:
+                total = nums[0] * 3600 + nums[1] * 60 + nums[2]
+            else:
+                continue
+            if total > 0:
+                return int(round(total))
+        else:
+            try:
+                total = float(text.split()[0])
+            except ValueError:
+                continue
+            if total > 0:
+                return int(round(total))
+    if path is not None:
+        length = read_audio_duration(path)
+        if length is not None and length > 0:
+            return int(round(length))
+    return None
+
+
 def is_synced_lrc(text: str) -> bool:
     """Return True when ``text`` contains timestamped LRC lines."""
     return bool(_LRC_LINE_RE.search(text or ""))

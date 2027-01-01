@@ -28,11 +28,13 @@ def _build_player_app(settings: Settings) -> FastAPI:
     from keo.core.catalog_reader import CatalogReader
     from keo.player.app import create_player_app
     from keo.player.services import PlayerServices
+    from keo.player.store import PlayerStore
 
     db_path = settings.data_dir / "keo.db"
     if not db_path.is_file():
         sys.exit(f"Kéo cannot start: catalog database not found at {db_path}")
     reader = CatalogReader(db_path)
+    player_store = PlayerStore(settings.player_db_path or settings.data_dir / "player.db")
     services = PlayerServices(
         token=settings.token,
         catalog_reader=reader,
@@ -40,6 +42,7 @@ def _build_player_app(settings: Settings) -> FastAPI:
         cover_cache_dir=settings.player_cache_dir,
         disable_query_apikey=settings.disable_query_apikey,
         mode="player",
+        player_store=player_store,
     )
     log.info("Starting Kéo in player mode (read-only catalog)")
     return create_player_app(services)
@@ -54,6 +57,7 @@ def _build_manager_app(settings: Settings) -> FastAPI:
     from keo.jobs import Worker
     from keo.library import Library
     from keo.notify import send_notification, trigger_media_refresh
+    from keo.player.store import PlayerStore
     from keo.system import setup_file_logging
     from keo.web import ManagerServices, create_app
 
@@ -61,6 +65,7 @@ def _build_manager_app(settings: Settings) -> FastAPI:
     setup_file_logging(settings.data_dir)
     library = Library(settings.data_dir / "keo.db", music_dir=settings.music_dir)
     library.requeue_running()
+    player_store = PlayerStore(settings.player_db_path or settings.data_dir / "player.db")
     spotdl = DownloadConfig(settings.spotdl)
     cookies = CookieGate()
     services_ref: list[ManagerServices] = []
@@ -114,6 +119,7 @@ def _build_manager_app(settings: Settings) -> FastAPI:
         playlist_sync_limit=settings.playlist_sync_limit,
         disable_query_apikey=settings.disable_query_apikey,
         charts_country=settings.charts_country,
+        player_store=player_store,
     )
     services_ref.append(services)
 
@@ -140,6 +146,7 @@ def _build_manager_app(settings: Settings) -> FastAPI:
         yield
         scheduler.stop()
         worker.stop()
+        player_store.close()
 
     log.info("Starting Kéo in %s mode", settings.mode)
     return create_app(services, lifespan=lifespan)

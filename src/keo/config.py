@@ -131,6 +131,7 @@ class Settings:
     charts_country: str = DEFAULT_CHARTS_COUNTRY
     mode: str = DEFAULT_MODE
     player_cache_dir: Path | None = None
+    player_db_path: Path | None = None
 
 
 _DEFAULT_SPOTDL = SpotdlSettings()
@@ -161,6 +162,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     data_dir = Path(env.get("KEO_DATA_DIR", "/data"))
     player_cache_raw = env.get("KEO_PLAYER_CACHE_DIR", "").strip()
     player_cache_dir = Path(player_cache_raw) if player_cache_raw else data_dir / "player_covers"
+    player_db_raw = env.get("KEO_PLAYER_DB", "").strip()
+    player_db_path = Path(player_db_raw) if player_db_raw else data_dir / "player.db"
     saved_auth = data_dir / "browser.json"
     ytm_auth_raw = env.get("KEO_YTM_AUTH", "").strip()
     if mode == "player":
@@ -213,6 +216,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         charts_country=charts_country,
         mode=mode,
         player_cache_dir=player_cache_dir,
+        player_db_path=player_db_path,
     )
 
 

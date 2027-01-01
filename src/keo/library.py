@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from keo.core.auth import hash_password
 from keo.core.catalog_reader import (
     AUDIO_EXT,
     AuthUser,
@@ -319,16 +320,6 @@ def _validate_credentials(username: str, password: str) -> str:
     if not password or not password.strip():
         raise ValueError("Password must not be empty")
     return norm_username
-
-
-def hash_password(password: str, salt_hex: str) -> str:
-    return hashlib.pbkdf2_hmac(
-        "sha512",
-        password.encode("utf-8"),
-        bytes.fromhex(salt_hex),
-        100_000,
-        dklen=32,
-    ).hex()
 
 
 def _now() -> str:

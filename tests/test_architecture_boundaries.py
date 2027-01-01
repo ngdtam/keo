@@ -97,15 +97,19 @@ def test_player_mode_loads_no_manager_modules_in_subprocess(tmp_path):
 
     music = tmp_path / "music"
     music.mkdir()
+    player_db = tmp_path / "data" / "player.db"
     script = (
         "import sys\n"
         "from pathlib import Path\n"
         "from keo.core.catalog_reader import CatalogReader\n"
         "from keo.player.services import PlayerServices\n"
+        "from keo.player.store import PlayerStore\n"
         "from keo.player.app import create_player_app\n"
         f"reader = CatalogReader(Path({str(db_path)!r}))\n"
-        f"services = PlayerServices(token='tok', catalog_reader=reader, music_dir=Path({str(music)!r}))\n"
+        f"store = PlayerStore(Path({str(player_db)!r}))\n"
+        f"services = PlayerServices(token='tok', catalog_reader=reader, music_dir=Path({str(music)!r}), player_store=store)\n"
         "app = create_player_app(services, serve_ui=False)\n"
+        "store.close()\n"
         "reader.close()\n"
         "forbidden = {'keo.cookies', 'keo.jobs', 'keo.history', 'keo.catalog', "
         "'keo.youtube_dl', 'keo.library', 'keo.scan', 'keo.recycle', 'keo.web'}\n"

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
+import time
 import urllib.parse
+from collections import OrderedDict
 from typing import Any
 
 from fastapi import HTTPException, Request, Security
@@ -13,6 +16,7 @@ from fastapi.security import APIKeyHeader, APIKeyQuery, HTTPAuthorizationCredent
 from keo.core.catalog_reader import AuthUser
 
 COOKIE_NAME = "keo_session"
+PLAYER_COOKIE_NAME = "keo_player_session"
 COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 
 api_key_header = APIKeyHeader(
@@ -40,6 +44,106 @@ class LoginRequired(Exception):
 
 def get_services(request: Request) -> Any:
     return request.app.state.services
+
+
+def hash_password(password: str, salt_hex: str) -> str:
+    return hashlib.pbkdf2_hmac(
+        "sha512",
+        password.encode("utf-8"),
+        bytes.fromhex(salt_hex),
+        100_000,
+        dklen=32,
+    ).hex()
+
+
+def verify_password(password: str, salt_hex: str, expected_hash: str) -> bool:
+    if not password or not salt_hex or not expected_hash:
+        return False
+    actual = hash_password(password, salt_hex)
+    return hmac.compare_digest(actual.encode("utf-8"), expected_hash.encode("utf-8"))
+
+
+def trusted_proxies() -> set[str]:
+    raw = os.environ.get("KEO_TRUSTED_PROXIES", "127.0.0.1,::1")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def is_https(request: Request) -> bool:
+    if request.url.scheme == "https":
+        return True
+    trusted = trusted_proxies()
+    client_host = request.client.host if request.client else ""
+    if client_host == "testclient" or "*" in trusted or client_host in trusted:
+        proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+        return proto == "https"
+    return False
+
+
+def check_csrf_origin(request: Request) -> None:
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin", "").strip()
+        if origin:
+            origin_host = urllib.parse.urlparse(origin).netloc.lower()
+            expected_host = (request.headers.get("host") or request.url.netloc or "").lower()
+            if origin_host and expected_host and origin_host != expected_host:
+                raise HTTPException(status_code=403, detail="Cross-origin request blocked")
+
+
+class LoginRateLimiter:
+    """Bounded sliding-window brute-force limiter shared by manager and player logins."""
+
+    def __init__(
+        self,
+        *,
+        window_seconds: float = 60.0,
+        max_user_failures: int = 10,
+        max_ip_failures: int = 30,
+        max_keys: int = 2048,
+    ) -> None:
+        self.window_seconds = window_seconds
+        self.max_user_failures = max_user_failures
+        self.max_ip_failures = max_ip_failures
+        self.max_keys = max_keys
+        self._failures: OrderedDict[tuple[str, str], list[float]] = OrderedDict()
+
+    def _recent(self, key: tuple[str, str], now: float) -> list[float]:
+        return [ts for ts in self._failures.get(key, ()) if now - ts < self.window_seconds]
+
+    def _record(self, key: tuple[str, str], timestamps: list[float], now: float) -> None:
+        timestamps.append(now)
+        self._failures[key] = timestamps
+        self._failures.move_to_end(key)
+        while len(self._failures) > self.max_keys:
+            self._failures.popitem(last=False)
+
+    def is_limited(self, client_ip: str, username: str) -> bool:
+        now = time.monotonic()
+        user_key = (client_ip, username.strip().lower())
+        ip_key = (client_ip, "\x00ip")
+        recent_user = self._recent(user_key, now)
+        recent_ip = self._recent(ip_key, now)
+        limited = (
+            len(recent_user) >= self.max_user_failures
+            or len(recent_ip) >= self.max_ip_failures
+        )
+        if limited:
+            if recent_user:
+                self._failures[user_key] = recent_user
+                self._failures.move_to_end(user_key)
+            if recent_ip:
+                self._failures[ip_key] = recent_ip
+                self._failures.move_to_end(ip_key)
+        return limited
+
+    def record_failure(self, client_ip: str, username: str) -> None:
+        now = time.monotonic()
+        user_key = (client_ip, username.strip().lower())
+        ip_key = (client_ip, "\x00ip")
+        self._record(user_key, self._recent(user_key, now), now)
+        self._record(ip_key, self._recent(ip_key, now), now)
+
+    def clear_user(self, client_ip: str, username: str) -> None:
+        self._failures.pop((client_ip, username.strip().lower()), None)
 
 
 def session_value(token: str, user: AuthUser | None = None) -> str:
@@ -142,13 +246,8 @@ def require_api(
     if not auth_fn(request, services, provided_key=provided):
         raise HTTPException(status_code=401, detail="Missing or wrong token")
     used_api_key = bool(extract_api_key(request, provided_key=provided, allow_query=allow_query))
-    if not used_api_key and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        origin = request.headers.get("origin", "").strip()
-        if origin:
-            origin_host = urllib.parse.urlparse(origin).netloc.lower()
-            expected_host = (request.headers.get("host") or request.url.netloc or "").lower()
-            if origin_host and expected_host and origin_host != expected_host:
-                raise HTTPException(status_code=403, detail="Cross-origin request blocked")
+    if not used_api_key:
+        check_csrf_origin(request)
 
 
 def require_page(request: Request) -> None:

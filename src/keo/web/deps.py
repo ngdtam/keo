@@ -103,6 +103,7 @@ class ManagerServices:
     running_tasks: set[str] = field(default_factory=set)
     tasks_lock: threading.Lock = field(default_factory=threading.Lock)
     app_update: tuple[str, str | None, bool, str | None] | None = None
+    player_store: Any = None
     auth_check: Callable[..., bool] = field(default=is_authorized, repr=False)
 
 

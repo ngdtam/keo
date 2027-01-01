@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -12,7 +13,10 @@ from fastapi.staticfiles import StaticFiles
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from keo.core.auth import LoginRequired
-from keo.player.routes_media import router as media_router
+from keo.player.routes_auth import router as player_auth_router
+from keo.player.routes_catalog import router as player_catalog_router
+from keo.player.routes_media import player_media_router, router as media_router
+from keo.player.routes_state import router as player_state_router
 from keo.player.services import PlayerServices
 
 UI_DIST_DIR = Path(__file__).resolve().parent.parent / "web" / "ui_dist"
@@ -24,17 +28,30 @@ ROOT_ICON_FILES = (
     "safari-pinned-tab.svg",
     "icon-192.png",
     "icon-512.png",
+    "manifest.webmanifest",
+    "sw.js",
 )
-PLAYER_SPA_ROUTES = ("/player",)
+PLAYER_SPA_ROUTES = ("/player", "/player/{subpath:path}")
 
 
 def create_player_app(
     services: PlayerServices,
     serve_ui: bool | None = None,
 ) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        store = getattr(services, "player_store", None)
+        if store is not None:
+            store.close()
+        reader = getattr(services, "catalog_reader", None)
+        if reader is not None:
+            reader.close()
+
     app = FastAPI(
         title="Kéo Player",
         description="Read-only media streaming and player shell.",
+        lifespan=lifespan,
     )
     app.state.services = services
     trusted_proxies = [
@@ -67,8 +84,16 @@ def create_player_app(
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="ui-assets")
 
-        def _make_icon_route(path: Path):
+        def _make_icon_route(path: Path, name: str):
             async def _serve_icon():
+                if name == "sw.js":
+                    return FileResponse(
+                        path,
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+                    )
+                if name == "manifest.webmanifest":
+                    return FileResponse(path, media_type="application/manifest+json")
                 return FileResponse(path)
 
             return _serve_icon
@@ -76,7 +101,7 @@ def create_player_app(
         for icon_name in ROOT_ICON_FILES:
             icon_path = UI_DIST_DIR / icon_name
             if icon_path.is_file():
-                app.get(f"/{icon_name}", include_in_schema=False)(_make_icon_route(icon_path))
+                app.get(f"/{icon_name}", include_in_schema=False)(_make_icon_route(icon_path, icon_name))
 
         @app.get("/", include_in_schema=False)
         async def player_root():
@@ -88,7 +113,14 @@ def create_player_app(
         for path in PLAYER_SPA_ROUTES:
             app.get(path, include_in_schema=False)(player_spa_index)
 
-    app.include_router(media_router)
+    for router in (
+        media_router,
+        player_media_router,
+        player_auth_router,
+        player_catalog_router,
+        player_state_router,
+    ):
+        app.include_router(router)
 
     @app.exception_handler(LoginRequired)
     async def login_required(request: Request, exc: LoginRequired):

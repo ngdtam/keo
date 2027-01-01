@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -261,7 +262,26 @@ class CatalogReader:
 
     def close(self) -> None:
         with self._lock:
-            self._db.close()
+            try:
+                self._db.close()
+            except sqlite3.Error:
+                pass
+
+    def search_song_ids(self, query: str) -> set[int] | None:
+        """Return matching alive song row IDs from FTS5, or None if unavailable/unqueryable."""
+        tokens = [t for t in re.findall(r"\w+", query.strip()) if t]
+        if not tokens:
+            return None
+        match_expr = " AND ".join(f'"{t}"*' for t in tokens)
+        with self._lock:
+            try:
+                rows = self._db.execute(
+                    "SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?",
+                    (match_expr,),
+                ).fetchall()
+            except sqlite3.DatabaseError:
+                return None
+        return {int(r[0]) for r in rows}
 
     def resolve_track_uuid(self, track_uuid: str) -> str:
         with self._lock:

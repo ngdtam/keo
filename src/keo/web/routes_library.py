@@ -18,6 +18,18 @@ from pydantic import BaseModel
 from keo.audio_info import cover_bytes, load
 from keo.catalog import CatalogError
 from keo.deezer import DeezerError, synthetic_dz_id
+from keo.core.catalog_grouping import (
+    ARTIST_COVER_MISS_TTL,
+    ARTIST_COVER_TTL,
+    artist_group_key as _artist_group_key,
+    format_bytes as _format_bytes,
+    group_albums as _group_albums,
+    group_artists as _group_artists,
+    is_artist_cover_fresh as _is_artist_cover_fresh,
+    is_single_release as _is_single_release,
+    primary_artist as _primary_artist,
+    row_artist_name as _row_artist_name,
+)
 from keo.core.catalog_reader import resolve_audio_path
 from keo.library import Job, Song, inside_music
 from keo.match import Name, albums_match, artists_overlap, clean_title, edition_flags, fold_diacritics, is_close, normalize, title_variants
@@ -375,14 +387,6 @@ def _collect_rows(services) -> list[SimpleNamespace]:
     return rows
 
 
-def _format_bytes(total: int) -> str:
-    if total >= 1024 ** 3:
-        return f"{total / (1024 ** 3):.2f} GB"
-    if total >= 1024 ** 2:
-        return f"{total / (1024 ** 2):.1f} MB"
-    return f"{total // 1024} KB"
-
-
 def _library_stats(rows: list[SimpleNamespace]) -> str:
     total_size = sum(r.size for r in rows if r.size)
     owned = sum(1 for r in rows if r.color == "green")
@@ -406,107 +410,6 @@ def _library_stats(rows: list[SimpleNamespace]) -> str:
     if formats:
         parts.append(" · ".join(f"{k}: {v}" for k, v in sorted(formats.items())))
     return " · ".join(parts)
-
-
-def _primary_artist(artist: str) -> str:
-    return artist.split(",", 1)[0].strip() if artist else ""
-
-
-def _is_single_release(row: SimpleNamespace) -> bool:
-    # Untyped local files lack album_type; spotDL tags singles with album == title.
-    album = (row.album or "").strip()
-    if album.casefold() == "single":
-        return True
-    title = (row.title or "").strip()
-    if album.casefold() == title.casefold():
-        return True
-    norm_album = normalize(album)
-    return bool(norm_album) and norm_album == normalize(title)
-
-
-def _group_albums(all_rows: list[SimpleNamespace]) -> tuple[list[dict], set[tuple[str, str]]]:
-    rg_by_name: dict[tuple[str, str], str] = {}
-    for row in all_rows:
-        album_name = (row.album or "").strip()
-        if album_name and row.deezer_album_id:
-            group_artist = getattr(row, "album_artist", "") or _primary_artist(row.artist)
-            rg_by_name.setdefault(
-                (album_name.casefold(), normalize(group_artist)),
-                row.deezer_album_id,
-            )
-            rg_by_name.setdefault(
-                (album_name.casefold(), normalize(_primary_artist(row.artist))),
-                row.deezer_album_id,
-            )
-
-    grouped: dict[tuple[str, str], list[SimpleNamespace]] = {}
-    for row in all_rows:
-        album_name = (row.album or "").strip()
-        if not album_name:
-            continue
-        group_artist = getattr(row, "album_artist", "") or _primary_artist(row.artist)
-        rg_id = (
-            row.deezer_album_id
-            or rg_by_name.get((album_name.casefold(), normalize(group_artist)))
-            or rg_by_name.get((album_name.casefold(), normalize(_primary_artist(row.artist))))
-        )
-        if rg_id:
-            key = ("rg", rg_id)
-        else:
-            key = (album_name.casefold(), normalize(group_artist))
-        grouped.setdefault(key, []).append(row)
-
-    albums: list[dict] = []
-    album_row_keys: set[tuple[str, str]] = set()
-    for (ident_part, artist_part), group_rows in grouped.items():
-        album_type = next(((r.album_type or "").lower() for r in group_rows if r.album_type), "")
-        if album_type == "single" and len(group_rows) <= 6:
-            continue
-        if album_type == "single":
-            album_type = "album"
-        if album_type not in {"album", "ep"} and (
-            (group_rows[0].album or "").strip().casefold() == "single"
-            or (len(group_rows) == 1 and _is_single_release(group_rows[0]))
-        ):
-            continue
-        ordered_rows = sorted(
-            group_rows,
-            key=lambda r: (
-                r.disc_number if r.disc_number is not None else 9999,
-                r.track_number if r.track_number is not None else 9999,
-                (r.title or "").casefold(),
-            ),
-        )
-        for r in ordered_rows:
-            album_row_keys.add((r.kind, r.ident))
-        first = ordered_rows[0]
-        album_counts = Counter(r.album for r in ordered_rows if r.album)
-        album_title = album_counts.most_common(1)[0][0] if album_counts else first.album
-        local_cover = next((r.cover for r in ordered_rows if r.cover and r.cover.startswith("/")), "")
-        cover_url = next((r.cover_url for r in ordered_rows if r.cover_url), "")
-        cover = local_cover or cover_url or next((r.cover for r in ordered_rows if r.cover), "")
-        mb_rg_id = next((r.deezer_album_id for r in ordered_rows if r.deezer_album_id), "")
-        album_year = next((r.year for r in ordered_rows if getattr(r, "year", "")), "")
-        album_genre = next((r.genre for r in ordered_rows if getattr(r, "genre", "")), "")
-        albums.append(
-            {
-                "key": f"{ident_part}::{artist_part}",
-                "album": album_title,
-                "artist": getattr(first, "album_artist", "") or _primary_artist(first.artist) or first.artist,
-                "deezer_album_id": mb_rg_id,
-                "album_type": album_type or "album",
-                "year": album_year,
-                "genre": album_genre,
-                "cover": cover,
-                "cover_url": cover_url,
-                "track_count": len(ordered_rows),
-                "owned_count": sum(1 for r in ordered_rows if r.color == "green"),
-                "active_count": sum(1 for r in ordered_rows if r.color == "yellow"),
-                "missing_count": sum(1 for r in ordered_rows if r.color in {"red", "blue"}),
-                "tracks": ordered_rows,
-            }
-        )
-    return albums, album_row_keys
 
 
 def _sort_rows(rows: list[SimpleNamespace], sort: str, order: str = "") -> list[SimpleNamespace]:
@@ -539,92 +442,6 @@ def _sort_rows(rows: list[SimpleNamespace], sort: str, order: str = "") -> list[
         key=lambda r: ((r.artist or "").casefold(), (r.title or "").casefold()),
         reverse=reverse,
     )
-
-
-def _row_artist_name(row: SimpleNamespace) -> str:
-    return (getattr(row, "album_artist", "") or _primary_artist(row.artist) or row.artist or "").strip()
-
-
-def _artist_group_key(name: str) -> str:
-    return normalize(name) or name.casefold() or "unknown"
-
-
-ARTIST_COVER_TTL = timedelta(days=30)
-ARTIST_COVER_MISS_TTL = timedelta(days=7)
-
-
-def _is_artist_cover_fresh(cover_url: str, fetched_at: str, now: datetime) -> bool:
-    if not fetched_at:
-        return False
-    try:
-        ts = datetime.fromisoformat(fetched_at)
-    except ValueError:
-        return False
-    if ts.tzinfo is None:
-        ts = ts.replace(tzinfo=timezone.utc)
-    ttl = ARTIST_COVER_TTL if cover_url else ARTIST_COVER_MISS_TTL
-    return (now - ts) < ttl
-
-
-def _group_artists(
-    rows: list[SimpleNamespace],
-    albums: list[dict],
-    artist_covers: dict[str, tuple[str, str]] | None = None,
-) -> tuple[list[dict], dict[tuple[str, str], str]]:
-    grouped_rows: dict[str, list[SimpleNamespace]] = {}
-    row_to_artist: dict[tuple[str, str], str] = {}
-    for row in rows:
-        name = _row_artist_name(row)
-        key = _artist_group_key(name)
-        grouped_rows.setdefault(key, []).append(row)
-        row_to_artist[(row.kind, row.ident)] = key
-
-    albums_by_artist: dict[str, list[dict]] = {}
-    for album in albums:
-        key = _artist_group_key((album.get("artist") or "").strip())
-        albums_by_artist.setdefault(key, []).append(album)
-
-    now = datetime.now(timezone.utc)
-    covers_map = artist_covers or {}
-    artists: list[dict] = []
-    for key, artist_rows in grouped_rows.items():
-        name_counts = Counter(_row_artist_name(r) for r in artist_rows if _row_artist_name(r))
-        display_name = name_counts.most_common(1)[0][0] if name_counts else "Unknown Artist"
-        artist_albums = albums_by_artist.get(key, [])
-        cached = covers_map.get(key)
-        cached_url = cached[0] if cached else ""
-        cover_cached = bool(cached and _is_artist_cover_fresh(cached[0], cached[1], now))
-        local_cover = next(
-            (a["cover"] for a in artist_albums if a.get("cover", "").startswith("/")),
-            "",
-        ) or next((r.cover for r in artist_rows if r.cover and r.cover.startswith("/")), "")
-        cover_url = next((a["cover_url"] for a in artist_albums if a.get("cover_url")), "") or next(
-            (r.cover_url for r in artist_rows if r.cover_url), ""
-        )
-        cover = (
-            cached_url
-            or local_cover
-            or cover_url
-            or next((a["cover"] for a in artist_albums if a.get("cover")), "")
-            or next((r.cover for r in artist_rows if r.cover), "")
-        )
-        total_size = sum(r.size for r in artist_rows if r.size)
-        artists.append(
-            {
-                "key": key,
-                "artist": display_name,
-                "cover": cover,
-                "cover_cached": cover_cached,
-                "album_count": len(artist_albums),
-                "track_count": len(artist_rows),
-                "owned_count": sum(1 for r in artist_rows if r.color == "green"),
-                "active_count": sum(1 for r in artist_rows if r.color == "yellow"),
-                "missing_count": sum(1 for r in artist_rows if r.color in {"red", "blue"}),
-                "size": total_size,
-                "size_human": _format_bytes(total_size) if total_size else "",
-            }
-        )
-    return artists, row_to_artist
 
 
 def _library_page_data(

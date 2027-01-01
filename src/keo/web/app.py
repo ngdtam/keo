@@ -13,11 +13,15 @@ from fastapi.staticfiles import StaticFiles
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from keo.catalog import CatalogError
-from keo.player.routes_media import router as media_router
+from keo.player.routes_auth import router as player_auth_router
+from keo.player.routes_catalog import router as player_catalog_router
+from keo.player.routes_media import player_media_router, router as media_router
+from keo.player.routes_state import router as player_state_router
 from keo.web.auth import ensure_services_auth_user, is_authorized
 from keo.web.deps import LoginRequired, Services
 from keo.web.routes_api import router as api_router
 from keo.web.routes_library import router as library_router
+from keo.web.routes_player_admin import router as player_admin_router
 from keo.web.routes_queue import router as queue_router
 from keo.web.routes_search import router as search_router
 from keo.web.routes_browse import router as browse_router
@@ -32,6 +36,8 @@ ROOT_ICON_FILES = (
     "safari-pinned-tab.svg",
     "icon-192.png",
     "icon-512.png",
+    "manifest.webmanifest",
+    "sw.js",
 )
 SPA_ROUTES = (
     "/",
@@ -52,6 +58,7 @@ SPA_ROUTES = (
     "/review/{video_id}/pick",
     "/activity",
     "/player",
+    "/player/{subpath:path}",
     "/settings",
     "/settings/general",
     "/settings/connections",
@@ -126,8 +133,16 @@ def create_app(
         if assets_dir.is_dir():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="ui-assets")
 
-        def _make_icon_route(path: Path):
+        def _make_icon_route(path: Path, name: str):
             async def _serve_icon():
+                if name == "sw.js":
+                    return FileResponse(
+                        path,
+                        media_type="application/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+                    )
+                if name == "manifest.webmanifest":
+                    return FileResponse(path, media_type="application/manifest+json")
                 return FileResponse(path)
 
             return _serve_icon
@@ -135,9 +150,11 @@ def create_app(
         for icon_name in ROOT_ICON_FILES:
             icon_path = UI_DIST_DIR / icon_name
             if icon_path.is_file():
-                app.get(f"/{icon_name}", include_in_schema=False)(_make_icon_route(icon_path))
+                app.get(f"/{icon_name}", include_in_schema=False)(_make_icon_route(icon_path, icon_name))
 
         async def spa_index(request: Request):
+            if request.url.path == "/player" or request.url.path.startswith("/player/"):
+                return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
             needs_setup = services.library.needs_setup()
             if needs_setup and request.url.path != "/setup":
                 return RedirectResponse("/setup", status_code=303)
@@ -157,10 +174,19 @@ def create_app(
         for path in SPA_ROUTES:
             app.get(path, include_in_schema=False)(spa_index)
 
-    for router in (
-        media_router, api_router, search_router, browse_router,
-        queue_router, library_router, settings_router,
-    ):
+    routers = [
+        media_router,
+        player_admin_router,
+        api_router,
+        search_router,
+        browse_router,
+        queue_router,
+        library_router,
+        settings_router,
+    ]
+    if getattr(services, "mode", "all") == "all":
+        routers.extend((player_media_router, player_auth_router, player_catalog_router, player_state_router))
+    for router in routers:
         app.include_router(router)
 
     @app.exception_handler(LoginRequired)
