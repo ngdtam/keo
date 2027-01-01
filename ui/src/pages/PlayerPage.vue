@@ -1,28 +1,1721 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import KeoLogo from '../components/KeoLogo.vue'
+import PlayerNowPlaying from '../components/player/PlayerNowPlaying.vue'
+import { usePlayerAudio } from '../composables/usePlayerAudio'
+import { formatTime } from '../player/lrc'
+import {
+  PlayerAuthError,
+  playerDelete,
+  playerGet,
+  playerPatch,
+  playerPost,
+  playerPut,
+  type PlayerAlbum,
+  type PlayerArtist,
+  type PlayerHistoryItem,
+  type PlayerHomeResponse,
+  type PlayerPlaylist,
+  type PlayerSearchResponse,
+  type PlayerTrack,
+  type PlayerUser,
+} from '../player/api'
+
+type PlayerView =
+  | 'home'
+  | 'albums'
+  | 'album-detail'
+  | 'artists'
+  | 'artist-detail'
+  | 'search'
+  | 'playlists'
+  | 'playlist-detail'
+  | 'favorites'
+  | 'history'
+  | 'now-playing'
+
+const route = useRoute()
+const router = useRouter()
+const toast = useToast()
+const audio = usePlayerAudio()
+
+const authChecking = ref(true)
+const user = ref<PlayerUser | null>(null)
+const loginUsername = ref('')
+const loginPassword = ref('')
+const loginBusy = ref(false)
+const loginError = ref('')
+
+const viewLoading = ref(false)
+const viewError = ref('')
+
+const homeData = ref<PlayerHomeResponse | null>(null)
+const albums = ref<PlayerAlbum[]>([])
+const activeAlbum = ref<PlayerAlbum | null>(null)
+const activeAlbumTracks = ref<PlayerTrack[]>([])
+const artists = ref<PlayerArtist[]>([])
+const activeArtist = ref<PlayerArtist | null>(null)
+const activeArtistAlbums = ref<PlayerAlbum[]>([])
+const activeArtistTracks = ref<PlayerTrack[]>([])
+const searchQuery = ref('')
+const searchResults = ref<PlayerSearchResponse | null>(null)
+const playlists = ref<PlayerPlaylist[]>([])
+const activePlaylist = ref<PlayerPlaylist | null>(null)
+const activePlaylistTracks = ref<PlayerTrack[]>([])
+const favorites = ref<PlayerTrack[]>([])
+const historyTab = ref<'recent' | 'log' | 'top'>('recent')
+const recentTracks = ref<PlayerTrack[]>([])
+const historyItems = ref<PlayerHistoryItem[]>([])
+const topTracks = ref<PlayerTrack[]>([])
+
+// Modals
+const createPlaylistOpen = ref(false)
+const newPlaylistName = ref('')
+const renamePlaylistOpen = ref(false)
+const renamePlaylistName = ref('')
+const deletePlaylistOpen = ref(false)
+const addToPlaylistOpen = ref(false)
+const trackForPlaylist = ref<PlayerTrack | null>(null)
+const quickNewPlaylistName = ref('')
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchAbort: AbortController | null = null
+
+const currentView = computed<PlayerView>(() => {
+  const v = route.meta.view
+  if (typeof v === 'string') return v as PlayerView
+  return 'home'
+})
+
+const navItems = [
+  { to: '/player', label: 'Home', icon: 'i-material-symbols:home-rounded', view: 'home' },
+  { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-rounded', view: 'albums' },
+  { to: '/player/artists', label: 'Artists', icon: 'i-material-symbols:artist-rounded', view: 'artists' },
+  { to: '/player/search', label: 'Search', icon: 'i-material-symbols:search-rounded', view: 'search' },
+  { to: '/player/playlists', label: 'Playlists', icon: 'i-material-symbols:queue-music-rounded', view: 'playlists' },
+  { to: '/player/favorites', label: 'Favorites', icon: 'i-material-symbols:star-rounded', view: 'favorites' },
+  { to: '/player/history', label: 'History', icon: 'i-material-symbols:history-rounded', view: 'history' },
+]
+
+const mobileNavItems = [
+  { to: '/player', label: 'Home', icon: 'i-material-symbols:home-rounded', view: 'home' },
+  { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-rounded', view: 'albums' },
+  { to: '/player/search', label: 'Search', icon: 'i-material-symbols:search-rounded', view: 'search' },
+  { to: '/player/playlists', label: 'Playlists', icon: 'i-material-symbols:queue-music-rounded', view: 'playlists' },
+  { to: '/player/favorites', label: 'Favs', icon: 'i-material-symbols:star-rounded', view: 'favorites' },
+  { to: '/player/history', label: 'History', icon: 'i-material-symbols:history-rounded', view: 'history' },
+]
+
+const userMenuItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: user.value?.display_name || user.value?.username || 'Listener',
+      type: 'label',
+    },
+  ],
+  [
+    {
+      label: 'Now Playing',
+      icon: 'i-material-symbols:graphic-eq-rounded',
+      onSelect: () => {
+        router.push('/player/now-playing')
+      },
+    },
+    {
+      label: 'Sign out',
+      icon: 'i-material-symbols:logout-rounded',
+      color: 'error',
+      onSelect: () => {
+        void handleLogout()
+      },
+    },
+  ],
+])
+
+const effectiveDuration = computed(() => {
+  const d = audio.duration.value || audio.currentTrack.value?.duration || 0
+  return d > 0 ? d : 1
+})
+
+const barScrubber = computed({
+  get: () => Math.min(audio.currentTime.value, effectiveDuration.value),
+  set: (val: number) => audio.seek(val),
+})
+
+const barVolume = computed({
+  get: () => (audio.muted.value ? 0 : Math.round(audio.volume.value * 100)),
+  set: (val: number) => audio.setVolume(val / 100),
+})
+
+function isNavActive(viewKey: string): boolean {
+  if (viewKey === 'albums' && currentView.value === 'album-detail') return true
+  if (viewKey === 'artists' && currentView.value === 'artist-detail') return true
+  if (viewKey === 'playlists' && currentView.value === 'playlist-detail') return true
+  return currentView.value === viewKey
+}
+
+function showError(err: unknown, fallback = 'Something went wrong') {
+  if (err instanceof PlayerAuthError) {
+    user.value = null
+    audio.resetAudio()
+    return
+  }
+  const message = err instanceof Error ? err.message : fallback
+  toast.add({ title: message, color: 'error' })
+}
+
+async function checkAuth() {
+  authChecking.value = true
+  try {
+    const res = await playerGet<{ user: PlayerUser }>('/api/player/auth/me')
+    user.value = res.user
+    await Promise.all([loadPlaylists(), loadCurrentView()])
+  } catch (err) {
+    if (!(err instanceof PlayerAuthError)) {
+      loginError.value = err instanceof Error ? err.message : 'Unable to reach server'
+    }
+    user.value = null
+  } finally {
+    authChecking.value = false
+  }
+}
+
+async function handleLogin() {
+  loginError.value = ''
+  if (!loginUsername.value.trim() || !loginPassword.value) {
+    loginError.value = 'Enter both username and password.'
+    return
+  }
+  loginBusy.value = true
+  try {
+    const res = await playerPost<{ ok: boolean; user: PlayerUser }>('/api/player/auth/login', {
+      username: loginUsername.value.trim(),
+      password: loginPassword.value,
+      remember: true,
+    })
+    user.value = res.user
+    loginPassword.value = ''
+    await Promise.all([loadPlaylists(), loadCurrentView()])
+  } catch (err) {
+    loginError.value = err instanceof Error ? err.message : 'Invalid username or password'
+  } finally {
+    loginBusy.value = false
+  }
+}
+
+async function handleLogout() {
+  try {
+    await playerPost('/api/player/auth/logout')
+  } catch {
+    // ignore logout error
+  }
+  audio.resetAudio()
+  user.value = null
+  playlists.value = []
+  homeData.value = null
+}
+
+async function loadPlaylists() {
+  if (!user.value) return
+  try {
+    const res = await playerGet<{ playlists: PlayerPlaylist[] }>('/api/player/playlists')
+    playlists.value = res.playlists
+  } catch (err) {
+    showError(err, 'Failed to load playlists')
+  }
+}
+
+async function loadHistory() {
+  viewLoading.value = true
+  viewError.value = ''
+  try {
+    const [recentRes, logRes, topRes] = await Promise.all([
+      playerGet<{ tracks: PlayerTrack[] }>('/api/player/history/recent?limit=30'),
+      playerGet<{ items: PlayerHistoryItem[] }>('/api/player/history?limit=50'),
+      playerGet<{ tracks: PlayerTrack[] }>('/api/player/history/top?limit=30'),
+    ])
+    recentTracks.value = recentRes.tracks
+    historyItems.value = logRes.items
+    topTracks.value = topRes.tracks
+  } catch (err) {
+    if (err instanceof PlayerAuthError) {
+      user.value = null
+      return
+    }
+    viewError.value = err instanceof Error ? err.message : 'Failed to load history'
+  } finally {
+    viewLoading.value = false
+  }
+}
+
+async function loadCurrentView() {
+  if (!user.value) return
+  const view = currentView.value
+  if (view === 'now-playing') return
+  viewLoading.value = true
+  viewError.value = ''
+  try {
+    if (view === 'home') {
+      homeData.value = await playerGet<PlayerHomeResponse>('/api/player/home')
+    } else if (view === 'albums') {
+      const res = await playerGet<{ albums: PlayerAlbum[] }>('/api/player/albums?limit=200')
+      albums.value = res.albums
+    } else if (view === 'album-detail') {
+      const id = String(route.params.albumId || '')
+      const res = await playerGet<{ album: PlayerAlbum; tracks: PlayerTrack[] }>(
+        `/api/player/albums/${encodeURIComponent(id)}`,
+      )
+      activeAlbum.value = res.album
+      activeAlbumTracks.value = res.tracks
+    } else if (view === 'artists') {
+      const res = await playerGet<{ artists: PlayerArtist[] }>('/api/player/artists?limit=200')
+      artists.value = res.artists
+    } else if (view === 'artist-detail') {
+      const id = String(route.params.artistId || '')
+      const res = await playerGet<{
+        artist: PlayerArtist
+        albums: PlayerAlbum[]
+        tracks: PlayerTrack[]
+      }>(`/api/player/artists/${encodeURIComponent(id)}`)
+      activeArtist.value = res.artist
+      activeArtistAlbums.value = res.albums
+      activeArtistTracks.value = res.tracks
+    } else if (view === 'search') {
+      const q = String(route.query.q || '')
+      if (q !== searchQuery.value) searchQuery.value = q
+      if (searchQuery.value.trim()) {
+        await executeSearch(searchQuery.value)
+      } else {
+        searchResults.value = null
+      }
+    } else if (view === 'playlists') {
+      await loadPlaylists()
+    } else if (view === 'playlist-detail') {
+      const id = String(route.params.playlistId || '')
+      const res = await playerGet<{ playlist: PlayerPlaylist; tracks: PlayerTrack[] }>(
+        `/api/player/playlists/${encodeURIComponent(id)}`,
+      )
+      activePlaylist.value = res.playlist
+      activePlaylistTracks.value = res.tracks
+    } else if (view === 'favorites') {
+      const res = await playerGet<{ tracks: PlayerTrack[] }>('/api/player/stars')
+      favorites.value = res.tracks
+    } else if (view === 'history') {
+      await loadHistory()
+    }
+  } catch (err) {
+    if (err instanceof PlayerAuthError) {
+      user.value = null
+      audio.resetAudio()
+      return
+    }
+    viewError.value = err instanceof Error ? err.message : 'Failed to load view'
+  } finally {
+    viewLoading.value = false
+  }
+}
+
+async function executeSearch(raw: string) {
+  const q = raw.trim()
+  if (!q) {
+    searchResults.value = null
+    return
+  }
+  if (searchAbort) searchAbort.abort()
+  searchAbort = new AbortController()
+  try {
+    searchResults.value = await playerGet<PlayerSearchResponse>(
+      `/api/player/search?q=${encodeURIComponent(q)}&limit=50`,
+      searchAbort.signal,
+    )
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    showError(err, 'Search failed')
+  }
+}
+
+function onSearchInput(val: string) {
+  searchQuery.value = val
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    void executeSearch(searchQuery.value)
+  }, 220)
+}
+
+function applyStarState(trackUuid: string, starred: boolean) {
+  audio.updateTrackStarred(trackUuid, starred)
+  const patchList = (list: PlayerTrack[]) =>
+    list.map((t) => (t.track_uuid === trackUuid ? { ...t, starred } : t))
+  if (homeData.value) {
+    homeData.value = {
+      ...homeData.value,
+      recently_added: patchList(homeData.value.recently_added),
+      recently_played: patchList(homeData.value.recently_played),
+    }
+  }
+  activeAlbumTracks.value = patchList(activeAlbumTracks.value)
+  activeArtistTracks.value = patchList(activeArtistTracks.value)
+  activePlaylistTracks.value = patchList(activePlaylistTracks.value)
+  recentTracks.value = patchList(recentTracks.value)
+  topTracks.value = patchList(topTracks.value)
+  if (searchResults.value) {
+    searchResults.value = {
+      ...searchResults.value,
+      tracks: patchList(searchResults.value.tracks),
+    }
+  }
+  if (currentView.value === 'favorites') {
+    if (!starred) {
+      favorites.value = favorites.value.filter((t) => t.track_uuid !== trackUuid)
+    } else {
+      void loadCurrentView()
+    }
+  }
+}
+
+async function toggleStar(track: PlayerTrack) {
+  try {
+    const res = await playerPost<{ track_uuid: string; starred: boolean }>(
+      `/api/player/stars/${encodeURIComponent(track.track_uuid)}/toggle`,
+    )
+    applyStarState(track.track_uuid, res.starred)
+    toast.add({
+      title: res.starred ? 'Added to Favorites' : 'Removed from Favorites',
+      color: 'success',
+    })
+  } catch (err) {
+    showError(err, 'Could not update favorite')
+  }
+}
+
+function openAddToPlaylist(track: PlayerTrack) {
+  trackForPlaylist.value = track
+  quickNewPlaylistName.value = ''
+  addToPlaylistOpen.value = true
+}
+
+async function createPlaylist() {
+  const name = newPlaylistName.value.trim()
+  if (!name) return
+  try {
+    const res = await playerPost<{ playlist: PlayerPlaylist }>('/api/player/playlists', { name })
+    newPlaylistName.value = ''
+    createPlaylistOpen.value = false
+    await loadPlaylists()
+    toast.add({ title: `Created "${res.playlist.name}"`, color: 'success' })
+    if (currentView.value === 'playlists') {
+      void router.push(`/player/playlists/${res.playlist.id}`)
+    }
+  } catch (err) {
+    showError(err, 'Could not create playlist')
+  }
+}
+
+async function addTrackToPlaylist(playlistId: number) {
+  const track = trackForPlaylist.value
+  if (!track) return
+  try {
+    await playerPost(`/api/player/playlists/${playlistId}/items`, {
+      track_uuid: track.track_uuid,
+    })
+    addToPlaylistOpen.value = false
+    await loadPlaylists()
+    if (currentView.value === 'playlist-detail' && activePlaylist.value?.id === playlistId) {
+      await loadCurrentView()
+    }
+    toast.add({ title: 'Added to playlist', color: 'success' })
+  } catch (err) {
+    showError(err, 'Could not add track to playlist')
+  }
+}
+
+async function createAndAddToPlaylist() {
+  const name = quickNewPlaylistName.value.trim()
+  const track = trackForPlaylist.value
+  if (!name || !track) return
+  try {
+    const res = await playerPost<{ playlist: PlayerPlaylist }>('/api/player/playlists', { name })
+    await playerPost(`/api/player/playlists/${res.playlist.id}/items`, {
+      track_uuid: track.track_uuid,
+    })
+    quickNewPlaylistName.value = ''
+    addToPlaylistOpen.value = false
+    await loadPlaylists()
+    toast.add({ title: `Added to "${res.playlist.name}"`, color: 'success' })
+  } catch (err) {
+    showError(err, 'Could not create playlist')
+  }
+}
+
+function openRenamePlaylist() {
+  if (!activePlaylist.value) return
+  renamePlaylistName.value = activePlaylist.value.name
+  renamePlaylistOpen.value = true
+}
+
+async function submitRenamePlaylist() {
+  if (!activePlaylist.value) return
+  const name = renamePlaylistName.value.trim()
+  if (!name) return
+  try {
+    const res = await playerPatch<{ playlist: PlayerPlaylist }>(
+      `/api/player/playlists/${activePlaylist.value.id}`,
+      { name },
+    )
+    activePlaylist.value = res.playlist
+    renamePlaylistOpen.value = false
+    await loadPlaylists()
+    toast.add({ title: 'Playlist renamed', color: 'success' })
+  } catch (err) {
+    showError(err, 'Could not rename playlist')
+  }
+}
+
+async function confirmDeletePlaylist() {
+  if (!activePlaylist.value) return
+  const id = activePlaylist.value.id
+  try {
+    await playerDelete(`/api/player/playlists/${id}`)
+    deletePlaylistOpen.value = false
+    await loadPlaylists()
+    toast.add({ title: 'Playlist deleted', color: 'success' })
+    void router.push('/player/playlists')
+  } catch (err) {
+    showError(err, 'Could not delete playlist')
+  }
+}
+
+async function removePlaylistItem(position: number) {
+  if (!activePlaylist.value) return
+  try {
+    await playerDelete(`/api/player/playlists/${activePlaylist.value.id}/items/${position}`)
+    await Promise.all([loadCurrentView(), loadPlaylists()])
+  } catch (err) {
+    showError(err, 'Could not remove item')
+  }
+}
+
+async function movePlaylistItem(index: number, delta: number) {
+  if (!activePlaylist.value) return
+  const tracks = activePlaylistTracks.value
+  const target = index + delta
+  if (target < 0 || target >= tracks.length) return
+  const order = tracks.map((_, i) => i)
+  const tmp = order[index]
+  order[index] = order[target]
+  order[target] = tmp
+  try {
+    await playerPut(`/api/player/playlists/${activePlaylist.value.id}/items/reorder`, { order })
+    await loadCurrentView()
+  } catch (err) {
+    showError(err, 'Could not reorder playlist')
+  }
+}
+
+function handleKeydown(e: KeyboardEvent) {
+  if (!user.value) return
+  const target = e.target as HTMLElement | null
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
+    return
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return
+
+  if (e.code === 'Space') {
+    e.preventDefault()
+    audio.togglePlay()
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    audio.seek(audio.currentTime.value - 5)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    audio.seek(audio.currentTime.value + 5)
+  } else if (e.key.toLowerCase() === 'n') {
+    audio.next()
+  } else if (e.key.toLowerCase() === 'p') {
+    audio.prev()
+  } else if (e.key.toLowerCase() === 'm') {
+    audio.toggleMute()
+  } else if (e.key.toLowerCase() === 'l') {
+    void router.push('/player/now-playing')
+  } else if (e.key.toLowerCase() === 'f') {
+    if (audio.currentTrack.value) {
+      audio.fullscreenOpen.value = !audio.fullscreenOpen.value
+    }
+  } else if (e.key === 'Escape' && audio.fullscreenOpen.value) {
+    audio.fullscreenOpen.value = false
+  }
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (user.value) void loadCurrentView()
+  },
+)
+
+watch(
+  () => audio.lastHistoryAt.value,
+  () => {
+    if (user.value && (currentView.value === 'history' || currentView.value === 'home')) {
+      void loadCurrentView()
+    }
+  },
+)
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown)
+  void checkAuth()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
+  if (searchTimer) clearTimeout(searchTimer)
+  if (searchAbort) searchAbort.abort()
+})
 </script>
 
 <template>
-  <div class="min-h-dvh flex flex-col bg-default text-default">
-    <header class="h-14 shrink-0 border-b border-default px-4 sm:px-6 flex items-center justify-between">
-      <div class="flex items-center gap-2 min-w-0">
-        <KeoLogo variant="lockup" :size="28" class="text-highlighted" />
-      </div>
-      <span class="text-sm text-muted">Player</span>
-    </header>
+  <!-- Loading auth -->
+  <div v-if="authChecking" class="min-h-dvh flex items-center justify-center bg-default text-muted">
+    <div class="flex items-center gap-2 text-sm">
+      <UIcon name="i-material-symbols:progress-activity" class="size-5 animate-spin" aria-hidden="true" />
+      <span>Loading Kéo Player…</span>
+    </div>
+  </div>
 
-    <main class="flex-1 flex items-center justify-center px-4 py-12">
-      <div class="w-full max-w-md text-center space-y-3">
-        <div class="mx-auto size-12 rounded-full bg-elevated flex items-center justify-center text-muted">
-          <UIcon name="i-material-symbols:headphones-rounded" class="size-6" aria-hidden="true" />
-        </div>
-        <h1 class="text-2xl font-semibold tracking-tight text-highlighted">
-          Kéo Player
-        </h1>
-        <p class="text-sm text-muted leading-6">
-          Listening mode is ready as a separate shell. Playback, queue, and synced lyrics arrive in the next phase.
-        </p>
+  <!-- Listener sign-in -->
+  <div v-else-if="!user" class="min-h-dvh flex flex-col items-center justify-center bg-default px-4 py-10">
+    <div class="w-full max-w-sm space-y-6">
+      <div class="flex flex-col items-center text-center gap-2">
+        <KeoLogo variant="lockup" :size="36" class="text-highlighted" />
+        <p class="text-sm text-muted">Sign in with your listener account to play music.</p>
       </div>
-    </main>
+
+      <UAlert v-if="loginError" color="error" variant="soft" :title="loginError" />
+
+      <form class="space-y-4" @submit.prevent="handleLogin">
+        <UFormField label="Username" name="player-username">
+          <UInput
+            id="player-username"
+            v-model="loginUsername"
+            name="player-username"
+            autocomplete="username"
+            placeholder="Your listener username"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField label="Password" name="player-password">
+          <UInput
+            id="player-password"
+            v-model="loginPassword"
+            name="player-password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Password"
+            class="w-full"
+          />
+        </UFormField>
+        <UButton
+          type="submit"
+          color="primary"
+          variant="solid"
+          block
+          :loading="loginBusy"
+        >
+          Sign in
+        </UButton>
+      </form>
+    </div>
+  </div>
+
+  <!-- Authenticated Player Shell -->
+  <div v-else class="h-dvh flex flex-col bg-default text-default overflow-hidden">
+    <div class="flex-1 min-h-0 flex overflow-hidden">
+      <!-- Desktop Left Rail -->
+      <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-default bg-elevated/40">
+        <div class="h-14 px-4 flex items-center justify-between border-b border-default shrink-0">
+          <RouterLink to="/player" class="flex items-center">
+            <KeoLogo variant="lockup" :size="26" class="text-highlighted" />
+          </RouterLink>
+          <span class="text-[11px] uppercase tracking-wider text-muted font-medium">Player</span>
+        </div>
+
+        <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-5" aria-label="Player navigation">
+          <div class="space-y-1">
+            <RouterLink
+              v-for="item in navItems"
+              :key="item.to"
+              :to="item.to"
+              class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+              :class="
+                isNavActive(item.view)
+                  ? 'bg-primary/12 text-primary'
+                  : 'text-default hover:bg-muted/60'
+              "
+            >
+              <UIcon :name="item.icon" class="size-5 shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ item.label }}</span>
+            </RouterLink>
+            <RouterLink
+              to="/player/now-playing"
+              class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors"
+              :class="
+                isNavActive('now-playing')
+                  ? 'bg-primary/12 text-primary'
+                  : 'text-default hover:bg-muted/60'
+              "
+            >
+              <UIcon name="i-material-symbols:graphic-eq-rounded" class="size-5 shrink-0" aria-hidden="true" />
+              <span class="truncate">Now Playing</span>
+            </RouterLink>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex items-center justify-between px-3 pb-1">
+              <span class="text-[11px] uppercase tracking-wider text-muted font-medium">Your Playlists</span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-material-symbols:add-rounded"
+                aria-label="New playlist"
+                @click="createPlaylistOpen = true"
+              />
+            </div>
+            <RouterLink
+              v-for="pl in playlists"
+              :key="pl.id"
+              :to="`/player/playlists/${pl.id}`"
+              class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-sm transition-colors"
+              :class="
+                currentView === 'playlist-detail' && String(route.params.playlistId) === String(pl.id)
+                  ? 'bg-primary/12 text-primary font-medium'
+                  : 'text-muted hover:text-default hover:bg-muted/60'
+              "
+            >
+              <span class="truncate">{{ pl.name }}</span>
+              <span class="text-[11px] tabular-nums opacity-70">{{ pl.track_count }}</span>
+            </RouterLink>
+          </div>
+        </nav>
+
+        <div class="p-3 border-t border-default shrink-0">
+          <UDropdownMenu :items="userMenuItems" :content="{ align: 'start', side: 'top' }">
+            <UButton color="neutral" variant="ghost" block class="justify-between">
+              <span class="flex items-center gap-2 min-w-0">
+                <span class="size-7 rounded-full bg-primary/15 text-primary text-xs font-semibold flex items-center justify-center shrink-0">
+                  {{ (user.display_name || user.username).slice(0, 1).toUpperCase() }}
+                </span>
+                <span class="truncate text-sm">{{ user.display_name || user.username }}</span>
+              </span>
+              <UIcon name="i-material-symbols:unfold-more-rounded" class="size-4 text-muted shrink-0" aria-hidden="true" />
+            </UButton>
+          </UDropdownMenu>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <div class="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <!-- Mobile Top Bar -->
+        <header class="md:hidden h-14 px-4 flex items-center justify-between border-b border-default bg-default shrink-0">
+          <RouterLink to="/player" class="flex items-center">
+            <KeoLogo variant="lockup" :size="24" class="text-highlighted" />
+          </RouterLink>
+          <div class="flex items-center gap-1">
+            <UButton
+              color="neutral"
+              variant="ghost"
+              icon="i-material-symbols:search-rounded"
+              aria-label="Search"
+              to="/player/search"
+            />
+            <UDropdownMenu :items="userMenuItems" :content="{ align: 'end' }">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                icon="i-material-symbols:account-circle-outline"
+                aria-label="Listener menu"
+              />
+            </UDropdownMenu>
+          </div>
+        </header>
+
+        <!-- Scrollable Content -->
+        <main
+          class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5 pb-36 md:pb-6"
+          :class="currentView === 'now-playing' ? 'p-2 sm:p-4' : ''"
+        >
+          <UAlert v-if="viewError" color="error" variant="soft" :title="viewError" class="mb-4" />
+
+          <!-- Now Playing embedded view -->
+          <PlayerNowPlaying
+            v-if="currentView === 'now-playing'"
+            @toggle-fullscreen="audio.fullscreenOpen.value = true"
+            @toggle-star="toggleStar"
+            @add-to-playlist="openAddToPlaylist"
+          />
+
+          <!-- Skeleton while loading -->
+          <div v-else-if="viewLoading" class="space-y-4">
+            <USkeleton class="h-8 w-48" />
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+              <USkeleton v-for="n in 8" :key="n" class="h-44 rounded-xl" />
+            </div>
+          </div>
+
+          <!-- Home -->
+          <div v-else-if="currentView === 'home'" class="space-y-8 max-w-6xl">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <h1 class="text-2xl font-semibold text-highlighted">
+                  Welcome back, {{ user.display_name || user.username }}
+                </h1>
+                <p class="text-sm text-muted">Listen to your Kéo library.</p>
+              </div>
+              <UButton
+                v-if="homeData?.recently_added.length"
+                color="primary"
+                variant="solid"
+                icon="i-material-symbols:play-arrow-rounded"
+                @click="audio.playTrack(homeData.recently_added[0], homeData.recently_added, 0)"
+              >
+                Play
+              </UButton>
+            </div>
+
+            <section v-if="homeData?.recently_played.length" class="space-y-3">
+              <h2 class="text-lg font-semibold text-highlighted">Recently played</h2>
+              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+                <div
+                  v-for="(track, idx) in homeData.recently_played"
+                  :key="track.track_uuid"
+                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40 transition-colors"
+                >
+                  <button
+                    type="button"
+                    class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
+                    @click="audio.playTrack(track, homeData.recently_played, idx)"
+                  >
+                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
+                    </div>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium truncate" :class="audio.currentTrack.value?.track_uuid === track.track_uuid ? 'text-primary' : 'text-highlighted'">
+                        {{ track.title }}
+                      </p>
+                      <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                    </div>
+                  </button>
+                  <span class="hidden sm:block text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+                    :class="track.starred ? 'text-primary' : 'text-muted'"
+                    aria-label="Toggle favorite"
+                    @click="toggleStar(track)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-material-symbols:playlist-add-rounded"
+                    aria-label="Add to playlist"
+                    @click="openAddToPlaylist(track)"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <section v-if="homeData?.random_albums.length" class="space-y-3">
+              <div class="flex items-center justify-between">
+                <h2 class="text-lg font-semibold text-highlighted">Albums to spin</h2>
+                <UButton to="/player/albums" variant="ghost" color="neutral" size="sm">View all</UButton>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+                <RouterLink
+                  v-for="alb in homeData.random_albums"
+                  :key="alb.album_id"
+                  :to="`/player/albums/${alb.album_id}`"
+                  class="group rounded-xl border border-default p-2.5 hover:bg-muted/40 transition-colors min-w-0"
+                >
+                  <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
+                    <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" />
+                    <UIcon v-else name="i-material-symbols:album-rounded" class="size-10 text-muted" aria-hidden="true" />
+                  </div>
+                  <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
+                  <p class="text-xs text-muted truncate">{{ alb.artist }}</p>
+                </RouterLink>
+              </div>
+            </section>
+
+            <section v-if="homeData?.recently_added.length" class="space-y-3">
+              <h2 class="text-lg font-semibold text-highlighted">Recently added</h2>
+              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+                <div
+                  v-for="(track, idx) in homeData.recently_added"
+                  :key="track.track_uuid"
+                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40 transition-colors"
+                >
+                  <button
+                    type="button"
+                    class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
+                    @click="audio.playTrack(track, homeData.recently_added, idx)"
+                  >
+                    <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+                      <img v-if="track.cover_url" :src="track.cover_url" :alt="track.title" class="size-full object-cover" />
+                      <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
+                    </div>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium truncate" :class="audio.currentTrack.value?.track_uuid === track.track_uuid ? 'text-primary' : 'text-highlighted'">
+                        {{ track.title }}
+                      </p>
+                      <p class="text-xs text-muted truncate">
+                        {{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span>
+                      </p>
+                    </div>
+                  </button>
+                  <span class="hidden sm:block text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+                    :class="track.starred ? 'text-primary' : 'text-muted'"
+                    aria-label="Toggle favorite"
+                    @click="toggleStar(track)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-material-symbols:playlist-add-rounded"
+                    aria-label="Add to playlist"
+                    @click="openAddToPlaylist(track)"
+                  />
+                </div>
+              </div>
+            </section>
+
+            <UEmpty
+              v-if="homeData && !homeData.recently_added.length && !homeData.random_albums.length"
+              icon="i-material-symbols:library-music-outline-rounded"
+              title="No playable tracks yet"
+              description="Add music in Kéo Manager to start listening."
+            />
+          </div>
+
+          <!-- Albums grid -->
+          <div v-else-if="currentView === 'albums'" class="space-y-5 max-w-6xl">
+            <h1 class="text-2xl font-semibold text-highlighted">Albums</h1>
+            <div v-if="albums.length" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              <RouterLink
+                v-for="alb in albums"
+                :key="alb.album_id"
+                :to="`/player/albums/${alb.album_id}`"
+                class="group rounded-xl border border-default p-3 hover:bg-muted/40 transition-colors min-w-0"
+              >
+                <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2.5 flex items-center justify-center">
+                  <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover group-hover:scale-[1.03] transition-transform" />
+                  <UIcon v-else name="i-material-symbols:album-rounded" class="size-10 text-muted" aria-hidden="true" />
+                </div>
+                <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
+                <p class="text-xs text-muted truncate">{{ alb.artist }}<span v-if="alb.year"> · {{ alb.year }}</span></p>
+              </RouterLink>
+            </div>
+            <UEmpty v-else icon="i-material-symbols:album-rounded" title="No albums found" />
+          </div>
+
+          <!-- Album detail -->
+          <div v-else-if="currentView === 'album-detail' && activeAlbum" class="space-y-6 max-w-5xl">
+            <div class="flex flex-col sm:flex-row gap-5 sm:items-end">
+              <div class="size-40 sm:size-44 rounded-2xl overflow-hidden bg-elevated shrink-0 flex items-center justify-center border border-default">
+                <img v-if="activeAlbum.cover_url" :src="activeAlbum.cover_url" :alt="activeAlbum.album" class="size-full object-cover" />
+                <UIcon v-else name="i-material-symbols:album-rounded" class="size-14 text-muted" aria-hidden="true" />
+              </div>
+              <div class="space-y-2 min-w-0">
+                <p class="text-xs uppercase tracking-wider text-muted font-medium">{{ activeAlbum.album_type || 'Album' }}</p>
+                <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeAlbum.album }}</h1>
+                <p class="text-sm text-muted">
+                  {{ activeAlbum.artist }}
+                  <span v-if="activeAlbum.year"> · {{ activeAlbum.year }}</span>
+                  · {{ activeAlbumTracks.length }} tracks
+                </p>
+                <div class="flex items-center gap-2 pt-1">
+                  <UButton
+                    v-if="activeAlbumTracks.length"
+                    color="primary"
+                    variant="solid"
+                    icon="i-material-symbols:play-arrow-rounded"
+                    @click="audio.playTrack(activeAlbumTracks[0], activeAlbumTracks, 0)"
+                  >
+                    Play album
+                  </UButton>
+                  <UButton to="/player/albums" color="neutral" variant="outline">Back</UButton>
+                </div>
+              </div>
+            </div>
+
+            <div class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+              <div
+                v-for="(track, idx) in activeAlbumTracks"
+                :key="track.track_uuid"
+                class="flex items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40"
+              >
+                <button
+                  type="button"
+                  class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
+                  @click="audio.playTrack(track, activeAlbumTracks, idx)"
+                >
+                  <span class="w-6 text-xs text-muted tabular-nums text-end shrink-0">{{ track.track_number ?? idx + 1 }}</span>
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium truncate" :class="audio.currentTrack.value?.track_uuid === track.track_uuid ? 'text-primary' : 'text-highlighted'">
+                      {{ track.title }}
+                    </p>
+                    <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                  </div>
+                </button>
+                <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+                  :class="track.starred ? 'text-primary' : 'text-muted'"
+                  aria-label="Toggle favorite"
+                  @click="toggleStar(track)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-material-symbols:playlist-add-rounded"
+                  aria-label="Add to playlist"
+                  @click="openAddToPlaylist(track)"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Artists grid -->
+          <div v-else-if="currentView === 'artists'" class="space-y-5 max-w-6xl">
+            <h1 class="text-2xl font-semibold text-highlighted">Artists</h1>
+            <div v-if="artists.length" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+              <RouterLink
+                v-for="art in artists"
+                :key="art.artist_id"
+                :to="`/player/artists/${art.artist_id}`"
+                class="group rounded-xl border border-default p-3 hover:bg-muted/40 transition-colors text-center min-w-0"
+              >
+                <div class="aspect-square rounded-full overflow-hidden bg-elevated mb-2.5 flex items-center justify-center">
+                  <img v-if="art.cover_url" :src="art.cover_url" :alt="art.artist" class="size-full object-cover group-hover:scale-[1.03] transition-transform" />
+                  <UIcon v-else name="i-material-symbols:person-rounded" class="size-10 text-muted" aria-hidden="true" />
+                </div>
+                <p class="text-sm font-medium text-highlighted truncate">{{ art.artist }}</p>
+                <p class="text-xs text-muted">{{ art.track_count }} tracks</p>
+              </RouterLink>
+            </div>
+            <UEmpty v-else icon="i-material-symbols:artist-rounded" title="No artists found" />
+          </div>
+
+          <!-- Artist detail -->
+          <div v-else-if="currentView === 'artist-detail' && activeArtist" class="space-y-6 max-w-5xl">
+            <div class="flex flex-col sm:flex-row gap-4 sm:items-center">
+              <div class="size-28 rounded-full overflow-hidden bg-elevated shrink-0 flex items-center justify-center border border-default">
+                <img v-if="activeArtist.cover_url" :src="activeArtist.cover_url" :alt="activeArtist.artist" class="size-full object-cover" />
+                <UIcon v-else name="i-material-symbols:person-rounded" class="size-12 text-muted" aria-hidden="true" />
+              </div>
+              <div class="space-y-2">
+                <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeArtist.artist }}</h1>
+                <p class="text-sm text-muted">{{ activeArtistAlbums.length }} albums · {{ activeArtistTracks.length }} tracks</p>
+                <div class="flex items-center gap-2">
+                  <UButton
+                    v-if="activeArtistTracks.length"
+                    color="primary"
+                    variant="solid"
+                    icon="i-material-symbols:play-arrow-rounded"
+                    @click="audio.playTrack(activeArtistTracks[0], activeArtistTracks, 0)"
+                  >
+                    Play all
+                  </UButton>
+                  <UButton to="/player/artists" color="neutral" variant="outline">Back</UButton>
+                </div>
+              </div>
+            </div>
+
+            <section v-if="activeArtistAlbums.length" class="space-y-3">
+              <h2 class="text-lg font-semibold text-highlighted">Albums</h2>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                <RouterLink
+                  v-for="alb in activeArtistAlbums"
+                  :key="alb.album_id"
+                  :to="`/player/albums/${alb.album_id}`"
+                  class="rounded-xl border border-default p-2.5 hover:bg-muted/40 min-w-0"
+                >
+                  <div class="aspect-square rounded-lg overflow-hidden bg-elevated mb-2 flex items-center justify-center">
+                    <img v-if="alb.cover_url" :src="alb.cover_url" :alt="alb.album" class="size-full object-cover" />
+                    <UIcon v-else name="i-material-symbols:album-rounded" class="size-8 text-muted" aria-hidden="true" />
+                  </div>
+                  <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
+                  <p class="text-xs text-muted">{{ alb.year || alb.album_type }}</p>
+                </RouterLink>
+              </div>
+            </section>
+
+            <section class="space-y-3">
+              <h2 class="text-lg font-semibold text-highlighted">Tracks</h2>
+              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+                <div
+                  v-for="(track, idx) in activeArtistTracks"
+                  :key="track.track_uuid"
+                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
+                >
+                  <button
+                    type="button"
+                    class="flex-1 min-w-0 text-start cursor-pointer"
+                    @click="audio.playTrack(track, activeArtistTracks, idx)"
+                  >
+                    <p class="text-sm font-medium truncate text-highlighted">{{ track.title }}</p>
+                    <p class="text-xs text-muted truncate">{{ track.album }}</p>
+                  </button>
+                  <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+                    :class="track.starred ? 'text-primary' : 'text-muted'"
+                    aria-label="Toggle favorite"
+                    @click="toggleStar(track)"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-material-symbols:playlist-add-rounded"
+                    aria-label="Add to playlist"
+                    @click="openAddToPlaylist(track)"
+                  />
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- Search -->
+          <div v-else-if="currentView === 'search'" class="space-y-6 max-w-5xl">
+            <div class="space-y-2">
+              <h1 class="text-2xl font-semibold text-highlighted">Search</h1>
+              <UInput
+                id="player-search-input"
+                name="player-search-input"
+                :model-value="searchQuery"
+                icon="i-material-symbols:search-rounded"
+                placeholder="Search tracks, albums, or artists…"
+                class="w-full max-w-lg"
+                @update:model-value="(val) => onSearchInput(String(val ?? ''))"
+              />
+            </div>
+
+            <template v-if="searchResults">
+              <section v-if="searchResults.tracks.length" class="space-y-2">
+                <h2 class="text-lg font-semibold text-highlighted">Tracks</h2>
+                <div class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+                  <div
+                    v-for="(track, idx) in searchResults.tracks"
+                    :key="track.track_uuid"
+                    class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
+                  >
+                    <button
+                      type="button"
+                      class="flex-1 min-w-0 text-start cursor-pointer"
+                      @click="audio.playTrack(track, searchResults.tracks, idx)"
+                    >
+                      <p class="text-sm font-medium text-highlighted truncate">{{ track.title }}</p>
+                      <p class="text-xs text-muted truncate">{{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span></p>
+                    </button>
+                    <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      :icon="track.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+                      :class="track.starred ? 'text-primary' : 'text-muted'"
+                      aria-label="Toggle favorite"
+                      @click="toggleStar(track)"
+                    />
+                    <UButton
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      icon="i-material-symbols:playlist-add-rounded"
+                      aria-label="Add to playlist"
+                      @click="openAddToPlaylist(track)"
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <section v-if="searchResults.albums.length" class="space-y-2">
+                <h2 class="text-lg font-semibold text-highlighted">Albums</h2>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                  <RouterLink
+                    v-for="alb in searchResults.albums"
+                    :key="alb.album_id"
+                    :to="`/player/albums/${alb.album_id}`"
+                    class="rounded-xl border border-default p-2.5 hover:bg-muted/40"
+                  >
+                    <p class="text-sm font-medium text-highlighted truncate">{{ alb.album }}</p>
+                    <p class="text-xs text-muted truncate">{{ alb.artist }}</p>
+                  </RouterLink>
+                </div>
+              </section>
+
+              <section v-if="searchResults.artists.length" class="space-y-2">
+                <h2 class="text-lg font-semibold text-highlighted">Artists</h2>
+                <div class="flex flex-wrap gap-2">
+                  <UButton
+                    v-for="art in searchResults.artists"
+                    :key="art.artist_id"
+                    :to="`/player/artists/${art.artist_id}`"
+                    color="neutral"
+                    variant="outline"
+                  >
+                    {{ art.artist }}
+                  </UButton>
+                </div>
+              </section>
+
+              <UEmpty
+                v-if="!searchResults.tracks.length && !searchResults.albums.length && !searchResults.artists.length"
+                icon="i-material-symbols:search-off-rounded"
+                title="No matches found"
+              />
+            </template>
+          </div>
+
+          <!-- Playlists list -->
+          <div v-else-if="currentView === 'playlists'" class="space-y-5 max-w-5xl">
+            <div class="flex items-center justify-between gap-3">
+              <h1 class="text-2xl font-semibold text-highlighted">Playlists</h1>
+              <UButton
+                color="primary"
+                variant="solid"
+                icon="i-material-symbols:add-rounded"
+                @click="createPlaylistOpen = true"
+              >
+                New playlist
+              </UButton>
+            </div>
+            <div v-if="playlists.length" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <RouterLink
+                v-for="pl in playlists"
+                :key="pl.id"
+                :to="`/player/playlists/${pl.id}`"
+                class="rounded-xl border border-default p-4 hover:bg-muted/40 transition-colors flex items-center justify-between gap-3"
+              >
+                <div class="min-w-0">
+                  <p class="text-base font-medium text-highlighted truncate">{{ pl.name }}</p>
+                  <p class="text-xs text-muted">{{ pl.track_count }} playable tracks</p>
+                </div>
+                <UIcon name="i-material-symbols:chevron-right-rounded" class="size-5 text-muted shrink-0" aria-hidden="true" />
+              </RouterLink>
+            </div>
+            <UEmpty
+              v-else
+              icon="i-material-symbols:queue-music-rounded"
+              title="No playlists yet"
+              description="Create a playlist to organize tracks from your library."
+            />
+          </div>
+
+          <!-- Playlist detail -->
+          <div v-else-if="currentView === 'playlist-detail' && activePlaylist" class="space-y-5 max-w-5xl">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-2xl font-semibold text-highlighted">{{ activePlaylist.name }}</h1>
+                <p class="text-sm text-muted">{{ activePlaylistTracks.length }} tracks</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <UButton
+                  v-if="activePlaylistTracks.length"
+                  color="primary"
+                  variant="solid"
+                  icon="i-material-symbols:play-arrow-rounded"
+                  @click="audio.playTrack(activePlaylistTracks[0], activePlaylistTracks, 0)"
+                >
+                  Play
+                </UButton>
+                <UButton color="neutral" variant="outline" @click="openRenamePlaylist">Rename</UButton>
+                <UButton color="error" variant="outline" @click="deletePlaylistOpen = true">Delete</UButton>
+              </div>
+            </div>
+
+            <div v-if="activePlaylistTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+              <div
+                v-for="(track, idx) in activePlaylistTracks"
+                :key="`${track.track_uuid}-${idx}`"
+                class="flex items-center gap-2 px-3 py-2.5 hover:bg-muted/40"
+              >
+                <button
+                  type="button"
+                  class="flex-1 min-w-0 text-start cursor-pointer"
+                  @click="audio.playTrack(track, activePlaylistTracks, idx)"
+                >
+                  <p class="text-sm font-medium text-highlighted truncate">{{ track.title }}</p>
+                  <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                </button>
+                <span class="hidden sm:block text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-material-symbols:arrow-upward-rounded"
+                  :disabled="idx === 0"
+                  aria-label="Move up"
+                  @click="movePlaylistItem(idx, -1)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-material-symbols:arrow-downward-rounded"
+                  :disabled="idx === activePlaylistTracks.length - 1"
+                  aria-label="Move down"
+                  @click="movePlaylistItem(idx, 1)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-material-symbols:delete-outline-rounded"
+                  aria-label="Remove from playlist"
+                  @click="removePlaylistItem(track.position ?? idx)"
+                />
+              </div>
+            </div>
+            <UEmpty v-else icon="i-material-symbols:queue-music-rounded" title="This playlist is empty" />
+          </div>
+
+          <!-- Favorites -->
+          <div v-else-if="currentView === 'favorites'" class="space-y-5 max-w-5xl">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <h1 class="text-2xl font-semibold text-highlighted">Favorites</h1>
+                <p class="text-sm text-muted">{{ favorites.length }} starred tracks</p>
+              </div>
+              <UButton
+                v-if="favorites.length"
+                color="primary"
+                variant="solid"
+                icon="i-material-symbols:play-arrow-rounded"
+                @click="audio.playTrack(favorites[0], favorites, 0)"
+              >
+                Play all
+              </UButton>
+            </div>
+            <div v-if="favorites.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+              <div
+                v-for="(track, idx) in favorites"
+                :key="track.track_uuid"
+                class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
+              >
+                <button
+                  type="button"
+                  class="flex-1 min-w-0 text-start cursor-pointer"
+                  @click="audio.playTrack(track, favorites, idx)"
+                >
+                  <p class="text-sm font-medium text-highlighted truncate">{{ track.title }}</p>
+                  <p class="text-xs text-muted truncate">{{ track.artist }}<span v-if="track.album"> · {{ track.album }}</span></p>
+                </button>
+                <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-material-symbols:star-rounded"
+                  class="text-primary"
+                  aria-label="Remove from favorites"
+                  @click="toggleStar(track)"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  icon="i-material-symbols:playlist-add-rounded"
+                  aria-label="Add to playlist"
+                  @click="openAddToPlaylist(track)"
+                />
+              </div>
+            </div>
+            <UEmpty v-else icon="i-material-symbols:star-outline-rounded" title="No favorite tracks yet" />
+          </div>
+
+          <!-- History -->
+          <div v-else-if="currentView === 'history'" class="space-y-5 max-w-5xl">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h1 class="text-2xl font-semibold text-highlighted">History</h1>
+              <div class="flex items-center gap-1.5">
+                <UButton
+                  size="sm"
+                  :color="historyTab === 'recent' ? 'primary' : 'neutral'"
+                  :variant="historyTab === 'recent' ? 'soft' : 'ghost'"
+                  @click="historyTab = 'recent'"
+                >
+                  Recent
+                </UButton>
+                <UButton
+                  size="sm"
+                  :color="historyTab === 'log' ? 'primary' : 'neutral'"
+                  :variant="historyTab === 'log' ? 'soft' : 'ghost'"
+                  @click="historyTab = 'log'"
+                >
+                  Play log
+                </UButton>
+                <UButton
+                  size="sm"
+                  :color="historyTab === 'top' ? 'primary' : 'neutral'"
+                  :variant="historyTab === 'top' ? 'soft' : 'ghost'"
+                  @click="historyTab = 'top'"
+                >
+                  Top tracks
+                </UButton>
+              </div>
+            </div>
+
+            <template v-if="historyTab === 'recent'">
+              <div v-if="recentTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+                <div
+                  v-for="(track, idx) in recentTracks"
+                  :key="track.track_uuid"
+                  class="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/40"
+                >
+                  <button
+                    type="button"
+                    class="flex-1 min-w-0 text-start cursor-pointer"
+                    @click="audio.playTrack(track, recentTracks, idx)"
+                  >
+                    <p class="text-sm font-medium text-highlighted truncate">{{ track.title }}</p>
+                    <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                  </button>
+                  <span class="text-xs text-muted tabular-nums">{{ formatTime(track.duration) }}</span>
+                </div>
+              </div>
+              <UEmpty v-else icon="i-material-symbols:history-rounded" title="No listening history yet" />
+            </template>
+
+            <template v-else-if="historyTab === 'log'">
+              <div v-if="historyItems.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+                <div v-for="entry in historyItems" :key="entry.id" class="flex items-center justify-between gap-3 px-3 py-2.5">
+                  <div class="min-w-0">
+                    <p v-if="entry.available && entry.track" class="text-sm font-medium text-highlighted truncate">
+                      {{ entry.track.title }}
+                    </p>
+                    <p v-else class="text-sm text-muted italic truncate">Unavailable track ({{ entry.track_uuid.slice(0, 8) }})</p>
+                    <p class="text-xs text-muted truncate">
+                      {{ entry.track ? entry.track.artist + ' · ' : '' }}{{ entry.seconds_played }}s<span v-if="entry.completed"> · completed</span>
+                    </p>
+                  </div>
+                  <span class="text-xs text-muted tabular-nums shrink-0">{{ new Date(entry.played_at).toLocaleString() }}</span>
+                </div>
+              </div>
+              <UEmpty v-else icon="i-material-symbols:history-rounded" title="No play events yet" />
+            </template>
+
+            <template v-else>
+              <div v-if="topTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden">
+                <div
+                  v-for="(track, idx) in topTracks"
+                  :key="track.track_uuid"
+                  class="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-muted/40"
+                >
+                  <button
+                    type="button"
+                    class="flex items-center gap-3 flex-1 min-w-0 text-start cursor-pointer"
+                    @click="audio.playTrack(track, topTracks, idx)"
+                  >
+                    <span class="w-5 text-xs text-muted tabular-nums">{{ idx + 1 }}</span>
+                    <div class="min-w-0">
+                      <p class="text-sm font-medium text-highlighted truncate">{{ track.title }}</p>
+                      <p class="text-xs text-muted truncate">{{ track.artist }}</p>
+                    </div>
+                  </button>
+                  <span class="text-xs text-muted tabular-nums shrink-0">{{ track.play_count }} plays</span>
+                </div>
+              </div>
+              <UEmpty v-else icon="i-material-symbols:trending-up-rounded" title="No top tracks yet" />
+            </template>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <!-- Desktop Bottom Player Bar -->
+    <footer
+      v-if="audio.currentTrack.value"
+      class="hidden md:grid grid-cols-12 items-center gap-4 h-20 px-4 border-t border-default bg-elevated/80 backdrop-blur-md shrink-0"
+      data-testid="player-bottom-bar"
+    >
+      <div class="col-span-4 flex items-center gap-3 min-w-0">
+        <button
+          type="button"
+          class="size-12 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center cursor-pointer"
+          @click="router.push('/player/now-playing')"
+        >
+          <img v-if="audio.currentTrack.value.cover_url" :src="audio.currentTrack.value.cover_url" :alt="audio.currentTrack.value.title" class="size-full object-cover" />
+          <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-6 text-muted" aria-hidden="true" />
+        </button>
+        <div class="min-w-0 flex-1">
+          <button
+            type="button"
+            class="text-sm font-medium text-highlighted truncate block hover:underline cursor-pointer text-start w-full"
+            @click="router.push('/player/now-playing')"
+          >
+            {{ audio.currentTrack.value.title }}
+          </button>
+          <p class="text-xs text-muted truncate">{{ audio.currentTrack.value.artist }}</p>
+        </div>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :icon="audio.currentTrack.value.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+          :class="audio.currentTrack.value.starred ? 'text-primary' : 'text-muted'"
+          aria-label="Toggle favorite"
+          @click="toggleStar(audio.currentTrack.value)"
+        />
+      </div>
+
+      <div class="col-span-4 flex flex-col items-center gap-1">
+        <div class="flex items-center gap-2">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            icon="i-material-symbols:shuffle-rounded"
+            :class="audio.shuffle.value ? 'text-primary' : 'text-muted'"
+            aria-label="Toggle shuffle"
+            @click="audio.toggleShuffle()"
+          />
+          <UButton size="sm" color="neutral" variant="ghost" icon="i-material-symbols:skip-previous-rounded" aria-label="Previous" @click="audio.prev()" />
+          <UButton
+            color="primary"
+            variant="solid"
+            :icon="audio.isPlaying.value ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
+            class="rounded-full size-9 justify-center"
+            :aria-label="audio.isPlaying.value ? 'Pause' : 'Play'"
+            @click="audio.togglePlay()"
+          />
+          <UButton size="sm" color="neutral" variant="ghost" icon="i-material-symbols:skip-next-rounded" aria-label="Next" @click="audio.next()" />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :icon="audio.repeat.value === 'one' ? 'i-material-symbols:repeat-one-rounded' : 'i-material-symbols:repeat-rounded'"
+            :class="audio.repeat.value !== 'off' ? 'text-primary' : 'text-muted'"
+            :aria-label="`Repeat: ${audio.repeat.value}`"
+            @click="audio.cycleRepeat()"
+          />
+        </div>
+        <div class="flex items-center gap-2 w-full max-w-md">
+          <span class="text-[11px] text-muted tabular-nums w-8 text-end">{{ formatTime(audio.currentTime.value) }}</span>
+          <USlider v-model="barScrubber" :min="0" :max="effectiveDuration" :step="0.5" color="primary" class="flex-1" />
+          <span class="text-[11px] text-muted tabular-nums w-8">{{ formatTime(effectiveDuration) }}</span>
+        </div>
+      </div>
+
+      <div class="col-span-4 flex items-center justify-end gap-2">
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          icon="i-material-symbols:lyrics-outline-rounded"
+          aria-label="Open Now Playing and lyrics"
+          to="/player/now-playing"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          icon="i-material-symbols:fullscreen-rounded"
+          aria-label="Fullscreen player"
+          @click="audio.fullscreenOpen.value = true"
+        />
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          :icon="audio.muted.value || audio.volume.value === 0 ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
+          aria-label="Toggle mute"
+          @click="audio.toggleMute()"
+        />
+        <USlider v-model="barVolume" :min="0" :max="100" :step="1" color="neutral" class="w-24" />
+      </div>
+    </footer>
+
+    <!-- Mobile Mini-Player + Bottom Navigation -->
+    <div class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-default/95 backdrop-blur-md border-t border-default">
+      <div
+        v-if="audio.currentTrack.value"
+        class="flex items-center gap-2.5 px-3 py-2 border-b border-default/60"
+        data-testid="player-mini-bar"
+      >
+        <button
+          type="button"
+          class="flex items-center gap-2.5 flex-1 min-w-0 text-start cursor-pointer"
+          @click="router.push('/player/now-playing')"
+        >
+          <div class="size-10 rounded-lg overflow-hidden bg-elevated shrink-0 flex items-center justify-center">
+            <img v-if="audio.currentTrack.value.cover_url" :src="audio.currentTrack.value.cover_url" :alt="audio.currentTrack.value.title" class="size-full object-cover" />
+            <UIcon v-else name="i-material-symbols:music-note-rounded" class="size-5 text-muted" aria-hidden="true" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-highlighted truncate">{{ audio.currentTrack.value.title }}</p>
+            <p class="text-xs text-muted truncate">{{ audio.currentTrack.value.artist }}</p>
+          </div>
+        </button>
+        <UButton
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          :icon="audio.currentTrack.value.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+          :class="audio.currentTrack.value.starred ? 'text-primary' : 'text-muted'"
+          aria-label="Toggle favorite"
+          @click="toggleStar(audio.currentTrack.value)"
+        />
+        <UButton
+          size="sm"
+          color="primary"
+          variant="solid"
+          :icon="audio.isPlaying.value ? 'i-material-symbols:pause-rounded' : 'i-material-symbols:play-arrow-rounded'"
+          class="rounded-full size-9 justify-center"
+          :aria-label="audio.isPlaying.value ? 'Pause' : 'Play'"
+          @click="audio.togglePlay()"
+        />
+      </div>
+
+      <nav class="grid grid-cols-6 h-14 px-1" aria-label="Mobile player navigation">
+        <RouterLink
+          v-for="item in mobileNavItems"
+          :key="item.to"
+          :to="item.to"
+          class="flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium"
+          :class="isNavActive(item.view) ? 'text-primary' : 'text-muted'"
+        >
+          <UIcon :name="item.icon" class="size-5" aria-hidden="true" />
+          <span class="truncate max-w-full">{{ item.label }}</span>
+        </RouterLink>
+      </nav>
+    </div>
+
+    <!-- Fullscreen Now Playing Overlay -->
+    <PlayerNowPlaying
+      v-if="audio.fullscreenOpen.value"
+      fullscreen
+      @close="audio.fullscreenOpen.value = false"
+      @toggle-fullscreen="audio.fullscreenOpen.value = false"
+      @toggle-star="toggleStar"
+      @add-to-playlist="openAddToPlaylist"
+    />
+
+    <!-- Create Playlist Modal -->
+    <UModal v-model:open="createPlaylistOpen" title="New playlist">
+      <template #body>
+        <form class="space-y-4" @submit.prevent="createPlaylist">
+          <UFormField label="Playlist name" name="new-playlist-name">
+            <UInput
+              id="new-playlist-name"
+              v-model="newPlaylistName"
+              name="new-playlist-name"
+              placeholder="Late night drive"
+              class="w-full"
+            />
+          </UFormField>
+          <div class="flex justify-end gap-2">
+            <UButton color="neutral" variant="ghost" @click="createPlaylistOpen = false">Cancel</UButton>
+            <UButton type="submit" color="primary" variant="solid">Create</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
+
+    <!-- Rename Playlist Modal -->
+    <UModal v-model:open="renamePlaylistOpen" title="Rename playlist">
+      <template #body>
+        <form class="space-y-4" @submit.prevent="submitRenamePlaylist">
+          <UFormField label="Playlist name" name="rename-playlist-name">
+            <UInput
+              id="rename-playlist-name"
+              v-model="renamePlaylistName"
+              name="rename-playlist-name"
+              class="w-full"
+            />
+          </UFormField>
+          <div class="flex justify-end gap-2">
+            <UButton color="neutral" variant="ghost" @click="renamePlaylistOpen = false">Cancel</UButton>
+            <UButton type="submit" color="primary" variant="solid">Save</UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
+
+    <!-- Delete Playlist Confirmation -->
+    <UModal v-model:open="deletePlaylistOpen" title="Delete playlist">
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">
+            Delete "{{ activePlaylist?.name }}"? Your library files will not be affected.
+          </p>
+          <div class="flex justify-end gap-2">
+            <UButton color="neutral" variant="ghost" @click="deletePlaylistOpen = false">Cancel</UButton>
+            <UButton color="error" variant="solid" @click="confirmDeletePlaylist">Delete</UButton>
+          </div>
+        </div>
+      </template>
+    </UModal>
+
+    <!-- Add to Playlist Modal -->
+    <UModal v-model:open="addToPlaylistOpen" title="Add to playlist">
+      <template #body>
+        <div class="space-y-4">
+          <p v-if="trackForPlaylist" class="text-sm text-muted truncate">
+            {{ trackForPlaylist.title }} — {{ trackForPlaylist.artist }}
+          </p>
+
+          <div v-if="playlists.length" class="divide-y divide-default rounded-lg border border-default overflow-hidden">
+            <button
+              v-for="pl in playlists"
+              :key="pl.id"
+              type="button"
+              class="w-full flex items-center justify-between px-3 py-2.5 text-sm hover:bg-muted/50 cursor-pointer"
+              @click="addTrackToPlaylist(pl.id)"
+            >
+              <span class="font-medium text-highlighted truncate">{{ pl.name }}</span>
+              <span class="text-xs text-muted">{{ pl.track_count }} tracks</span>
+            </button>
+          </div>
+
+          <form class="flex items-center gap-2" @submit.prevent="createAndAddToPlaylist">
+            <UInput
+              id="quick-playlist-name"
+              v-model="quickNewPlaylistName"
+              name="quick-playlist-name"
+              placeholder="Or create new playlist…"
+              class="flex-1"
+            />
+            <UButton type="submit" color="primary" variant="solid">Create &amp; add</UButton>
+          </form>
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>

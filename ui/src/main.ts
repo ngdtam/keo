@@ -24,7 +24,17 @@ const router = createRouter({
     { path: '/review', component: () => import('./pages/ReviewPage.vue') },
     { path: '/review/:videoId/pick', component: () => import('./pages/ReviewPage.vue') },
     { path: '/activity', component: () => import('./pages/ActivityPage.vue') },
-    { path: '/player', component: () => import('./pages/PlayerPage.vue') },
+    { path: '/player', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'home' } },
+    { path: '/player/albums', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'albums' } },
+    { path: '/player/albums/:albumId', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'album-detail' } },
+    { path: '/player/artists', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'artists' } },
+    { path: '/player/artists/:artistId', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'artist-detail' } },
+    { path: '/player/search', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'search' } },
+    { path: '/player/playlists', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'playlists' } },
+    { path: '/player/playlists/:playlistId', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'playlist-detail' } },
+    { path: '/player/favorites', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'favorites' } },
+    { path: '/player/history', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'history' } },
+    { path: '/player/now-playing', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'now-playing' } },
     { path: '/settings', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'general' } },
     { path: '/settings/general', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'general' } },
     { path: '/settings/connections', component: () => import('./pages/SettingsPage.vue'), meta: { section: 'connections' } },
@@ -43,3 +53,9 @@ const app = createApp(App)
 app.use(router)
 app.use(ui)
 app.mount('#app')
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined)
+  })
+}

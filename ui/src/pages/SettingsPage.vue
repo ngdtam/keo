@@ -59,6 +59,23 @@ const confirmPassword = ref('')
 const confirmResetKey = ref(false)
 const showApiKey = ref(false)
 
+interface ListenerRow {
+  id: number
+  username: string
+  display_name: string
+  is_admin_listener: boolean
+  created_at: string
+  disabled_at: string | null
+}
+
+const listeners = ref<ListenerRow[]>([])
+const newListenerUsername = ref('')
+const newListenerDisplayName = ref('')
+const newListenerPassword = ref('')
+const resetListenerTarget = ref<ListenerRow | null>(null)
+const resetListenerPassword = ref('')
+const resetListenerOpen = ref(false)
+
 const cookieFile = ref<File | null>(null)
 const showYtmForm = ref(false)
 const ytmMode = ref<'headers' | 'file'>('headers')
@@ -318,7 +335,90 @@ async function resetApiKey() {
   }
 }
 
-onMounted(loadSettings)
+async function loadListeners() {
+  try {
+    const res = await apiGet<{ listeners: ListenerRow[] }>('/api/admin/listeners')
+    listeners.value = res.listeners
+  } catch {
+    listeners.value = []
+  }
+}
+
+async function createListener() {
+  const username = newListenerUsername.value.trim()
+  const password = newListenerPassword.value
+  if (!username || !password) {
+    toast.add({ title: 'Username and password are required', color: 'error' })
+    return
+  }
+  busy.value = 'listener-create'
+  try {
+    await apiPostJson('/api/admin/listeners', {
+      username,
+      password,
+      display_name: newListenerDisplayName.value.trim(),
+    })
+    newListenerUsername.value = ''
+    newListenerDisplayName.value = ''
+    newListenerPassword.value = ''
+    await loadListeners()
+    toast.add({ title: 'Listener created', color: 'success' })
+  } catch (err) {
+    showError(err, 'Failed to create listener')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function toggleListenerDisabled(listener: ListenerRow) {
+  const nextDisabled = !listener.disabled_at
+  busy.value = `listener-disable-${listener.id}`
+  try {
+    await apiPostJson(`/api/admin/listeners/${listener.id}/disable`, { disabled: nextDisabled })
+    await loadListeners()
+    toast.add({
+      title: nextDisabled ? 'Listener disabled' : 'Listener enabled',
+      color: 'success',
+    })
+  } catch (err) {
+    showError(err, 'Failed to update listener')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function openResetListenerPassword(listener: ListenerRow) {
+  resetListenerTarget.value = listener
+  resetListenerPassword.value = ''
+  resetListenerOpen.value = true
+}
+
+async function submitResetListenerPassword() {
+  const target = resetListenerTarget.value
+  if (!target || !resetListenerPassword.value) return
+  busy.value = `listener-reset-${target.id}`
+  try {
+    await apiPostJson(`/api/admin/listeners/${target.id}/reset-password`, {
+      password: resetListenerPassword.value,
+    })
+    resetListenerOpen.value = false
+    resetListenerPassword.value = ''
+    toast.add({ title: 'Listener password reset', color: 'success' })
+  } catch (err) {
+    showError(err, 'Failed to reset listener password')
+  } finally {
+    busy.value = ''
+  }
+}
+
+watch(activeSection, (sec) => {
+  if (sec === 'security') void loadListeners()
+})
+
+onMounted(() => {
+  void loadSettings()
+  if (activeSection.value === 'security') void loadListeners()
+})
 </script>
 
 <template>
@@ -973,6 +1073,116 @@ onMounted(loadSettings)
                 </div>
               </div>
             </UCard>
+
+            <UCard>
+              <template #header>
+                <span class="font-medium text-sm">Player listeners</span>
+              </template>
+
+              <div class="flex flex-col gap-4">
+                <p class="text-xs text-muted">
+                  Manage listener accounts for Kéo Player. Listeners can stream music and manage their own playlists, favorites, and history without manager access.
+                </p>
+
+                <form class="grid grid-cols-1 sm:grid-cols-3 gap-2.5" @submit.prevent="createListener">
+                  <UInput
+                    id="listener-username"
+                    v-model="newListenerUsername"
+                    name="listener-username"
+                    placeholder="Username"
+                    class="w-full"
+                  />
+                  <UInput
+                    id="listener-display-name"
+                    v-model="newListenerDisplayName"
+                    name="listener-display-name"
+                    placeholder="Display name (optional)"
+                    class="w-full"
+                  />
+                  <UInput
+                    id="listener-password"
+                    v-model="newListenerPassword"
+                    name="listener-password"
+                    type="password"
+                    placeholder="Password"
+                    class="w-full"
+                  />
+                  <div class="sm:col-span-3 flex justify-end">
+                    <UButton
+                      type="submit"
+                      color="primary"
+                      variant="solid"
+                      :loading="busy === 'listener-create'"
+                      :disabled="busy !== '' && busy !== 'listener-create'"
+                    >
+                      Create listener
+                    </UButton>
+                  </div>
+                </form>
+
+                <div v-if="listeners.length" class="divide-y divide-default rounded-lg border border-default overflow-hidden">
+                  <div
+                    v-for="item in listeners"
+                    :key="item.id"
+                    class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                  >
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2">
+                        <span class="text-sm font-medium text-highlighted truncate">
+                          {{ item.display_name || item.username }}
+                        </span>
+                        <UBadge v-if="item.is_admin_listener" color="primary" size="sm">Admin</UBadge>
+                        <UBadge v-if="item.disabled_at" color="error" size="sm">Disabled</UBadge>
+                      </div>
+                      <p class="text-xs text-muted">{{ item.username }}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <UButton
+                        size="sm"
+                        color="neutral"
+                        variant="outline"
+                        @click="openResetListenerPassword(item)"
+                      >
+                        Reset password
+                      </UButton>
+                      <UButton
+                        size="sm"
+                        :color="item.disabled_at ? 'success' : 'error'"
+                        variant="outline"
+                        :loading="busy === `listener-disable-${item.id}`"
+                        @click="toggleListenerDisabled(item)"
+                      >
+                        {{ item.disabled_at ? 'Enable' : 'Disable' }}
+                      </UButton>
+                    </div>
+                  </div>
+                </div>
+                <p v-else class="text-xs text-muted">No listener accounts yet.</p>
+              </div>
+            </UCard>
+
+            <UModal v-model:open="resetListenerOpen" title="Reset listener password">
+              <template #body>
+                <form class="space-y-4" @submit.prevent="submitResetListenerPassword">
+                  <p class="text-sm text-muted">
+                    Set a new password for "{{ resetListenerTarget?.username }}". Active sessions will be signed out.
+                  </p>
+                  <UFormField label="New password" name="reset-listener-password">
+                    <UInput
+                      id="reset-listener-password"
+                      v-model="resetListenerPassword"
+                      name="reset-listener-password"
+                      type="password"
+                      class="w-full"
+                    />
+                  </UFormField>
+                  <div class="flex justify-end gap-2">
+                    <UButton color="neutral" variant="ghost" @click="resetListenerOpen = false">Cancel</UButton>
+                    <UButton type="submit" color="primary" variant="solid">Reset password</UButton>
+                  </div>
+                </form>
+              </template>
+            </UModal>
           </template>
         </template>
       </div>
