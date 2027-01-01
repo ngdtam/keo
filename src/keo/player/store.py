@@ -12,7 +12,7 @@ from pathlib import Path
 
 from keo.core.auth import hash_password, verify_password
 
-PLAYER_SCHEMA_VERSION = 1
+PLAYER_SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS player_users (
@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS play_history (
     track_uuid TEXT NOT NULL,
     played_at TEXT NOT NULL,
     seconds_played INTEGER NOT NULL DEFAULT 0,
-    completed INTEGER NOT NULL DEFAULT 0
+    completed INTEGER NOT NULL DEFAULT 0,
+    client_play_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_play_history_user_time ON play_history (user_id, played_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_play_history_user_track ON play_history (user_id, track_uuid);
@@ -67,6 +68,10 @@ CREATE INDEX IF NOT EXISTS idx_play_history_user_track ON play_history (user_id,
 
 class UsernameExistsError(ValueError):
     """Raised when creating a listener whose username is already taken."""
+
+
+class ClientPlayIdConflictError(ValueError):
+    """Raised when reusing a client_play_id for a different track."""
 
 
 @dataclass(frozen=True)
@@ -113,6 +118,7 @@ class PlayHistoryEntry:
     played_at: str
     seconds_played: int
     completed: bool
+    client_play_id: str | None = None
 
 
 def _now_iso() -> str:
@@ -168,6 +174,8 @@ def _row_to_playlist(row: sqlite3.Row) -> Playlist:
 
 
 def _row_to_history(row: sqlite3.Row) -> PlayHistoryEntry:
+    keys = row.keys()
+    raw_cid = row["client_play_id"] if "client_play_id" in keys else None
     return PlayHistoryEntry(
         id=int(row["id"]),
         user_id=int(row["user_id"]),
@@ -175,6 +183,7 @@ def _row_to_history(row: sqlite3.Row) -> PlayHistoryEntry:
         played_at=str(row["played_at"]),
         seconds_played=int(row["seconds_played"]),
         completed=bool(row["completed"]),
+        client_play_id=str(raw_cid) if raw_cid is not None else None,
     )
 
 
@@ -197,6 +206,17 @@ class PlayerStore:
     def _migrate(self) -> None:
         with self._lock, self._db:
             self._db.executescript(_SCHEMA)
+            cols = {
+                str(r["name"])
+                for r in self._db.execute("PRAGMA table_info(play_history)").fetchall()
+            }
+            if "client_play_id" not in cols:
+                self._db.execute("ALTER TABLE play_history ADD COLUMN client_play_id TEXT")
+            self._db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_play_history_user_client_play"
+                " ON play_history (user_id, client_play_id)"
+                " WHERE client_play_id IS NOT NULL"
+            )
             current = int(self._db.execute("PRAGMA user_version").fetchone()[0])
             if current < PLAYER_SCHEMA_VERSION:
                 self._db.execute(f"PRAGMA user_version = {PLAYER_SCHEMA_VERSION}")
@@ -636,15 +656,72 @@ class PlayerStore:
         completed: bool,
         played_at: str | None = None,
         dedup_window_seconds: int = 30,
+        client_play_id: str | None = None,
     ) -> tuple[PlayHistoryEntry, bool]:
         if seconds_played < 0 or seconds_played > 86400:
             raise ValueError("seconds_played must be between 0 and 86400")
+        clean_play_id = client_play_id.strip() if isinstance(client_play_id, str) and client_play_id.strip() else None
         ts_str = played_at or _now_iso()
         ts_dt = _parse_iso(ts_str) or datetime.now(timezone.utc)
         ts_iso = ts_dt.isoformat(timespec="seconds")
         with self._lock, self._db:
+            if clean_play_id is not None:
+                existing = self._db.execute(
+                    "SELECT id, user_id, track_uuid, played_at, seconds_played, completed, client_play_id"
+                    " FROM play_history WHERE user_id = ? AND client_play_id = ?",
+                    (user_id, clean_play_id),
+                ).fetchone()
+                if existing is not None:
+                    if str(existing["track_uuid"]) != track_uuid:
+                        raise ClientPlayIdConflictError(
+                            "client_play_id already belongs to another track"
+                        )
+                    merged_seconds = max(int(existing["seconds_played"]), int(seconds_played))
+                    merged_completed = bool(existing["completed"]) or bool(completed)
+                    self._db.execute(
+                        "UPDATE play_history SET seconds_played = ?, completed = ? WHERE id = ?",
+                        (merged_seconds, 1 if merged_completed else 0, int(existing["id"])),
+                    )
+                    return (
+                        PlayHistoryEntry(
+                            id=int(existing["id"]),
+                            user_id=user_id,
+                            track_uuid=track_uuid,
+                            played_at=str(existing["played_at"]),
+                            seconds_played=merged_seconds,
+                            completed=merged_completed,
+                            client_play_id=clean_play_id,
+                        ),
+                        True,
+                    )
+                cur = self._db.execute(
+                    "INSERT INTO play_history"
+                    " (user_id, track_uuid, played_at, seconds_played, completed, client_play_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        user_id,
+                        track_uuid,
+                        ts_iso,
+                        int(seconds_played),
+                        1 if completed else 0,
+                        clean_play_id,
+                    ),
+                )
+                return (
+                    PlayHistoryEntry(
+                        id=int(cur.lastrowid),
+                        user_id=user_id,
+                        track_uuid=track_uuid,
+                        played_at=ts_iso,
+                        seconds_played=int(seconds_played),
+                        completed=bool(completed),
+                        client_play_id=clean_play_id,
+                    ),
+                    False,
+                )
+
             latest = self._db.execute(
-                "SELECT id, user_id, track_uuid, played_at, seconds_played, completed"
+                "SELECT id, user_id, track_uuid, played_at, seconds_played, completed, client_play_id"
                 " FROM play_history WHERE user_id = ? AND track_uuid = ?"
                 " ORDER BY played_at DESC, id DESC LIMIT 1",
                 (user_id, track_uuid),
@@ -658,6 +735,7 @@ class PlayerStore:
                         "UPDATE play_history SET seconds_played = ?, completed = ? WHERE id = ?",
                         (merged_seconds, 1 if merged_completed else 0, int(latest["id"])),
                     )
+                    raw_cid = latest["client_play_id"]
                     return (
                         PlayHistoryEntry(
                             id=int(latest["id"]),
@@ -666,12 +744,13 @@ class PlayerStore:
                             played_at=str(latest["played_at"]),
                             seconds_played=merged_seconds,
                             completed=merged_completed,
+                            client_play_id=str(raw_cid) if raw_cid is not None else None,
                         ),
                         True,
                     )
             cur = self._db.execute(
-                "INSERT INTO play_history (user_id, track_uuid, played_at, seconds_played, completed)"
-                " VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO play_history (user_id, track_uuid, played_at, seconds_played, completed, client_play_id)"
+                " VALUES (?, ?, ?, ?, ?, NULL)",
                 (user_id, track_uuid, ts_iso, int(seconds_played), 1 if completed else 0),
             )
             entry_id = int(cur.lastrowid)
@@ -683,6 +762,7 @@ class PlayerStore:
                 played_at=ts_iso,
                 seconds_played=int(seconds_played),
                 completed=bool(completed),
+                client_play_id=None,
             ),
             False,
         )
@@ -704,7 +784,7 @@ class PlayerStore:
                 ).fetchone()[0]
             )
             rows = self._db.execute(
-                "SELECT id, user_id, track_uuid, played_at, seconds_played, completed"
+                "SELECT id, user_id, track_uuid, played_at, seconds_played, completed, client_play_id"
                 " FROM play_history WHERE user_id = ?"
                 " ORDER BY played_at DESC, id DESC LIMIT ? OFFSET ?",
                 (user_id, safe_limit, safe_offset),

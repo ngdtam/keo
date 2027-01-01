@@ -24,10 +24,18 @@ const lastHistoryAt = ref(0)
 let audioEl: HTMLAudioElement | null = null
 let activeLyricsUuid = ''
 let playedTrackUuid = ''
+let playSessionId = ''
 let playedSeconds = 0
 let lastTickTime = 0
 let reportedCompleted = false
 let reportedAtThreshold = false
+
+function newPlaySessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
 
 function readSavedVolume(): number {
   if (typeof window === 'undefined') return 0.9
@@ -41,13 +49,19 @@ const currentTrack = computed<PlayerTrack | null>(() => {
   return queue.value[currentIndex.value]
 })
 
-function sendHistoryReport(trackUuid: string, seconds: number, completed: boolean) {
+function sendHistoryReport(
+  trackUuid: string,
+  seconds: number,
+  completed: boolean,
+  clientPlayId = playSessionId,
+) {
   const whole = Math.max(0, Math.floor(seconds))
   if (!trackUuid || (whole < 5 && !completed)) return
   playerPost('/api/player/history', {
     track_uuid: trackUuid,
     seconds_played: Math.max(whole, completed ? 1 : 5),
     completed,
+    ...(clientPlayId ? { client_play_id: clientPlayId } : {}),
   })
     .then(() => {
       lastHistoryAt.value = Date.now()
@@ -69,6 +83,7 @@ function flushHistory(completed = false) {
 
 function resetPlayTracking(trackUuid: string) {
   playedTrackUuid = trackUuid
+  playSessionId = trackUuid ? newPlaySessionId() : ''
   playedSeconds = 0
   lastTickTime = 0
   reportedCompleted = false

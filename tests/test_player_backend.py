@@ -484,3 +484,176 @@ def test_user_isolation_playlist_reorder_stars_history_tombstone_and_alias(tmp_p
             assert any(i.track_uuid == s2.track_uuid for i in pl_rows)
     finally:
         store.close()
+
+
+def test_player_db_v1_to_v2_migration_and_client_play_id_upsert(tmp_path):
+    # Create a v1 player.db (no client_play_id column) with 2 existing history rows
+    db_path = tmp_path / "player_v1.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(
+        """
+        CREATE TABLE player_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE,
+            display_name TEXT NOT NULL DEFAULT '',
+            password_hash TEXT NOT NULL,
+            password_salt TEXT NOT NULL,
+            is_admin_listener INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            disabled_at TEXT
+        );
+        CREATE TABLE player_sessions (
+            token_hash TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES player_users(id) ON DELETE CASCADE,
+            expires_at TEXT NOT NULL,
+            last_seen TEXT NOT NULL
+        );
+        CREATE TABLE playlists (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES player_users(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE playlist_items (
+            playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL,
+            track_uuid TEXT NOT NULL,
+            PRIMARY KEY (playlist_id, position)
+        );
+        CREATE TABLE stars (
+            user_id INTEGER NOT NULL REFERENCES player_users(id) ON DELETE CASCADE,
+            track_uuid TEXT NOT NULL,
+            starred_at TEXT NOT NULL,
+            PRIMARY KEY (user_id, track_uuid)
+        );
+        CREATE TABLE play_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES player_users(id) ON DELETE CASCADE,
+            track_uuid TEXT NOT NULL,
+            played_at TEXT NOT NULL,
+            seconds_played INTEGER NOT NULL DEFAULT 0,
+            completed INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO player_users (username, display_name, password_hash, password_salt, is_admin_listener, created_at)
+        VALUES ('alice', 'Alice', 'h', 's', 1, '2027-01-01T00:00:00+00:00');
+        INSERT INTO play_history (user_id, track_uuid, played_at, seconds_played, completed)
+        VALUES (1, 't-old', '2027-01-01T14:26:43+00:00', 30, 0),
+               (1, 't-old', '2027-01-01T14:27:18+00:00', 64, 0);
+        PRAGMA user_version = 1;
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    # Migrate v1 -> v2 and verify idempotency on second open
+    s1 = PlayerStore(db_path)
+    assert s1.schema_version() == 2
+    rows, total = s1.list_history(1)
+    assert total == 2
+    assert all(r.client_play_id is None for r in rows)
+    s1.close()
+
+    s2 = PlayerStore(db_path)
+    try:
+        assert s2.schema_version() == 2
+        _, total2 = s2.list_history(1)
+        assert total2 == 2
+        bob = s2.create_user("bob", "pw-b")
+
+        # Continuous play: 30s -> 64s -> ended completed with same client_play_id => 1 row (64s, completed=True)
+        e1, d1 = s2.record_play(
+            bob.id, "t1", seconds_played=30, completed=False,
+            played_at="2027-01-01T15:00:00+00:00", client_play_id="play-1",
+        )
+        e2, d2 = s2.record_play(
+            bob.id, "t1", seconds_played=64, completed=False,
+            played_at="2027-01-01T15:00:35+00:00", client_play_id="play-1",
+        )
+        e3, d3 = s2.record_play(
+            bob.id, "t1", seconds_played=50, completed=True,
+            played_at="2027-01-01T15:01:30+00:00", client_play_id="play-1",
+        )
+        assert (d1, d2, d3) == (False, True, True)
+        assert e1.id == e2.id == e3.id
+        assert e3.played_at == "2027-01-01T15:00:00+00:00"
+        assert e3.seconds_played == 64
+        assert e3.completed is True
+        assert s2.top_tracks(bob.id) == [("t1", 1, 64)]
+
+        # Replay same track with a different client_play_id => 2 rows
+        _, d_replay = s2.record_play(
+            bob.id, "t1", seconds_played=45, completed=False,
+            played_at="2027-01-01T15:01:40+00:00", client_play_id="play-2",
+        )
+        assert d_replay is False
+        assert s2.list_history(bob.id)[1] == 2
+
+        # Two users / two devices same track same timestamp => separate rows
+        _, d_dev2 = s2.record_play(
+            bob.id, "t1", seconds_played=20, completed=False,
+            played_at="2027-01-01T15:01:40+00:00", client_play_id="device-b-play",
+        )
+        _, d_other_user = s2.record_play(
+            1, "t1", seconds_played=20, completed=False,
+            played_at="2027-01-01T15:01:40+00:00", client_play_id="play-1",
+        )
+        assert d_dev2 is False
+        assert d_other_user is False
+
+        # Reusing same (user_id, client_play_id) for another track raises conflict
+        from keo.player.store import ClientPlayIdConflictError
+
+        with pytest.raises(ClientPlayIdConflictError):
+            s2.record_play(bob.id, "t-other", seconds_played=10, completed=False, client_play_id="play-1")
+
+        # Fallback without client_play_id keeps 30s dedup window
+        _, df1 = s2.record_play(1, "t-legacy", seconds_played=15, completed=False, played_at="2027-01-01T16:00:00+00:00")
+        _, df2 = s2.record_play(1, "t-legacy", seconds_played=28, completed=True, played_at="2027-01-01T16:00:20+00:00")
+        assert (df1, df2) == (False, True)
+    finally:
+        s2.close()
+
+
+def test_history_api_client_play_id_validation_and_conflict(tmp_path):
+    app, _lib, store, admin, (s1, s2, _s3, _bm), _music, _data = _make_all_app(tmp_path)
+    try:
+        with TestClient(app) as client:
+            client.post(
+                "/api/admin/listeners",
+                headers={"X-Api-Key": admin.api_key},
+                json={"username": "listener1", "password": "pw1"},
+            )
+            assert client.post("/api/player/auth/login", json={"username": "listener1", "password": "pw1"}).status_code == 200
+
+            # Validation rejects >64 chars, empty string, and unsafe chars with 422
+            for bad in ("", "a" * 65, "has space", "../bad", "bad/slash"):
+                r = client.post(
+                    "/api/player/history",
+                    json={"track_uuid": s1.track_uuid, "seconds_played": 10, "completed": False, "client_play_id": bad},
+                )
+                assert r.status_code == 422, bad
+
+            # Valid upsert + conflict on different track_uuid -> 409
+            ok1 = client.post(
+                "/api/player/history",
+                json={"track_uuid": s1.track_uuid, "seconds_played": 30, "completed": False, "client_play_id": "sess_01"},
+            )
+            assert ok1.status_code == 200
+            assert ok1.json()["entry"]["client_play_id"] == "sess_01"
+            ok2 = client.post(
+                "/api/player/history",
+                json={"track_uuid": s1.track_uuid, "seconds_played": 64, "completed": True, "client_play_id": "sess_01"},
+            )
+            assert ok2.status_code == 200
+            assert ok2.json()["deduplicated"] is True
+            assert ok2.json()["entry"]["seconds_played"] == 64
+            assert ok2.json()["entry"]["completed"] is True
+
+            conflict = client.post(
+                "/api/player/history",
+                json={"track_uuid": s2.track_uuid, "seconds_played": 10, "completed": False, "client_play_id": "sess_01"},
+            )
+            assert conflict.status_code == 409
+    finally:
+        store.close()

@@ -14,7 +14,7 @@ from keo.player.routes_catalog import (
     resolve_playable_by_uuid,
     serialize_track,
 )
-from keo.player.store import PlayerUser
+from keo.player.store import ClientPlayIdConflictError, PlayerUser
 
 router = APIRouter(
     prefix="/api/player",
@@ -48,6 +48,12 @@ class RecordPlayRequest(BaseModel):
     track_uuid: str
     seconds_played: int = 0
     completed: bool = False
+    client_play_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
 
 
 def _playlist_dict(playlist, *, track_count: int, stored_count: int) -> dict[str, Any]:
@@ -317,7 +323,10 @@ def record_play(
             canonical,
             seconds_played=body.seconds_played,
             completed=body.completed,
+            client_play_id=body.client_play_id,
         )
+    except ClientPlayIdConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
@@ -327,6 +336,7 @@ def record_play(
             "played_at": entry.played_at,
             "seconds_played": entry.seconds_played,
             "completed": entry.completed,
+            "client_play_id": entry.client_play_id,
         },
         "deduplicated": deduplicated,
     }
@@ -367,6 +377,7 @@ def get_history(
                 "played_at": entry.played_at,
                 "seconds_played": entry.seconds_played,
                 "completed": entry.completed,
+                "client_play_id": entry.client_play_id,
                 "available": song is not None,
                 "track": track,
             }
