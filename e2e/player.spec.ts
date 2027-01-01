@@ -68,7 +68,7 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
 
   if (opts.mobile) {
     await saveShot(page, 'now-playing-mobile.png');
-    await np.getByRole('button', { name: 'Lyrics' }).click();
+    await np.getByRole('button', { name: 'Lyrics', exact: true }).click();
     await expect(page.getByTestId('lyrics-container')).toBeVisible();
   } else {
     // Item 1: desktop 1280x800 cover + controls + lyrics fit cleanly inside viewport above bottom bar
@@ -130,7 +130,7 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
       await saveShot(page, 'now-playing-desktop-queue.png');
       const queueControlsBox = await page.getByTestId('now-playing-controls').boundingBox();
       expect(queueControlsBox!.y + queueControlsBox!.height).toBeLessThanOrEqual(barBox!.y + 2);
-      await np.getByRole('button', { name: 'Lyrics' }).click();
+      await np.getByRole('button', { name: 'Lyrics', exact: true }).click();
       await page.waitForTimeout(300);
       const afterSwitchTop = await lyricsContainer.evaluate((el) => el.scrollTop);
       expect(afterSwitchTop).toBeGreaterThan(0);
@@ -503,4 +503,165 @@ test('batch 1 reliability fixes (desktop 1280x800 + mobile 390x844)', async ({ b
     await expect(mnp.getByRole('alert')).toContainText('Unable to play this audio stream.', { timeout: 5000 });
   }
   await mctx.close();
+});
+
+test('batch 2 lyrics & now playing polish (desktop 1280x800 + mobile 390x844)', async ({ browser }) => {
+  test.setTimeout(60000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+
+  await page.locator('main button').filter({ hasText: 'giá như' }).first().click();
+  await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
+  const lyrics = page.getByTestId('lyrics-container');
+  await expect(lyrics).toBeVisible();
+  const lines = lyrics.locator('button[data-time]');
+  await expect(lines.nth(10)).toBeVisible();
+
+  // Seek to line 8 so we have past and upcoming neighbors
+  await lines.nth(8).click();
+  await page.waitForTimeout(800);
+
+  // B2: asymmetric opacity (upcoming > past), blur only at dist >= 2, no rigid ring box on active line
+  const styleCheck = await lines.evaluateAll((els) => {
+    const activeIdx = els.findIndex((el) => el.getAttribute('data-active') === 'true');
+    const getInfo = (idx: number) => {
+      const el = els[idx] as HTMLElement;
+      const cs = getComputedStyle(el);
+      return {
+        opacity: Number(cs.opacity),
+        filter: cs.filter,
+        boxShadow: cs.boxShadow,
+        backgroundImage: cs.backgroundImage,
+        backgroundColor: cs.backgroundColor,
+        textShadow: cs.textShadow,
+      };
+    };
+    return {
+      activeIdx,
+      active: activeIdx >= 0 ? getInfo(activeIdx) : null,
+      past1: activeIdx >= 1 ? getInfo(activeIdx - 1) : null,
+      next1: activeIdx >= 0 && activeIdx + 1 < els.length ? getInfo(activeIdx + 1) : null,
+      next2: activeIdx >= 0 && activeIdx + 2 < els.length ? getInfo(activeIdx + 2) : null,
+    };
+  });
+  expect(styleCheck.activeIdx).toBeGreaterThanOrEqual(2);
+  expect(styleCheck.next1!.opacity).toBeGreaterThan(styleCheck.past1!.opacity);
+  expect(styleCheck.next1!.filter === 'none' || styleCheck.next1!.filter.includes('blur(0px)')).toBe(true);
+  expect(styleCheck.next2!.filter).toContain('blur(');
+  expect(styleCheck.active!.backgroundImage).toBe('none');
+  expect(styleCheck.active!.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+  expect(styleCheck.active!.textShadow).not.toBe('none');
+  await saveShot(page, 'batch2-desktop-synced.png');
+
+  // B3: browsing lifts opacity to ~0.85 and removes blur; Sync to active restores curve
+  await page.waitForTimeout(350);
+  await lyrics.evaluate((el) => {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect(lyrics).toHaveAttribute('data-browsing', 'true');
+  const browsingInfo = await lines.evaluateAll((els) => {
+    const activeIdx = els.findIndex((el) => el.getAttribute('data-active') === 'true');
+    const far = els[Math.min(els.length - 1, activeIdx + 3)] as HTMLElement;
+    return { opacity: Number(far.style.opacity), filter: far.style.filter };
+  });
+  expect(browsingInfo.opacity).toBeCloseTo(0.85, 2);
+  expect(browsingInfo.filter).toBe('none');
+  await page.getByTestId('lyrics-sync-btn').click();
+  await page.waitForTimeout(700);
+  await expect(lyrics).toHaveAttribute('data-browsing', 'false');
+
+  // C2: Sync offset popover shifts active line earlier and persists in localStorage
+  const offsetBtn = page.getByTestId('lyrics-offset-btn');
+  await expect(offsetBtn).toBeVisible();
+  await offsetBtn.click();
+  const popover = page.getByTestId('lyrics-offset-popover');
+  await expect(popover).toBeVisible();
+  const activeBefore = await lines.evaluateAll((els) => els.findIndex((el) => el.getAttribute('data-active') === 'true'));
+  // Click +250 enough times to cross next line boundary (~2.5s)
+  for (let i = 0; i < 12; i += 1) {
+    await popover.getByRole('button', { name: '+250' }).click();
+  }
+  await page.waitForTimeout(200);
+  const activeAfter = await lines.evaluateAll((els) => els.findIndex((el) => el.getAttribute('data-active') === 'true'));
+  expect(activeAfter).toBeGreaterThan(activeBefore);
+  const storedOffsets = await page.evaluate(() => JSON.parse(localStorage.getItem('keo_player_lyrics_offsets_v1') || '{}'));
+  expect(Object.values(storedOffsets).some((v) => v === 3000)).toBe(true);
+  await popover.getByRole('button', { name: 'Reset' }).click();
+  await expect(page.getByTestId('lyrics-offset-value')).toHaveText('0ms');
+  await page.keyboard.press('Escape');
+
+  // Queue <-> Lyrics sanity check
+  const np = page.getByTestId('now-playing-view');
+  await np.getByRole('button', { name: /Queue \(/ }).click();
+  await np.getByRole('button', { name: 'Lyrics', exact: true }).click();
+  await page.waitForTimeout(250);
+  expect(await lyrics.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+  // B4: instrumental break >8s gap shows 3-dot indicator
+  if (process.env.KEO_BATCH2_TEST === '1') {
+    await lines.nth(4).click(); // 10.5s line; next line is at 23.0s (12.5s gap)
+    await page.waitForTimeout(4400);
+    await expect(page.getByTestId('lyrics-instrumental-gap')).toBeVisible({ timeout: 3000 });
+    await saveShot(page, 'batch2-desktop-instrumental-gap.png');
+
+    // B5: plain lyrics passive scroll advances with playback
+    await page.getByRole('link', { name: 'Search', exact: true }).click();
+    await page.locator('#player-search-input').fill('Plain Track');
+    await expect(page.getByRole('heading', { name: 'Tracks' })).toBeVisible();
+    await page.locator('main button').filter({ hasText: 'Plain Track' }).first().click();
+    await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
+    await expect(lyrics).toBeVisible();
+    await page.waitForTimeout(7500);
+    const plainScrollTop = await lyrics.evaluate((el) => el.scrollTop);
+    expect(plainScrollTop).toBeGreaterThan(0);
+    await saveShot(page, 'batch2-desktop-plain.png');
+  }
+  await ctx.close();
+
+  // Reduced-motion check + mobile 390x844 screenshots
+  const rctx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    reducedMotion: 'reduce',
+  });
+  const rpage = await rctx.newPage();
+  await rpage.goto(`${PLAYER_URL}/player`);
+  await rpage.locator('#player-username').fill(LISTENER_USER);
+  await rpage.locator('#player-password').fill(LISTENER_PASS);
+  await rpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(rpage.getByText('Welcome back')).toBeVisible();
+
+  await rpage.locator('main button').filter({ hasText: 'giá như' }).first().click();
+  await rpage.getByTestId('player-mini-bar').getByRole('button').first().click();
+  await rpage.getByTestId('now-playing-view').getByRole('button', { name: 'Lyrics', exact: true }).click();
+  const mlyrics = rpage.getByTestId('lyrics-container');
+  await expect(mlyrics).toBeVisible();
+  const mlines = mlyrics.locator('button[data-time]');
+  await mlines.nth(4).click();
+  await rpage.waitForTimeout(200);
+  const reducedFilter = await mlines.nth(7).evaluate((el) => (el as HTMLElement).style.filter);
+  expect(reducedFilter).toBe('none');
+  await saveShot(rpage, 'batch2-mobile-synced.png');
+
+  if (process.env.KEO_BATCH2_TEST === '1') {
+    await rpage.getByRole('link', { name: 'Search' }).first().click();
+    await rpage.locator('#player-search-input').fill('Plain Track');
+    await expect(rpage.getByRole('heading', { name: 'Tracks' })).toBeVisible();
+    await rpage.locator('main button').filter({ hasText: 'Plain Track' }).first().click();
+    await rpage.getByTestId('player-mini-bar').getByRole('button').first().click();
+    await rpage.getByTestId('now-playing-view').getByRole('button', { name: 'Lyrics', exact: true }).click();
+    await rpage.waitForTimeout(6000);
+    // Under prefers-reduced-motion: reduce, plain passive scroll stays at 0
+    expect(await mlyrics.evaluate((el) => el.scrollTop)).toBe(0);
+    await saveShot(rpage, 'batch2-mobile-plain.png');
+  }
+  await rctx.close();
 });

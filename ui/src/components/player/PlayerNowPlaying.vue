@@ -21,17 +21,76 @@ const emit = defineEmits<{
   'add-to-playlist': [track: PlayerTrack]
 }>()
 
+const LYRICS_OFFSET_KEY = 'keo_player_lyrics_offsets_v1'
+const MAX_OFFSET_ENTRIES = 200
+
 const audio = usePlayerAudio()
 const desktopPanel = ref<'lyrics' | 'queue'>('lyrics')
 const mobileTab = ref<'cover' | 'lyrics' | 'queue'>('cover')
 const coverFailed = ref(false)
 const lyricsRef = ref<InstanceType<typeof PlayerLyrics> | null>(null)
+const lyricsOffsetMs = ref(0)
+
+function readOffsetsMap(): Record<string, number> {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = localStorage.getItem(LYRICS_OFFSET_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function loadTrackOffset(uuid: string | undefined) {
+  if (!uuid) {
+    lyricsOffsetMs.value = 0
+    return
+  }
+  const map = readOffsetsMap()
+  const val = map[uuid]
+  lyricsOffsetMs.value = typeof val === 'number' && Number.isFinite(val) ? val : 0
+}
+
+function setLyricsOffset(ms: number) {
+  const clamped = Math.max(-10000, Math.min(10000, Math.round(ms)))
+  lyricsOffsetMs.value = clamped
+  const uuid = audio.currentTrack.value?.track_uuid
+  if (!uuid || typeof window === 'undefined') return
+  try {
+    const map = readOffsetsMap()
+    if (clamped === 0) {
+      delete map[uuid]
+    } else {
+      map[uuid] = clamped
+      const keys = Object.keys(map)
+      if (keys.length > MAX_OFFSET_ENTRIES) {
+        delete map[keys[0]]
+      }
+    }
+    localStorage.setItem(LYRICS_OFFSET_KEY, JSON.stringify(map))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const adjustedLyricsTime = computed(() =>
+  Math.max(0, audio.currentTime.value + lyricsOffsetMs.value / 1000),
+)
+
+const offsetLabel = computed(() => {
+  if (lyricsOffsetMs.value === 0) return 'Sync'
+  return `${lyricsOffsetMs.value > 0 ? '+' : ''}${lyricsOffsetMs.value}ms`
+})
 
 watch(
   () => audio.currentTrack.value?.track_uuid,
-  () => {
+  (uuid) => {
     coverFailed.value = false
+    loadTrackOffset(uuid)
   },
+  { immediate: true },
 )
 
 watch([desktopPanel, mobileTab], async ([desk, mob]) => {
@@ -73,13 +132,17 @@ const coverUrl = computed(() => {
     data-testid="now-playing-view"
   >
     <!-- Ambient blurred artwork backdrop -->
-    <div v-if="coverUrl" class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-      <img
-        :src="coverUrl"
-        alt=""
-        class="h-full w-full scale-110 object-cover opacity-50 blur-[48px] saturate-125"
-        @error="coverFailed = true"
-      />
+    <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <Transition name="keo-backdrop-fade">
+        <img
+          v-if="coverUrl"
+          :key="coverUrl"
+          :src="coverUrl"
+          alt=""
+          class="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-[48px] saturate-125"
+          @error="coverFailed = true"
+        />
+      </Transition>
     </div>
     <div
       class="pointer-events-none absolute inset-0 bg-gradient-to-b from-stone-950/70 via-stone-950/80 to-stone-950/92"
@@ -104,6 +167,83 @@ const coverUrl = computed(() => {
       </div>
 
       <div class="flex items-center gap-1.5">
+        <UPopover
+          v-if="audio.currentTrack.value && audio.lyrics.value?.synced"
+          :content="{ align: 'end' }"
+          :ui="{ content: 'z-[60]' }"
+        >
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            icon="i-material-symbols:tune-rounded"
+            class="min-h-9 tabular-nums hover:bg-white/10"
+            :class="lyricsOffsetMs !== 0 ? 'text-orange-300' : 'text-stone-200'"
+            aria-label="Lyrics sync offset"
+            data-testid="lyrics-offset-btn"
+          >
+            {{ offsetLabel }}
+          </UButton>
+          <template #content>
+            <div class="p-3 w-64 space-y-2.5" data-testid="lyrics-offset-popover">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-medium text-highlighted">Lyrics sync offset</span>
+                <span class="font-semibold tabular-nums text-primary" data-testid="lyrics-offset-value">
+                  {{ lyricsOffsetMs > 0 ? '+' : '' }}{{ lyricsOffsetMs }}ms
+                </span>
+              </div>
+              <div class="flex items-center gap-1">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  class="flex-1 min-h-9 justify-center tabular-nums"
+                  @click="setLyricsOffset(lyricsOffsetMs - 250)"
+                >
+                  -250
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  class="flex-1 min-h-9 justify-center tabular-nums"
+                  @click="setLyricsOffset(lyricsOffsetMs - 50)"
+                >
+                  -50
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="soft"
+                  class="min-h-9 justify-center"
+                  :disabled="lyricsOffsetMs === 0"
+                  @click="setLyricsOffset(0)"
+                >
+                  Reset
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  class="flex-1 min-h-9 justify-center tabular-nums"
+                  @click="setLyricsOffset(lyricsOffsetMs + 50)"
+                >
+                  +50
+                </UButton>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  class="flex-1 min-h-9 justify-center tabular-nums"
+                  @click="setLyricsOffset(lyricsOffsetMs + 250)"
+                >
+                  +250
+                </UButton>
+              </div>
+              <p class="text-[11px] text-muted">Positive = earlier · Negative = later</p>
+            </div>
+          </template>
+        </UPopover>
         <UButton
           v-if="audio.currentTrack.value && mobileTab !== 'cover'"
           color="neutral"
@@ -365,7 +505,8 @@ const coverUrl = computed(() => {
               ref="lyricsRef"
               :lyrics="audio.lyrics.value"
               :loading="audio.lyricsLoading.value"
-              :current-time="audio.currentTime.value"
+              :current-time="adjustedLyricsTime"
+              :duration="effectiveDuration"
               :is-playing="audio.isPlaying.value"
               @seek="audio.seek"
             />
@@ -522,3 +663,22 @@ const coverUrl = computed(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.keo-backdrop-fade-enter-active,
+.keo-backdrop-fade-leave-active {
+  transition: opacity 400ms ease;
+}
+
+.keo-backdrop-fade-enter-from,
+.keo-backdrop-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keo-backdrop-fade-enter-active,
+  .keo-backdrop-fade-leave-active {
+    transition: none !important;
+  }
+}
+</style>
