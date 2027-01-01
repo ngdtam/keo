@@ -60,7 +60,7 @@ export default defineConfig({
         },
         button: {
           slots: {
-            base: 'cursor-pointer active:scale-[0.98] transition-transform duration-100',
+            base: 'cursor-pointer active:scale-[0.98] transition-transform duration-100 disabled:opacity-45 aria-disabled:opacity-45 disabled:cursor-not-allowed aria-disabled:cursor-not-allowed disabled:active:scale-100 aria-disabled:active:scale-100',
           },
           defaultVariants: { variant: 'outline', size: 'lg' },
         },

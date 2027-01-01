@@ -66,6 +66,11 @@ onBeforeUnmount(() => {
 
 const isAuthScreen = computed(() => route.path === '/login' || route.path === '/setup')
 const isPlayerShell = computed(() => route.path === '/player' || route.path.startsWith('/player/'))
+const toasterConfig = computed(() =>
+  isPlayerShell.value
+    ? { position: 'top-right' as const, ui: { viewport: 'top-16 right-4' } }
+    : undefined,
+)
 
 async function syncSidebar() {
   await router.isReady()
@@ -265,7 +270,7 @@ async function signOut() {
 </script>
 
 <template>
-  <UApp>
+  <UApp :toaster="toasterConfig">
     <LaunchSplash v-if="!isPlayerShell" />
     <RouterView v-if="isAuthScreen || isPlayerShell" />
 

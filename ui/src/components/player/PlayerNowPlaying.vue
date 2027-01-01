@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { usePlayerAudio } from '../../composables/usePlayerAudio'
 import { formatTime } from '../../player/lrc'
 import type { PlayerTrack } from '../../player/api'
@@ -25,6 +25,25 @@ const audio = usePlayerAudio()
 const desktopPanel = ref<'lyrics' | 'queue'>('lyrics')
 const mobileTab = ref<'cover' | 'lyrics' | 'queue'>('cover')
 const coverFailed = ref(false)
+const lyricsRef = ref<InstanceType<typeof PlayerLyrics> | null>(null)
+
+watch(
+  () => audio.currentTrack.value?.track_uuid,
+  () => {
+    coverFailed.value = false
+  },
+)
+
+watch([desktopPanel, mobileTab], async ([desk, mob]) => {
+  if (desk === 'lyrics' || mob === 'lyrics') {
+    await nextTick()
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => lyricsRef.value?.syncToActive('auto'))
+    } else {
+      lyricsRef.value?.syncToActive('auto')
+    }
+  }
+})
 
 const effectiveDuration = computed(() => {
   const d = audio.duration.value || audio.currentTrack.value?.duration || 0
@@ -50,7 +69,7 @@ const coverUrl = computed(() => {
 <template>
   <div
     class="relative flex flex-col overflow-hidden bg-stone-950 text-stone-100"
-    :class="fullscreen ? 'fixed inset-0 z-50 h-dvh w-screen' : 'rounded-2xl border border-stone-800/80 min-h-[70vh]'"
+    :class="fullscreen ? 'fixed inset-0 z-50 h-dvh w-screen' : 'h-full min-h-0 rounded-2xl border border-stone-800/80'"
     data-testid="now-playing-view"
   >
     <!-- Ambient blurred artwork backdrop -->
@@ -86,6 +105,15 @@ const coverUrl = computed(() => {
 
       <div class="flex items-center gap-1.5">
         <UButton
+          v-if="audio.currentTrack.value"
+          color="neutral"
+          variant="ghost"
+          :icon="audio.currentTrack.value.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
+          :class="audio.currentTrack.value.starred ? 'lg:hidden min-h-9 min-w-9 justify-center text-orange-400 hover:bg-white/10' : 'lg:hidden min-h-9 min-w-9 justify-center text-stone-200 hover:bg-white/10'"
+          aria-label="Toggle favorite"
+          @click="emit('toggle-star', audio.currentTrack.value)"
+        />
+        <UButton
           color="neutral"
           variant="ghost"
           :icon="fullscreen ? 'i-material-symbols:fullscreen-exit-rounded' : 'i-material-symbols:fullscreen-rounded'"
@@ -111,27 +139,30 @@ const coverUrl = computed(() => {
       <div class="relative z-10 flex lg:hidden items-center justify-center gap-2 px-4 pt-3 shrink-0">
         <UButton
           size="sm"
-          :color="mobileTab === 'cover' ? 'primary' : 'neutral'"
-          :variant="mobileTab === 'cover' ? 'soft' : 'ghost'"
+          color="neutral"
+          variant="ghost"
           class="rounded-full"
+          :class="mobileTab === 'cover' ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/25' : 'text-stone-300 hover:text-white hover:bg-white/10'"
           @click="mobileTab = 'cover'"
         >
           Cover
         </UButton>
         <UButton
           size="sm"
-          :color="mobileTab === 'lyrics' ? 'primary' : 'neutral'"
-          :variant="mobileTab === 'lyrics' ? 'soft' : 'ghost'"
+          color="neutral"
+          variant="ghost"
           class="rounded-full"
+          :class="mobileTab === 'lyrics' ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/25' : 'text-stone-300 hover:text-white hover:bg-white/10'"
           @click="mobileTab = 'lyrics'"
         >
           Lyrics
         </UButton>
         <UButton
           size="sm"
-          :color="mobileTab === 'queue' ? 'primary' : 'neutral'"
-          :variant="mobileTab === 'queue' ? 'soft' : 'ghost'"
+          color="neutral"
+          variant="ghost"
           class="rounded-full"
+          :class="mobileTab === 'queue' ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/25' : 'text-stone-300 hover:text-white hover:bg-white/10'"
           @click="mobileTab = 'queue'"
         >
           Queue ({{ audio.queue.value.length }})
@@ -139,13 +170,16 @@ const coverUrl = computed(() => {
       </div>
 
       <!-- Main content -->
-      <div class="relative z-10 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 px-4 sm:px-6 lg:px-8 py-4 overflow-hidden">
+      <div class="relative z-10 flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)] gap-4 px-4 sm:px-6 lg:px-8 py-3 lg:py-4 overflow-hidden">
         <!-- Left column: cover + metadata + controls (always visible on desktop, 'cover' tab on mobile) -->
         <div
-          class="lg:col-span-5 flex flex-col justify-center min-h-0 gap-5"
+          class="lg:col-span-5 flex flex-col justify-center min-h-0 overflow-y-auto gap-3 lg:gap-4"
           :class="mobileTab === 'cover' ? 'flex' : 'hidden lg:flex'"
         >
-          <div class="mx-auto w-full max-w-xs sm:max-w-sm aspect-square rounded-2xl overflow-hidden bg-stone-900/90 border border-white/10 shadow-2xl flex items-center justify-center">
+          <div
+            class="mx-auto w-full max-w-[min(16rem,30vh)] lg:max-w-[min(19rem,34vh)] aspect-square rounded-2xl overflow-hidden bg-stone-900/90 border border-white/10 shadow-2xl flex items-center justify-center shrink-0"
+            data-testid="now-playing-cover"
+          >
             <img
               v-if="coverUrl"
               :src="coverUrl"
@@ -168,18 +202,20 @@ const coverUrl = computed(() => {
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <UButton
+                size="sm"
                 color="neutral"
                 variant="ghost"
                 :icon="audio.currentTrack.value.starred ? 'i-material-symbols:star-rounded' : 'i-material-symbols:star-outline-rounded'"
-                :class="audio.currentTrack.value.starred ? 'text-orange-400' : 'text-stone-300 hover:bg-white/10'"
+                :class="audio.currentTrack.value.starred ? 'min-h-9 min-w-9 justify-center text-orange-400' : 'min-h-9 min-w-9 justify-center text-stone-300 hover:bg-white/10'"
                 aria-label="Toggle favorite"
                 @click="emit('toggle-star', audio.currentTrack.value)"
               />
               <UButton
+                size="sm"
                 color="neutral"
                 variant="ghost"
                 icon="i-material-symbols:playlist-add-rounded"
-                class="text-stone-300 hover:bg-white/10"
+                class="min-h-9 min-w-9 justify-center text-stone-300 hover:bg-white/10"
                 aria-label="Add to playlist"
                 @click="emit('add-to-playlist', audio.currentTrack.value)"
               />
@@ -187,9 +223,22 @@ const coverUrl = computed(() => {
           </div>
 
           <!-- Desktop controls embedded in left column -->
-          <div class="hidden lg:flex flex-col gap-3 max-w-sm w-full mx-auto">
-            <div class="space-y-1">
-              <USlider v-model="scrubberValue" :min="0" :max="effectiveDuration" :step="0.5" color="primary" />
+          <div class="hidden lg:flex flex-col gap-3 max-w-sm w-full mx-auto" data-testid="now-playing-controls">
+            <div class="space-y-2">
+              <USlider
+                v-model="scrubberValue"
+                :min="0"
+                :max="effectiveDuration"
+                :step="0.5"
+                size="xs"
+                :ui="{
+                  track: 'bg-white/20',
+                  range: 'bg-orange-400',
+                  thumb: 'size-3 bg-white ring-2 ring-orange-400',
+                }"
+                color="primary"
+                aria-label="Seek track (Now Playing)"
+              />
               <div class="flex justify-between text-xs text-stone-400 tabular-nums">
                 <span>{{ formatTime(audio.currentTime.value) }}</span>
                 <span>{{ formatTime(effectiveDuration) }}</span>
@@ -250,7 +299,21 @@ const coverUrl = computed(() => {
                 aria-label="Toggle mute"
                 @click="audio.toggleMute()"
               />
-              <USlider v-model="volumeValue" :min="0" :max="100" :step="1" color="neutral" class="flex-1" />
+              <USlider
+                v-model="volumeValue"
+                :min="0"
+                :max="100"
+                :step="1"
+                size="xs"
+                :ui="{
+                  track: 'bg-white/20',
+                  range: 'bg-stone-200',
+                  thumb: 'size-3 bg-white ring-2 ring-stone-300',
+                }"
+                color="neutral"
+                aria-label="Volume (Now Playing)"
+                class="flex-1"
+              />
             </div>
 
             <p v-if="audio.audioError.value" class="text-xs text-red-300 text-center">
@@ -261,24 +324,26 @@ const coverUrl = computed(() => {
 
         <!-- Right column: Lyrics / Queue -->
         <div
-          class="lg:col-span-7 flex flex-col min-h-0"
+          class="lg:col-span-7 flex flex-col min-h-0 h-full overflow-hidden"
           :class="mobileTab !== 'cover' ? 'flex' : 'hidden lg:flex'"
         >
           <div class="hidden lg:flex items-center gap-2 pb-2 shrink-0">
             <UButton
               size="sm"
-              :color="desktopPanel === 'lyrics' ? 'primary' : 'neutral'"
-              :variant="desktopPanel === 'lyrics' ? 'soft' : 'ghost'"
+              color="neutral"
+              variant="ghost"
               class="rounded-full"
+              :class="desktopPanel === 'lyrics' ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/25' : 'text-stone-300 hover:text-white hover:bg-white/10'"
               @click="desktopPanel = 'lyrics'"
             >
               Lyrics
             </UButton>
             <UButton
               size="sm"
-              :color="desktopPanel === 'queue' ? 'primary' : 'neutral'"
-              :variant="desktopPanel === 'queue' ? 'soft' : 'ghost'"
+              color="neutral"
+              variant="ghost"
               class="rounded-full"
+              :class="desktopPanel === 'queue' ? 'bg-orange-500/20 text-orange-300 hover:bg-orange-500/25' : 'text-stone-300 hover:text-white hover:bg-white/10'"
               @click="desktopPanel = 'queue'"
             >
               Queue ({{ audio.queue.value.length }})
@@ -286,13 +351,14 @@ const coverUrl = computed(() => {
           </div>
 
           <div
-            class="flex-1 min-h-0"
+            class="flex-1 min-h-0 h-full overflow-hidden"
             :class="[
               mobileTab === 'lyrics' ? 'block' : 'hidden',
               desktopPanel === 'lyrics' ? 'lg:block' : 'lg:hidden',
             ]"
           >
             <PlayerLyrics
+              ref="lyricsRef"
               :lyrics="audio.lyrics.value"
               :loading="audio.lyricsLoading.value"
               :current-time="audio.currentTime.value"
@@ -302,7 +368,7 @@ const coverUrl = computed(() => {
           </div>
 
           <div
-            class="flex-1 min-h-0 flex-col overflow-hidden"
+            class="flex-1 min-h-0 h-full flex-col overflow-hidden"
             :class="[
               mobileTab === 'queue' ? 'flex' : 'hidden',
               desktopPanel === 'queue' ? 'lg:flex' : 'lg:hidden',
@@ -310,7 +376,7 @@ const coverUrl = computed(() => {
           >
             <div class="flex items-center justify-between px-2 py-2 shrink-0">
               <span class="text-xs uppercase tracking-wider text-stone-400">
-                Up next · {{ audio.queue.value.length }} tracks
+                Up next · {{ audio.queue.value.length }} {{ audio.queue.value.length === 1 ? 'track' : 'tracks' }}
               </span>
               <UButton
                 v-if="audio.queue.value.length > 0"
@@ -386,8 +452,21 @@ const coverUrl = computed(() => {
 
       <!-- Mobile bottom transport controls -->
       <div class="relative z-10 lg:hidden shrink-0 border-t border-white/10 px-4 py-3 space-y-2 bg-stone-950/70 backdrop-blur-md">
-        <div class="space-y-1">
-          <USlider v-model="scrubberValue" :min="0" :max="effectiveDuration" :step="0.5" color="primary" />
+        <div class="space-y-2">
+          <USlider
+            v-model="scrubberValue"
+            :min="0"
+            :max="effectiveDuration"
+            :step="0.5"
+            size="xs"
+            :ui="{
+              track: 'bg-white/20',
+              range: 'bg-orange-400',
+              thumb: 'size-3 bg-white ring-2 ring-orange-400',
+            }"
+            color="primary"
+            aria-label="Seek track (Mobile player)"
+          />
           <div class="flex justify-between text-[11px] text-stone-400 tabular-nums">
             <span>{{ formatTime(audio.currentTime.value) }}</span>
             <span>{{ formatTime(effectiveDuration) }}</span>

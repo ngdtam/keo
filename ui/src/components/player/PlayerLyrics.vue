@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PlayerLyricsResponse } from '../../player/api'
 import { findActiveLineIndex, formatTime, parseLrc } from '../../player/lrc'
 
@@ -59,12 +59,23 @@ function prefersReducedMotion(): boolean {
 
 function scrollToActive(behavior: ScrollBehavior = 'smooth') {
   const container = containerRef.value
+  if (!container) return
   const idx = activeIndex.value
-  if (!container || idx < 0) return
+  if (idx < 0) {
+    ignoreScrollUntil = Date.now() + 700
+    container.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion() ? 'auto' : behavior,
+    })
+    return
+  }
   const targetEl = lineRefs.value[idx]
   if (!targetEl) return
+  const containerRect = container.getBoundingClientRect()
+  const targetRect = targetEl.getBoundingClientRect()
+  const currentOffset = targetRect.top - containerRect.top + container.scrollTop
   const anchor = container.clientHeight * 0.4
-  const targetTop = targetEl.offsetTop - anchor + targetEl.offsetHeight / 2
+  const targetTop = currentOffset - anchor + targetRect.height / 2
   ignoreScrollUntil = Date.now() + 700
   container.scrollTo({
     top: Math.max(0, targetTop),
@@ -79,17 +90,23 @@ function handleUserScroll() {
   browseTimer = setTimeout(() => {
     browsing.value = false
     if (isSynced.value) scrollToActive('smooth')
-  }, 4000)
+  }, 6000)
 }
 
-function resumeSync() {
+function resumeSync(behavior: ScrollBehavior = 'smooth') {
   browsing.value = false
   if (browseTimer) {
     clearTimeout(browseTimer)
     browseTimer = null
   }
-  scrollToActive('smooth')
+  scrollToActive(behavior)
 }
+
+function syncToActive(behavior: ScrollBehavior = 'auto') {
+  resumeSync(behavior)
+}
+
+defineExpose({ syncToActive })
 
 function lineStyle(index: number): Record<string, string> {
   if (!isSynced.value) return {}
@@ -106,7 +123,7 @@ function lineStyle(index: number): Record<string, string> {
       filter: 'blur(0px)',
     }
   }
-  const opacityStops = delta < 0 ? [1, 0.72, 0.42, 0.24] : [1, 0.8, 0.54, 0.32]
+  const opacityStops = delta < 0 ? [1, 0.52, 0.32, 0.18] : [1, 0.58, 0.38, 0.22]
   const blurStops = [0, 0, 0.35, 0.9]
   const clamped = Math.min(dist, 3)
   return {
@@ -147,13 +164,22 @@ watch(
     lineRefs.value = []
     browsing.value = false
     await nextTick()
-    if (containerRef.value) {
+    if (isSynced.value && activeIndex.value >= 0) {
+      scrollToActive('auto')
+    } else if (containerRef.value) {
       ignoreScrollUntil = Date.now() + 200
       containerRef.value.scrollTop = 0
     }
     startPassiveScroll()
   },
 )
+
+onMounted(async () => {
+  await nextTick()
+  if (isSynced.value && activeIndex.value >= 0) {
+    scrollToActive('auto')
+  }
+})
 
 watch(activeIndex, async (idx) => {
   if (!isSynced.value || idx < 0 || browsing.value) return
@@ -193,8 +219,8 @@ onBeforeUnmount(() => {
     <template v-else>
       <div
         ref="containerRef"
-        class="keo-lyrics-scroll flex-1 overflow-y-auto px-4 sm:px-6 py-[36vh] sm:py-[28vh] space-y-4 select-none"
-        :class="compact ? 'py-[18vh] sm:py-[18vh]' : ''"
+        class="keo-lyrics-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 space-y-4 select-none"
+        :class="compact ? 'py-[18vh] sm:py-[18vh]' : 'py-[36vh] sm:py-[28vh]'"
         data-testid="lyrics-container"
         @scroll.passive="handleUserScroll"
         @wheel.passive="handleUserScroll"
@@ -206,9 +232,11 @@ onBeforeUnmount(() => {
             :key="`${idx}-${line.time}`"
             :ref="(el) => setLineRef(el, idx)"
             type="button"
-            class="keo-lyric-line group block w-full text-start rounded-lg px-3 py-2 cursor-pointer transition-all duration-300 ease-out hover:!opacity-100 hover:!blur-none hover:bg-white/8 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            class="keo-lyric-line group block w-full text-start rounded-xl px-3.5 py-2.5 cursor-pointer transition-all duration-300 ease-out hover:!opacity-100 hover:!blur-none hover:bg-white/8 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             :class="[
-              idx === activeIndex ? 'text-orange-300 font-semibold' : 'text-stone-100 font-medium',
+              idx === activeIndex
+                ? 'text-white font-bold bg-white/12 ring-1 ring-inset ring-orange-400/50 shadow-sm [text-shadow:0_1px_12px_rgba(0,0,0,0.7)]'
+                : 'text-stone-200 font-medium',
               compact ? 'text-lg sm:text-xl leading-snug' : 'text-2xl sm:text-3xl leading-snug',
             ]"
             :style="lineStyle(idx)"
@@ -253,7 +281,7 @@ onBeforeUnmount(() => {
       >
         <div
           v-if="isSynced && browsing"
-          class="absolute bottom-4 left-1/2 -translate-x-1/2 z-10"
+          class="absolute bottom-4 left-1/2 -translate-x-1/2 z-20"
         >
           <UButton
             size="sm"
@@ -261,7 +289,8 @@ onBeforeUnmount(() => {
             variant="solid"
             icon="i-material-symbols:my-location-rounded"
             class="rounded-full shadow-lg"
-            @click="resumeSync"
+            data-testid="lyrics-sync-btn"
+            @click="resumeSync('smooth')"
           >
             Sync to active
           </UButton>

@@ -4,6 +4,7 @@ import { playerGet, playerPost, type PlayerLyricsResponse, type PlayerTrack } fr
 export type RepeatMode = 'off' | 'all' | 'one'
 
 const VOLUME_STORAGE_KEY = 'keo_player_volume'
+const DEFAULT_VOLUME = 0.8
 
 const queue = ref<PlayerTrack[]>([])
 const currentIndex = ref(-1)
@@ -38,10 +39,12 @@ function newPlaySessionId(): string {
 }
 
 function readSavedVolume(): number {
-  if (typeof window === 'undefined') return 0.9
-  const raw = Number(localStorage.getItem(VOLUME_STORAGE_KEY))
+  if (typeof window === 'undefined') return DEFAULT_VOLUME
+  const stored = localStorage.getItem(VOLUME_STORAGE_KEY)
+  if (stored === null || stored.trim() === '') return DEFAULT_VOLUME
+  const raw = Number(stored)
   if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw
-  return 0.9
+  return DEFAULT_VOLUME
 }
 
 const currentTrack = computed<PlayerTrack | null>(() => {
@@ -264,6 +267,10 @@ function loadCurrentTrack(autoplay = true) {
         audioError.value = 'Tap Play to start audio.'
       }
     })
+  } else {
+    isPlaying.value = false
+    loading.value = false
+    el.pause()
   }
 }
 
@@ -309,6 +316,7 @@ function pause() {
 
 function next(fromEnded = false) {
   if (queue.value.length === 0) return
+  const shouldPlay = fromEnded || isPlaying.value
   flushHistory(fromEnded)
   if (shuffle.value && queue.value.length > 1) {
     let pick = currentIndex.value
@@ -316,17 +324,17 @@ function next(fromEnded = false) {
       pick = Math.floor(Math.random() * queue.value.length)
     }
     currentIndex.value = pick
-    loadCurrentTrack(true)
+    loadCurrentTrack(shouldPlay)
     return
   }
   if (currentIndex.value + 1 < queue.value.length) {
     currentIndex.value += 1
-    loadCurrentTrack(true)
+    loadCurrentTrack(shouldPlay)
     return
   }
   if (repeat.value === 'all' || !fromEnded) {
     currentIndex.value = 0
-    loadCurrentTrack(repeat.value === 'all' || !fromEnded)
+    loadCurrentTrack(fromEnded ? repeat.value === 'all' : shouldPlay)
     return
   }
   isPlaying.value = false
@@ -338,13 +346,14 @@ function prev() {
     seek(0)
     return
   }
+  const shouldPlay = isPlaying.value
   flushHistory(false)
   if (currentIndex.value > 0) {
     currentIndex.value -= 1
   } else {
     currentIndex.value = queue.value.length - 1
   }
-  loadCurrentTrack(true)
+  loadCurrentTrack(shouldPlay)
 }
 
 function seek(seconds: number) {
@@ -369,6 +378,12 @@ function setVolume(val: number) {
 
 function toggleMute() {
   muted.value = !muted.value
+  if (!muted.value && volume.value === 0) {
+    volume.value = DEFAULT_VOLUME
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(DEFAULT_VOLUME))
+    }
+  }
   if (audioEl) audioEl.volume = muted.value ? 0 : volume.value
 }
 
