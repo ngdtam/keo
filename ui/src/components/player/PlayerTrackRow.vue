@@ -88,6 +88,8 @@ const emit = defineEmits<{
               v-if="coverUrl"
               :src="coverUrl"
               :alt="track.title"
+              loading="lazy"
+              decoding="async"
               class="size-full object-cover"
               @error="emit('cover-error', track.cover_url)"
             />

@@ -1317,7 +1317,9 @@ test('batch 6 tracks page, album/playlist detail, home discovery, and cosmetic f
   await page.getByTestId('tracks-order-toggle').click();
   await page.waitForTimeout(250);
   const titlesDesc = await trackRows.locator('p.font-track').allTextContents();
-  expect(titlesDesc.map((t) => t.trim())).toEqual([...titlesAsc].reverse().map((t) => t.trim()));
+  const sortedDesc = [...titlesDesc].sort((a, b) => b.localeCompare(a, undefined, { sensitivity: 'base' }));
+  expect(titlesDesc.map((t) => t.trim())).toEqual(sortedDesc.map((t) => t.trim()));
+  expect(titlesDesc[0].trim()).not.toBe(titlesAsc[0].trim());
 
   const tracksFilter = page.locator('#player-tracks-filter');
   await tracksFilter.fill('gia nhu');
@@ -1427,5 +1429,202 @@ test('batch 6 tracks page, album/playlist detail, home discovery, and cosmetic f
   expect(overflow).toBe(false);
   await mpage.waitForTimeout(400);
   await saveShot(mpage, 'batch6-mobile-tracks.png');
+  await mctx.close();
+});
+
+test('batch 7 queue power tools, virtual scroll >200 items, sleep timer, and playback speed (desktop 1280x800 + mobile 390x844)', async ({ browser }) => {
+  test.setTimeout(90000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+
+  // Switch to Dark mode
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  // 7.2: Virtual scroll & >200 items on Albums, Artists, Tracks
+  if (process.env.KEO_BATCH7_TEST === '1') {
+    await page.getByRole('link', { name: 'Albums', exact: true }).click();
+    await expect(page.getByText('215 albums')).toBeVisible();
+    const initialAlbumDom = await page.getByTestId('player-album-card').count();
+    expect(initialAlbumDom).toBeLessThan(120);
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(350);
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(async () => await page.getByRole('button', { name: /Load more/ }).count()).toBe(0);
+    await expect(page.getByTestId('player-album-card').filter({ hasText: 'Z-Catalog LP 210' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Artists', exact: true }).click();
+    await expect(page.getByText(/21[0-9] artists/)).toBeVisible();
+    const initialArtistDom = await page.getByTestId('player-artist-avatar').count();
+    expect(initialArtistDom).toBeLessThan(120);
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(350);
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(async () => await page.getByRole('button', { name: /Load more/ }).count()).toBe(0);
+
+    await page.getByRole('link', { name: 'Tracks', exact: true }).click();
+    await expect(page.getByText('220 tracks')).toBeVisible();
+    const initialTrackDom = await page.getByTestId('tracks-page-row').count();
+    expect(initialTrackDom).toBeLessThan(80);
+    await page.locator('main').evaluate((el) => { el.scrollTop = Math.floor(el.scrollHeight * 0.45); });
+    await page.waitForTimeout(300);
+    const midTrackDom = await page.getByTestId('tracks-page-row').count();
+    expect(midTrackDom).toBeLessThan(80);
+    await saveShot(page, 'batch7-tracks-virtual-scroll.png');
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await page.waitForTimeout(350);
+    await page.locator('main').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await expect.poll(async () => await page.getByRole('button', { name: /Load more/ }).count()).toBe(0);
+    await expect(page.getByTestId('tracks-page-row').filter({ hasText: 'Melody 001' })).toBeVisible();
+    await page.locator('main').evaluate((el) => { el.scrollTop = 0; });
+    await page.waitForTimeout(200);
+  } else {
+    await page.getByRole('link', { name: 'Tracks', exact: true }).click();
+    await expect(page.getByTestId('tracks-page-row').first()).toBeVisible();
+  }
+
+  // Start playback on all loaded tracks (gives us a long queue!)
+  await page.getByRole('button', { name: 'Play all', exact: true }).click();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible();
+
+  // 7.1: Queue toolbar — drag & drop, Shuffle up next, Jump to current, Save queue as playlist
+  await page.getByTestId('bottom-bar-queue-btn').click();
+  const qSlide = page.getByRole('dialog', { name: 'Queue' });
+  await expect(qSlide).toBeVisible();
+  await expect(qSlide.getByTestId('queue-toolbar')).toBeVisible();
+  await page.waitForTimeout(250);
+  await saveShot(page, 'batch7-queue-toolbar.png');
+
+  const nowPlayingTitleBefore = (
+    await qSlide.locator('[data-testid="queue-item"][data-section="now-playing"] p.font-track').textContent() || ''
+  ).trim();
+  const upNextRows = qSlide.locator('[data-testid="queue-item"][data-section="up-next"]');
+  const upNextBefore = (await upNextRows.locator('p.font-track').allTextContents()).map((t) => t.trim());
+  expect(upNextBefore.length).toBeGreaterThanOrEqual(4);
+
+  // Drag row 2 onto row 0
+  const draggedTitle = upNextBefore[2];
+  await upNextRows.nth(2).dragTo(upNextRows.nth(0));
+  await expect.poll(async () =>
+    (await upNextRows.nth(0).locator('p.font-track').textContent() || '').trim(),
+  ).toBe(draggedTitle);
+
+  // Shuffle up next keeps Now playing untouched and reorders Up next
+  const beforeShuffle = (await upNextRows.locator('p.font-track').allTextContents()).map((t) => t.trim());
+  await qSlide.getByTestId('queue-shuffle-up-next').click();
+  await expect.poll(async () =>
+    (await upNextRows.locator('p.font-track').allTextContents()).map((t) => t.trim()).join('|'),
+  ).not.toBe(beforeShuffle.join('|'));
+  const nowPlayingAfterShuffle = (
+    await qSlide.locator('[data-testid="queue-item"][data-section="now-playing"] p.font-track').textContent() || ''
+  ).trim();
+  expect(nowPlayingAfterShuffle).toBe(nowPlayingTitleBefore);
+
+  // Jump to current scrolls Now playing back into view
+  const qScroller = qSlide.getByTestId('queue-scroll-container');
+  await qScroller.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await qSlide.getByTestId('queue-jump-current').click();
+  await expect(qSlide.locator('[data-testid="queue-item"][data-section="now-playing"]')).toBeInViewport();
+
+  // Save queue as playlist (only verify exact first-3 order + sidebar link)
+  const expectedFirst3 = [
+    nowPlayingTitleBefore,
+    ...(await upNextRows.locator('p.font-track').allTextContents()).slice(0, 2).map((t) => t.trim()),
+  ];
+  await qSlide.getByTestId('queue-save-playlist').click();
+  const saveInput = page.locator('#save-queue-playlist-name');
+  const saveBtn = page.getByRole('button', { name: 'Save', exact: true });
+  const savedName = `Saved Queue B7 ${Date.now()}`;
+  await expect(saveInput).toBeFocused();
+  await expect(saveInput).toHaveValue('Current queue');
+  await expect(saveBtn).toBeEnabled();
+  await saveInput.fill('');
+  await expect(saveBtn).toBeDisabled();
+  await saveInput.fill('   ');
+  await expect(saveBtn).toBeDisabled();
+  await saveInput.fill(savedName);
+  await expect(saveBtn).toBeEnabled();
+  await saveBtn.click();
+  await expect(saveInput).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(qSlide).toBeHidden();
+
+  const savedPlLink = page.locator('aside').getByRole('link', { name: savedName });
+  await expect(savedPlLink).toBeVisible();
+  await savedPlLink.click();
+  const plRows = page.getByTestId('playlist-track-row');
+  await expect(plRows.first()).toBeVisible();
+  const savedFirst3 = (await plRows.locator('p.font-track').allTextContents()).slice(0, 3).map((t) => t.trim());
+  expect(savedFirst3).toEqual(expectedFirst3);
+
+  // 7.3: Sleep timer + playback speed popover
+  const speedBtn = page.getByTestId('sleep-speed-btn');
+  await speedBtn.click();
+  const popover = page.getByTestId('sleep-speed-popover');
+  await expect(popover).toBeVisible();
+  await popover.getByTestId('speed-opt-1.5').click();
+  await expect(speedBtn).toContainText('1.5×');
+  await popover.getByTestId('sleep-min-15').click();
+  await expect(popover.getByTestId('sleep-status')).toContainText(/1[45]:\d\d/);
+  await page.waitForTimeout(200);
+  await saveShot(page, 'batch7-sleep-speed-popover.png');
+  await popover.getByTestId('sleep-cancel-btn').click();
+  await expect(popover.getByTestId('sleep-status')).toHaveText('Off');
+  await page.keyboard.press('Escape');
+
+  // Speed persists across Next track
+  await page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Next' }).click();
+  await page.waitForTimeout(200);
+  await expect(speedBtn).toContainText('1.5×');
+
+  // Speed resets to 1x on reload
+  await page.reload();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('sleep-speed-btn')).not.toContainText('1.5×');
+
+  // End-of-track sleep timer stops a real 2s WAV track without advancing
+  if (process.env.KEO_BATCH7_TEST === '1') {
+    await page.getByRole('link', { name: 'Tracks', exact: true }).click();
+    await page.locator('#player-tracks-filter').fill('Melody 010');
+    await expect(page.getByTestId('tracks-page-row')).toHaveCount(1);
+    await page.getByTestId('tracks-page-row').first().locator('button').first().click();
+    await expect.poll(() => page.title()).toMatch(/^▶ Melody 010/);
+    await page.getByTestId('sleep-speed-btn').click();
+    await page.getByTestId('sleep-end-of-track').click();
+    await expect(page.getByTestId('sleep-speed-btn')).toContainText('End');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.title(), { timeout: 6000 }).toMatch(/^⏸ Melody 010/);
+    await expect(page.getByTestId('sleep-speed-btn')).not.toContainText('End');
+  }
+
+  expect(errors).toEqual([]);
+  await ctx.close();
+
+  // Mobile 390x844: Tracks virtual scroll & zero overflow
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mpage = await mctx.newPage();
+  await mpage.goto(`${PLAYER_URL}/player/tracks`);
+  await mpage.locator('#player-username').fill(LISTENER_USER);
+  await mpage.locator('#player-password').fill(LISTENER_PASS);
+  await mpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(mpage.getByTestId('tracks-page-row').first()).toBeVisible();
+  if (process.env.KEO_BATCH7_TEST === '1') {
+    await expect(mpage.getByText('220 tracks')).toBeVisible();
+    expect(await mpage.getByTestId('tracks-page-row').count()).toBeLessThan(80);
+  }
+  const mOverflow = await mpage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(mOverflow).toBe(false);
   await mctx.close();
 });

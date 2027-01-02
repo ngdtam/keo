@@ -59,6 +59,8 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
           v-if="coverUrl"
           :src="coverUrl"
           :alt="album.album"
+          loading="lazy"
+          decoding="async"
           class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
           @error="emit('cover-error', album.cover_url)"
         />

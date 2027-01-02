@@ -356,7 +356,7 @@ def player_tracks(
     sort: str = Query(default="recent"),
     order: str = Query(default=""),
     q: str = Query(default=""),
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     user: PlayerUser = Depends(require_listener),
 ):

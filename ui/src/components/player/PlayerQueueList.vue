@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { usePlayerAudio } from '../../composables/usePlayerAudio'
 import { formatTime } from '../../player/lrc'
-import type { PlayerTrack } from '../../player/api'
+import { playerPost, type PlayerPlaylist, type PlayerTrack } from '../../player/api'
 
 withDefaults(
   defineProps<{
@@ -13,12 +13,24 @@ withDefaults(
   },
 )
 
+const emit = defineEmits<{
+  'playlist-saved': []
+}>()
+
 interface IndexedQueueItem {
   item: PlayerTrack
   idx: number
 }
 
 const audio = usePlayerAudio()
+const toast = useToast()
+
+const scrollRef = ref<HTMLElement | null>(null)
+const dragFromIdx = ref<number | null>(null)
+const dragOverIdx = ref<number | null>(null)
+const saveModalOpen = ref(false)
+const savePlaylistName = ref('')
+const savingPlaylist = ref(false)
 
 const playedItems = computed<IndexedQueueItem[]>(() => {
   const cur = audio.currentIndex.value
@@ -37,11 +49,106 @@ const upNextItems = computed<IndexedQueueItem[]>(() => {
   const start = cur >= 0 ? cur + 1 : 0
   return audio.queue.value.slice(start).map((item, offset) => ({ item, idx: start + offset }))
 })
+
+function jumpToCurrent() {
+  const container = scrollRef.value
+  if (!container) return
+  const target = container.querySelector('[data-section="now-playing"]')
+  if (!(target instanceof HTMLElement)) return
+  const reduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' })
+}
+
+function handleShuffleUpNext() {
+  if (upNextItems.value.length < 2) return
+  audio.shuffleUpNext()
+  toast.add({ title: 'Shuffled upcoming tracks', color: 'success' })
+}
+
+function openSaveQueueModal() {
+  if (!audio.queue.value.length) return
+  savePlaylistName.value = 'Current queue'
+  saveModalOpen.value = true
+}
+
+watch(saveModalOpen, (open) => {
+  if (open) {
+    void nextTick(() => {
+      const el = document.getElementById('save-queue-playlist-name')
+      if (el instanceof HTMLInputElement) {
+        el.focus()
+        el.select()
+      }
+    })
+  }
+})
+
+async function submitSaveQueueAsPlaylist() {
+  const name = savePlaylistName.value.trim()
+  if (!name || !audio.queue.value.length || savingPlaylist.value) return
+  savingPlaylist.value = true
+  try {
+    const res = await playerPost<{ playlist: PlayerPlaylist }>('/api/player/playlists', { name })
+    const uuids = audio.queue.value.map((t) => t.track_uuid)
+    await playerPost(`/api/player/playlists/${res.playlist.id}/items`, { track_uuids: uuids })
+    saveModalOpen.value = false
+    savePlaylistName.value = ''
+    emit('playlist-saved')
+    toast.add({
+      title: `Saved ${uuids.length} ${uuids.length === 1 ? 'track' : 'tracks'} to "${res.playlist.name}"`,
+      color: 'success',
+    })
+  } catch (err) {
+    toast.add({
+      title: err instanceof Error ? err.message : 'Could not save queue as playlist',
+      color: 'error',
+    })
+  } finally {
+    savingPlaylist.value = false
+  }
+}
+
+function onDragStart(idx: number, e: DragEvent) {
+  dragFromIdx.value = idx
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(idx))
+  }
+}
+
+function onDragOver(idx: number) {
+  if (dragFromIdx.value === null || dragFromIdx.value === idx) return
+  dragOverIdx.value = idx
+}
+
+function onDragLeave(idx: number) {
+  if (dragOverIdx.value === idx) dragOverIdx.value = null
+}
+
+function onDrop(idx: number, e: DragEvent) {
+  const raw = e.dataTransfer?.getData('text/plain')
+  const parsed = raw !== undefined && raw !== '' ? Number(raw) : dragFromIdx.value
+  const from = parsed !== null && Number.isInteger(parsed) ? parsed : null
+  dragFromIdx.value = null
+  dragOverIdx.value = null
+  if (from === null || from === idx) return
+  const cur = audio.currentIndex.value
+  const minUpNext = cur >= 0 ? cur + 1 : 0
+  if (from < minUpNext || idx < minUpNext) return
+  audio.moveQueueItem(from, idx)
+}
+
+function onDragEnd() {
+  dragFromIdx.value = null
+  dragOverIdx.value = null
+}
 </script>
 
 <template>
   <div class="flex flex-1 min-h-0 flex-col overflow-hidden" data-testid="player-queue-list">
-    <div class="flex items-center justify-between px-2 py-2 shrink-0">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-2 py-2 shrink-0" data-testid="queue-toolbar">
       <span
         class="text-xs uppercase tracking-wider tabular-nums"
         :class="tone === 'dark' ? 'text-stone-400' : 'text-muted'"
@@ -49,16 +156,55 @@ const upNextItems = computed<IndexedQueueItem[]>(() => {
       >
         Up next · {{ upNextItems.length }} {{ upNextItems.length === 1 ? 'track' : 'tracks' }}
       </span>
-      <UButton
-        v-if="audio.queue.value.length > 0"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        :class="tone === 'dark' ? 'text-stone-300 hover:bg-white/10' : ''"
-        @click="audio.clearQueue()"
-      >
-        Clear
-      </UButton>
+      <div v-if="audio.queue.value.length > 0" class="flex items-center gap-0.5">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-material-symbols:my-location-rounded"
+          aria-label="Jump to current"
+          title="Jump to current track"
+          data-testid="queue-jump-current"
+          :disabled="!nowPlayingItem"
+          class="min-h-8 min-w-8 justify-center"
+          :class="tone === 'dark' ? 'text-stone-300 hover:bg-white/10' : ''"
+          @click="jumpToCurrent"
+        />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-material-symbols:shuffle-rounded"
+          aria-label="Shuffle up next"
+          title="Shuffle up next"
+          data-testid="queue-shuffle-up-next"
+          :disabled="upNextItems.length < 2"
+          class="min-h-8 min-w-8 justify-center"
+          :class="tone === 'dark' ? 'text-stone-300 hover:bg-white/10' : ''"
+          @click="handleShuffleUpNext"
+        />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-material-symbols:playlist-add-rounded"
+          aria-label="Save queue as playlist"
+          title="Save queue as playlist"
+          data-testid="queue-save-playlist"
+          class="min-h-8 min-w-8 justify-center"
+          :class="tone === 'dark' ? 'text-stone-300 hover:bg-white/10' : ''"
+          @click="openSaveQueueModal"
+        />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :class="tone === 'dark' ? 'text-stone-300 hover:bg-white/10' : ''"
+          @click="audio.clearQueue()"
+        >
+          Clear
+        </UButton>
+      </div>
     </div>
 
     <div
@@ -70,7 +216,7 @@ const upNextItems = computed<IndexedQueueItem[]>(() => {
       <p class="text-sm">Your queue is empty.</p>
     </div>
 
-    <div v-else class="flex-1 overflow-y-auto space-y-4 pb-2">
+    <div ref="scrollRef" v-else class="flex-1 overflow-y-auto space-y-4 pb-2" data-testid="queue-scroll-container">
       <!-- Played -->
       <section v-if="playedItems.length > 0" class="space-y-1">
         <p
@@ -233,12 +379,33 @@ const upNextItems = computed<IndexedQueueItem[]>(() => {
           <div
             v-for="{ item, idx } in upNextItems"
             :key="`${item.track_uuid}-${idx}`"
-            class="flex items-center gap-3 px-2 py-2.5 rounded-lg transition-colors"
-            :class="tone === 'dark' ? 'hover:bg-white/5' : 'hover:bg-elevated/60'"
+            draggable="true"
+            :data-queue-idx="idx"
+            class="flex items-center gap-2 px-2 py-2.5 rounded-lg transition-colors"
+            :class="[
+              tone === 'dark' ? 'hover:bg-white/5' : 'hover:bg-elevated/60',
+              dragOverIdx === idx
+                ? tone === 'dark'
+                  ? 'ring-1 ring-orange-400/60 bg-orange-500/15'
+                  : 'ring-1 ring-primary bg-primary/10'
+                : '',
+              dragFromIdx === idx ? 'opacity-50' : '',
+            ]"
             data-testid="queue-item"
             data-section="up-next"
             data-active="false"
+            @dragstart="onDragStart(idx, $event)"
+            @dragover.prevent="onDragOver(idx)"
+            @dragleave="onDragLeave(idx)"
+            @drop.prevent="onDrop(idx, $event)"
+            @dragend="onDragEnd"
           >
+            <UIcon
+              name="i-material-symbols:drag-indicator"
+              class="size-4 shrink-0 cursor-grab opacity-40 hover:opacity-80"
+              :class="tone === 'dark' ? 'text-stone-300' : 'text-muted'"
+              aria-hidden="true"
+            />
             <button
               type="button"
               class="flex-1 min-w-0 text-start cursor-pointer"
@@ -298,5 +465,41 @@ const upNextItems = computed<IndexedQueueItem[]>(() => {
         </p>
       </section>
     </div>
+
+    <UModal
+      v-model:open="saveModalOpen"
+      title="Save queue as playlist"
+      :ui="{ overlay: 'z-[60]', content: 'z-[60]' }"
+    >
+      <template #body>
+        <form class="space-y-4" @submit.prevent="submitSaveQueueAsPlaylist">
+          <UFormField label="Playlist name" name="save-queue-playlist-name">
+            <UInput
+              id="save-queue-playlist-name"
+              v-model="savePlaylistName"
+              name="save-queue-playlist-name"
+              placeholder="Current queue"
+              autofocus
+              class="w-full"
+            />
+          </UFormField>
+          <p class="text-xs text-muted tabular-nums">
+            Saves {{ audio.queue.value.length }} {{ audio.queue.value.length === 1 ? 'track' : 'tracks' }} in current queue order.
+          </p>
+          <div class="flex justify-end gap-2">
+            <UButton color="neutral" variant="ghost" @click="saveModalOpen = false">Cancel</UButton>
+            <UButton
+              type="submit"
+              color="primary"
+              variant="solid"
+              :loading="savingPlaylist"
+              :disabled="!savePlaylistName.trim()"
+            >
+              Save
+            </UButton>
+          </div>
+        </form>
+      </template>
+    </UModal>
   </div>
 </template>

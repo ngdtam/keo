@@ -70,10 +70,14 @@ const homeRandomAlbums = ref<PlayerAlbum[]>([])
 const homeTopTracks = ref<PlayerTrack[]>([])
 const refreshingAlbums = ref(false)
 const albums = ref<PlayerAlbum[]>([])
+const albumsTotal = ref(0)
+const albumsLoadingMore = ref(false)
 const activeAlbum = ref<PlayerAlbum | null>(null)
 const activeAlbumTracks = ref<PlayerTrack[]>([])
 const albumTrackFilter = ref('')
 const artists = ref<PlayerArtist[]>([])
+const artistsTotal = ref(0)
+const artistsLoadingMore = ref(false)
 const activeArtist = ref<PlayerArtist | null>(null)
 const activeArtistAlbums = ref<PlayerAlbum[]>([])
 const activeArtistTracks = ref<PlayerTrack[]>([])
@@ -83,7 +87,13 @@ const tracksSort = ref<'recent' | 'title' | 'artist'>('recent')
 const tracksOrder = ref<'asc' | 'desc'>('desc')
 const tracksFilter = ref('')
 const tracksLoadingMore = ref(false)
-const TRACKS_PAGE_SIZE = 100
+const CATALOG_PAGE_SIZE = 200
+const virtualListRef = ref<HTMLElement | null>(null)
+const vViewportH = ref(800)
+const vContainerWidth = ref(1000)
+const vContainerTop = ref(0)
+const speedOptions = [0.75, 1, 1.25, 1.5, 2]
+const sleepMinuteOptions = [15, 30, 45, 60]
 const searchQuery = ref('')
 const searchResults = ref<PlayerSearchResponse | null>(null)
 const searchTab = ref<'all' | 'artists' | 'albums' | 'tracks'>('all')
@@ -155,6 +165,12 @@ let searchSeq = 0
 let tracksFilterTimer: ReturnType<typeof setTimeout> | null = null
 let tracksAbort: AbortController | null = null
 let tracksSeq = 0
+let albumsAbort: AbortController | null = null
+let albumsSeq = 0
+let artistsAbort: AbortController | null = null
+let artistsSeq = 0
+let virtualRafId = 0
+let boundMainEl: HTMLElement | null = null
 
 const currentView = computed<PlayerView>(() => {
   const v = route.meta.view
@@ -576,6 +592,83 @@ async function handleLogin() {
   }
 }
 
+const virtualGridCols = computed(() => Math.max(1, Math.floor((vContainerWidth.value + 16) / (160 + 16))))
+
+const virtualCardW = computed(() => {
+  const cols = virtualGridCols.value
+  return Math.max(160, (vContainerWidth.value - (cols - 1) * 16) / cols)
+})
+
+function playerVirtualWindow(total: number, cols: number, rowHeight: number) {
+  if (total <= 80) {
+    return { start: 0, end: total, padTop: 0, padBottom: 0 }
+  }
+  const safeCols = Math.max(1, cols)
+  const totalRows = Math.ceil(total / safeCols)
+  const scrolledInto = Math.max(0, -vContainerTop.value)
+  const overscan = 4
+  const startRow = Math.max(0, Math.floor(scrolledInto / rowHeight) - overscan)
+  const visibleRows = Math.ceil(vViewportH.value / rowHeight) + overscan * 2
+  const endRow = Math.min(totalRows, startRow + visibleRows)
+  return {
+    start: startRow * safeCols,
+    end: Math.min(total, endRow * safeCols),
+    padTop: startRow * rowHeight,
+    padBottom: Math.max(0, (totalRows - endRow) * rowHeight),
+  }
+}
+
+const albumsWindow = computed(() =>
+  playerVirtualWindow(albums.value.length, virtualGridCols.value, Math.ceil(virtualCardW.value + 86)),
+)
+const visibleAlbums = computed(() => albums.value.slice(albumsWindow.value.start, albumsWindow.value.end))
+
+const artistsWindow = computed(() =>
+  playerVirtualWindow(artists.value.length, virtualGridCols.value, Math.ceil(virtualCardW.value + 68)),
+)
+const visibleArtists = computed(() => artists.value.slice(artistsWindow.value.start, artistsWindow.value.end))
+
+const tracksWindow = computed(() => playerVirtualWindow(tracksList.value.length, 1, 61))
+const visibleTracks = computed(() => tracksList.value.slice(tracksWindow.value.start, tracksWindow.value.end))
+
+const sleepButtonLabel = computed(() => {
+  if (audio.sleepTimerMode.value === 'end-of-track') return 'End'
+  if (audio.sleepTimerMode.value === 'countdown') return formatTime(audio.sleepTimerRemainingSec.value)
+  if (audio.playbackRate.value !== 1) return `${audio.playbackRate.value}×`
+  return ''
+})
+
+function measurePlayerVirtual() {
+  const scroller = mainRef.value
+  if (!scroller) return
+  vViewportH.value = scroller.clientHeight || 800
+  const el = virtualListRef.value
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const targetTop = scroller.getBoundingClientRect().top
+    vContainerWidth.value = rect.width || scroller.clientWidth || 1000
+    vContainerTop.value = rect.top - targetTop
+  }
+  const nearBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 600
+  if (nearBottom && !viewLoading.value && user.value) {
+    if (currentView.value === 'albums' && albums.value.length < albumsTotal.value && !albumsLoadingMore.value) {
+      void loadAlbums(false)
+    } else if (currentView.value === 'artists' && artists.value.length < artistsTotal.value && !artistsLoadingMore.value) {
+      void loadArtists(false)
+    } else if (currentView.value === 'tracks' && tracksList.value.length < tracksTotal.value && !tracksLoadingMore.value) {
+      void loadTracks(false)
+    }
+  }
+}
+
+function scheduleMeasureVirtual() {
+  if (virtualRafId) return
+  virtualRafId = window.requestAnimationFrame(() => {
+    virtualRafId = 0
+    measurePlayerVirtual()
+  })
+}
+
 async function handleLogout() {
   try {
     await playerPost('/api/player/auth/logout')
@@ -588,6 +681,10 @@ async function handleLogout() {
   homeData.value = null
   homeRandomAlbums.value = []
   homeTopTracks.value = []
+  albums.value = []
+  albumsTotal.value = 0
+  artists.value = []
+  artistsTotal.value = 0
   tracksList.value = []
   tracksTotal.value = 0
 }
@@ -625,7 +722,74 @@ async function loadHistory() {
   }
 }
 
+async function loadAlbums(reset = true) {
+  if (!reset && albumsLoadingMore.value) return
+  const seq = ++albumsSeq
+  albumsAbort?.abort()
+  const controller = new AbortController()
+  albumsAbort = controller
+  if (!reset) albumsLoadingMore.value = true
+  const offset = reset ? 0 : albums.value.length
+  try {
+    const res = await playerGet<{ albums: PlayerAlbum[]; total: number }>(
+      `/api/player/albums?sort=${encodeURIComponent(albumSort.value)}&limit=${CATALOG_PAGE_SIZE}&offset=${offset}`,
+      controller.signal,
+    )
+    if (seq !== albumsSeq || controller.signal.aborted) return
+    albums.value = reset ? res.albums : [...albums.value, ...res.albums]
+    albumsTotal.value = res.total
+    void nextTick(measurePlayerVirtual)
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    if (err instanceof PlayerAuthError) {
+      user.value = null
+      audio.resetAudio()
+      return
+    }
+    if (seq === albumsSeq) {
+      if (reset) viewError.value = err instanceof Error ? err.message : 'Failed to load albums'
+      else showError(err, 'Failed to load more albums')
+    }
+  } finally {
+    if (!reset && seq === albumsSeq) albumsLoadingMore.value = false
+  }
+}
+
+async function loadArtists(reset = true) {
+  if (!reset && artistsLoadingMore.value) return
+  const seq = ++artistsSeq
+  artistsAbort?.abort()
+  const controller = new AbortController()
+  artistsAbort = controller
+  if (!reset) artistsLoadingMore.value = true
+  const offset = reset ? 0 : artists.value.length
+  try {
+    const res = await playerGet<{ artists: PlayerArtist[]; total: number }>(
+      `/api/player/artists?limit=${CATALOG_PAGE_SIZE}&offset=${offset}`,
+      controller.signal,
+    )
+    if (seq !== artistsSeq || controller.signal.aborted) return
+    artists.value = reset ? res.artists : [...artists.value, ...res.artists]
+    artistsTotal.value = res.total
+    void nextTick(measurePlayerVirtual)
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    if (err instanceof PlayerAuthError) {
+      user.value = null
+      audio.resetAudio()
+      return
+    }
+    if (seq === artistsSeq) {
+      if (reset) viewError.value = err instanceof Error ? err.message : 'Failed to load artists'
+      else showError(err, 'Failed to load more artists')
+    }
+  } finally {
+    if (!reset && seq === artistsSeq) artistsLoadingMore.value = false
+  }
+}
+
 async function loadTracks(reset = true) {
+  if (!reset && tracksLoadingMore.value) return
   const seq = ++tracksSeq
   tracksAbort?.abort()
   const controller = new AbortController()
@@ -635,7 +799,7 @@ async function loadTracks(reset = true) {
   const params = new URLSearchParams({
     sort: tracksSort.value,
     order: tracksOrder.value,
-    limit: String(TRACKS_PAGE_SIZE),
+    limit: String(CATALOG_PAGE_SIZE),
     offset: String(offset),
   })
   const q = tracksFilter.value.trim()
@@ -648,6 +812,7 @@ async function loadTracks(reset = true) {
     if (seq !== tracksSeq || controller.signal.aborted) return
     tracksList.value = reset ? res.tracks : [...tracksList.value, ...res.tracks]
     tracksTotal.value = res.total
+    void nextTick(measurePlayerVirtual)
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') return
     if (err instanceof PlayerAuthError) {
@@ -751,10 +916,7 @@ async function loadCurrentView() {
         homeRandomAlbums.value = homeRes.random_albums
       }
     } else if (view === 'albums') {
-      const res = await playerGet<{ albums: PlayerAlbum[] }>(
-        `/api/player/albums?sort=${encodeURIComponent(albumSort.value)}&limit=200`,
-      )
-      albums.value = res.albums
+      await loadAlbums(true)
     } else if (view === 'album-detail') {
       const id = String(route.params.albumId || '')
       const res = await playerGet<{ album: PlayerAlbum; tracks: PlayerTrack[] }>(
@@ -764,8 +926,7 @@ async function loadCurrentView() {
       activeAlbumTracks.value = res.tracks
       albumTrackFilter.value = ''
     } else if (view === 'artists') {
-      const res = await playerGet<{ artists: PlayerArtist[] }>('/api/player/artists?limit=200')
-      artists.value = res.artists
+      await loadArtists(true)
     } else if (view === 'artist-detail') {
       const id = String(route.params.artistId || '')
       const res = await playerGet<{
@@ -1247,18 +1408,49 @@ watch(
   },
 )
 
+watch(mainRef, (el) => {
+  if (boundMainEl) {
+    boundMainEl.removeEventListener('scroll', scheduleMeasureVirtual)
+    boundMainEl = null
+  }
+  if (el) {
+    el.addEventListener('scroll', scheduleMeasureVirtual, { passive: true })
+    boundMainEl = el
+    void nextTick(measurePlayerVirtual)
+  }
+})
+
+watch(
+  [currentView, () => viewLoading.value],
+  () => {
+    void nextTick(measurePlayerVirtual)
+  },
+)
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
+  window.addEventListener('resize', scheduleMeasureVirtual, { passive: true })
   void checkAuth()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('resize', scheduleMeasureVirtual)
+  if (boundMainEl) {
+    boundMainEl.removeEventListener('scroll', scheduleMeasureVirtual)
+    boundMainEl = null
+  }
+  if (virtualRafId) {
+    window.cancelAnimationFrame(virtualRafId)
+    virtualRafId = 0
+  }
   if (typeof document !== 'undefined') document.title = 'Kéo'
   if (searchTimer) clearTimeout(searchTimer)
   if (searchAbort) searchAbort.abort()
   if (tracksFilterTimer) clearTimeout(tracksFilterTimer)
   if (tracksAbort) tracksAbort.abort()
+  if (albumsAbort) albumsAbort.abort()
+  if (artistsAbort) artistsAbort.abort()
 })
 </script>
 
@@ -1663,7 +1855,10 @@ onBeforeUnmount(() => {
           <!-- Albums grid -->
           <div v-else-if="currentView === 'albums'" class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h1 class="text-2xl font-semibold text-highlighted">Albums</h1>
+              <div>
+                <h1 class="text-2xl font-semibold text-highlighted">Albums</h1>
+                <p v-if="albumsTotal" class="text-sm text-muted tabular-nums">{{ pluralize(albumsTotal, 'album') }}</p>
+              </div>
               <USelect
                 id="player-albums-sort"
                 v-model="albumSort"
@@ -1671,30 +1866,45 @@ onBeforeUnmount(() => {
                 aria-label="Sort albums"
                 :items="albumSortItems"
                 class="w-36"
-                @update:model-value="loadCurrentView()"
+                @update:model-value="loadAlbums(true)"
               />
             </div>
             <div
               v-if="albums.length"
-              class="grid gap-x-4 gap-y-6"
-              :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+              ref="virtualListRef"
+              :style="{ paddingTop: `${albumsWindow.padTop}px`, paddingBottom: `${albumsWindow.padBottom}px` }"
             >
-              <PlayerAlbumCard
-                v-for="alb in albums"
-                :key="alb.album_id"
-                :album="alb"
-                :cover-url="coverSrc(alb.cover_url)"
-                :subtitle="alb.artist"
-                :meta="albumMetaText(alb)"
-                :loading="busyAlbumId === alb.album_id"
-                @cover-error="markCoverBroken"
-                @play="quickPlayAlbum"
-                @play-next="quickPlayAlbumNext"
-                @add-to-queue="quickAddAlbumToQueue"
-                @shuffle="quickShuffleAlbum"
-              />
+              <div
+                class="grid gap-x-4 gap-y-6"
+                :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+              >
+                <PlayerAlbumCard
+                  v-for="alb in visibleAlbums"
+                  :key="alb.album_id"
+                  :album="alb"
+                  :cover-url="coverSrc(alb.cover_url)"
+                  :subtitle="alb.artist"
+                  :meta="albumMetaText(alb)"
+                  :loading="busyAlbumId === alb.album_id"
+                  @cover-error="markCoverBroken"
+                  @play="quickPlayAlbum"
+                  @play-next="quickPlayAlbumNext"
+                  @add-to-queue="quickAddAlbumToQueue"
+                  @shuffle="quickShuffleAlbum"
+                />
+              </div>
             </div>
-            <UEmpty v-else icon="i-material-symbols:album-outline" title="No albums found" />
+            <div v-if="albums.length < albumsTotal" class="flex justify-center pt-1">
+              <UButton
+                color="neutral"
+                variant="outline"
+                :loading="albumsLoadingMore"
+                @click="loadAlbums(false)"
+              >
+                Load more ({{ albumsTotal - albums.length }} remaining)
+              </UButton>
+            </div>
+            <UEmpty v-if="!albums.length" icon="i-material-symbols:album-outline" title="No albums found" />
           </div>
 
           <!-- Album detail -->
@@ -1859,41 +2069,61 @@ onBeforeUnmount(() => {
 
           <!-- Artists grid -->
           <div v-else-if="currentView === 'artists'" class="space-y-5">
-            <h1 class="text-2xl font-semibold text-highlighted">Artists</h1>
+            <div>
+              <h1 class="text-2xl font-semibold text-highlighted">Artists</h1>
+              <p v-if="artistsTotal" class="text-sm text-muted tabular-nums">{{ pluralize(artistsTotal, 'artist') }}</p>
+            </div>
             <div
               v-if="artists.length"
-              class="grid gap-x-4 gap-y-6"
-              :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
+              ref="virtualListRef"
+              :style="{ paddingTop: `${artistsWindow.padTop}px`, paddingBottom: `${artistsWindow.padBottom}px` }"
             >
-              <RouterLink
-                v-for="art in artists"
-                :key="art.artist_id"
-                :to="`/player/artists/${art.artist_id}`"
-                class="group flex flex-col text-center min-w-0"
+              <div
+                class="grid gap-x-4 gap-y-6"
+                :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
               >
-                <div
-                  data-testid="player-artist-avatar"
-                  class="aspect-square w-full overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center"
+                <RouterLink
+                  v-for="art in visibleArtists"
+                  :key="art.artist_id"
+                  :to="`/player/artists/${art.artist_id}`"
+                  class="group flex flex-col text-center min-w-0"
                 >
-                  <img
-                    v-if="artistCoverSrc(art.cover_url)"
-                    :src="artistCoverSrc(art.cover_url)"
-                    :alt="art.artist"
-                    class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                    :class="isArtistCoverLocal(art.cover_url) ? '' : 'object-top'"
-                    @error="markArtistCoverBroken(art.cover_url)"
-                  />
-                  <span v-else class="text-3xl font-semibold text-muted select-none">
-                    {{ art.artist.trim().slice(0, 1).toUpperCase() || '?' }}
-                  </span>
-                </div>
-                <div class="pt-2 flex flex-col gap-0.5 min-w-0">
-                  <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ art.artist }}</p>
-                  <p class="text-xs text-muted tabular-nums">{{ pluralize(art.track_count, 'track') }}</p>
-                </div>
-              </RouterLink>
+                  <div
+                    data-testid="player-artist-avatar"
+                    class="aspect-square w-full overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center"
+                  >
+                    <img
+                      v-if="artistCoverSrc(art.cover_url)"
+                      :src="artistCoverSrc(art.cover_url)"
+                      :alt="art.artist"
+                      loading="lazy"
+                      decoding="async"
+                      class="size-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                      :class="isArtistCoverLocal(art.cover_url) ? '' : 'object-top'"
+                      @error="markArtistCoverBroken(art.cover_url)"
+                    />
+                    <span v-else class="text-3xl font-semibold text-muted select-none">
+                      {{ art.artist.trim().slice(0, 1).toUpperCase() || '?' }}
+                    </span>
+                  </div>
+                  <div class="pt-2 flex flex-col gap-0.5 min-w-0">
+                    <p class="font-track leading-snug text-highlighted group-hover:text-primary transition-colors truncate">{{ art.artist }}</p>
+                    <p class="text-xs text-muted tabular-nums">{{ pluralize(art.track_count, 'track') }}</p>
+                  </div>
+                </RouterLink>
+              </div>
             </div>
-            <UEmpty v-else icon="i-material-symbols:person-outline-rounded" title="No artists found" />
+            <div v-if="artists.length < artistsTotal" class="flex justify-center pt-1">
+              <UButton
+                color="neutral"
+                variant="outline"
+                :loading="artistsLoadingMore"
+                @click="loadArtists(false)"
+              >
+                Load more ({{ artistsTotal - artists.length }} remaining)
+              </UButton>
+            </div>
+            <UEmpty v-if="!artists.length" icon="i-material-symbols:person-outline-rounded" title="No artists found" />
           </div>
 
           <!-- Artist detail -->
@@ -2061,25 +2291,28 @@ onBeforeUnmount(() => {
 
             <div
               v-if="tracksList.length"
-              class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default"
+              ref="virtualListRef"
+              :style="{ paddingTop: `${tracksWindow.padTop}px`, paddingBottom: `${tracksWindow.padBottom}px` }"
             >
-              <PlayerTrackRow
-                v-for="(track, idx) in tracksList"
-                :key="track.track_uuid"
-                :track="track"
-                :active="isCurrentTrack(track.track_uuid)"
-                :is-playing="audio.isPlaying.value"
-                :menu-items="trackMenuItems(track)"
-                :cover-url="coverSrc(track.cover_url)"
-                :subtitle="track.album ? `${track.artist} · ${track.album}` : track.artist"
-                :trailing-text="formatTime(track.duration)"
-                hide-trailing-on-mobile
-                row-test-id="tracks-page-row"
-                @play="audio.playTrack(track, tracksList, idx, 'tracks')"
-                @toggle-star="toggleStar(track)"
-                @add-to-playlist="openAddToPlaylist(track)"
-                @cover-error="markCoverBroken"
-              />
+              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+                <PlayerTrackRow
+                  v-for="(track, localIdx) in visibleTracks"
+                  :key="track.track_uuid"
+                  :track="track"
+                  :active="isCurrentTrack(track.track_uuid)"
+                  :is-playing="audio.isPlaying.value"
+                  :menu-items="trackMenuItems(track)"
+                  :cover-url="coverSrc(track.cover_url)"
+                  :subtitle="track.album ? `${track.artist} · ${track.album}` : track.artist"
+                  :trailing-text="formatTime(track.duration)"
+                  hide-trailing-on-mobile
+                  row-test-id="tracks-page-row"
+                  @play="audio.playTrack(track, tracksList, tracksWindow.start + localIdx, 'tracks')"
+                  @toggle-star="toggleStar(track)"
+                  @add-to-playlist="openAddToPlaylist(track)"
+                  @cover-error="markCoverBroken"
+                />
+              </div>
             </div>
 
             <div v-if="tracksList.length < tracksTotal" class="flex justify-center pt-1">
@@ -2827,6 +3060,99 @@ onBeforeUnmount(() => {
           aria-label="Fullscreen player"
           @click="audio.fullscreenOpen.value = true"
         />
+        <UPopover :content="{ align: 'end', side: 'top' }">
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            icon="i-material-symbols:bedtime-outline-rounded"
+            data-testid="sleep-speed-btn"
+            aria-label="Sleep timer and playback speed"
+            class="min-h-9 min-w-9 justify-center tabular-nums"
+            :class="audio.sleepTimerMode.value !== 'off' || audio.playbackRate.value !== 1 ? 'text-primary' : 'text-muted'"
+          >
+            <span v-if="sleepButtonLabel" class="text-xs font-medium">{{ sleepButtonLabel }}</span>
+          </UButton>
+          <template #content>
+            <div class="p-3.5 w-64 space-y-3.5" data-testid="sleep-speed-popover">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium uppercase tracking-wider text-muted">Playback speed</span>
+                  <span class="tabular-nums text-highlighted font-medium">{{ audio.playbackRate.value }}×</span>
+                </div>
+                <div class="grid grid-cols-5 gap-1">
+                  <UButton
+                    v-for="rate in speedOptions"
+                    :key="rate"
+                    size="xs"
+                    :color="audio.playbackRate.value === rate ? 'primary' : 'neutral'"
+                    :variant="audio.playbackRate.value === rate ? 'solid' : 'outline'"
+                    :data-testid="`speed-opt-${rate}`"
+                    class="justify-center tabular-nums px-1"
+                    @click="audio.setPlaybackRate(rate)"
+                  >
+                    {{ rate }}×
+                  </UButton>
+                </div>
+              </div>
+
+              <div class="border-t border-default pt-3 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium uppercase tracking-wider text-muted">Sleep timer</span>
+                  <span
+                    class="tabular-nums font-medium"
+                    :class="audio.sleepTimerMode.value !== 'off' ? 'text-primary' : 'text-muted'"
+                    data-testid="sleep-status"
+                  >
+                    {{
+                      audio.sleepTimerMode.value === 'end-of-track'
+                        ? 'End of track'
+                        : audio.sleepTimerMode.value === 'countdown'
+                          ? formatTime(audio.sleepTimerRemainingSec.value)
+                          : 'Off'
+                    }}
+                  </span>
+                </div>
+                <UButton
+                  size="xs"
+                  block
+                  :color="audio.sleepTimerMode.value === 'end-of-track' ? 'primary' : 'neutral'"
+                  :variant="audio.sleepTimerMode.value === 'end-of-track' ? 'solid' : 'outline'"
+                  data-testid="sleep-end-of-track"
+                  @click="audio.setSleepTimerEndOfTrack()"
+                >
+                  End of track
+                </UButton>
+                <div class="grid grid-cols-4 gap-1">
+                  <UButton
+                    v-for="mins in sleepMinuteOptions"
+                    :key="mins"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    :data-testid="`sleep-min-${mins}`"
+                    class="justify-center tabular-nums"
+                    @click="audio.setSleepTimerMinutes(mins)"
+                  >
+                    {{ mins }}m
+                  </UButton>
+                </div>
+                <UButton
+                  v-if="audio.sleepTimerMode.value !== 'off'"
+                  size="xs"
+                  block
+                  color="neutral"
+                  variant="ghost"
+                  data-testid="sleep-cancel-btn"
+                  @click="audio.clearSleepTimer()"
+                >
+                  Cancel timer
+                </UButton>
+              </div>
+            </div>
+          </template>
+        </UPopover>
+
         <div class="flex items-center gap-1.5" data-testid="bottom-bar-volume" @wheel.prevent="onVolumeWheel">
           <UButton
             size="sm"
@@ -2924,7 +3250,7 @@ onBeforeUnmount(() => {
       :ui="{ overlay: 'z-50', content: 'z-50 bg-default max-w-md flex flex-col', body: 'flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4' }"
     >
       <template #body>
-        <PlayerQueueList tone="surface" />
+        <PlayerQueueList tone="surface" @playlist-saved="loadPlaylists" />
       </template>
     </USlideover>
 

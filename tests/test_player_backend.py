@@ -741,3 +741,79 @@ def test_player_tracks_sort_order_and_filter(tmp_path):
             ]
     finally:
         store.close()
+
+
+def test_player_catalog_pagination_over_200(tmp_path):
+    music = tmp_path / "music"
+    data = tmp_path / "data"
+    music.mkdir(parents=True, exist_ok=True)
+    data.mkdir(parents=True, exist_ok=True)
+    lib = Library(data / "keo.db", music_dir=music)
+    total_count = 215
+    for i in range(1, total_count + 1):
+        artist = f"Artist {i:03d}"
+        album = f"Album {i:03d}"
+        title = f"Track {i:03d}"
+        fp = music / artist / album / f"01 - {title}.m4a"
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        fp.write_bytes(b"0123")
+        row = lib.upsert_scanned_song(artist, title, str(fp), album=album)
+        lib.set_audio_cache(
+            row.id,
+            audio_path=str(fp),
+            mtime=float(1000 + i),
+            size=4,
+            card="AAC",
+            details=(("Duration", "2:00"),),
+            has_cover=False,
+            album=album,
+            album_artist=artist,
+            track_number=1,
+            disc_number=1,
+        )
+    admin = lib.ensure_auth_user("admin-pw", default_api_key="admin-api-key")
+    store = PlayerStore(data / "player.db")
+    spotdl = DownloadConfig(SpotdlSettings())
+    catalog = FakeCatalog()
+    cookies = CookieGate()
+    worker = Worker(lib, spotdl, music, cookies=cookies, catalog=catalog)
+    services = ManagerServices(
+        token="admin-pw",
+        catalog=catalog,
+        library=lib,
+        worker=worker,
+        spotdl=spotdl,
+        cookies=cookies,
+        data_dir=data,
+        music_dir=music,
+        mode="all",
+        player_store=store,
+    )
+    app = create_app(services, serve_ui=False)
+    try:
+        with TestClient(app) as client:
+            client.post(
+                "/api/admin/listeners",
+                headers={"X-Api-Key": admin.api_key},
+                json={"username": "pager", "password": "pw"},
+            )
+            assert client.post(
+                "/api/player/auth/login",
+                json={"username": "pager", "password": "pw"},
+            ).status_code == 200
+
+            for endpoint, key in (
+                ("/api/player/albums", "albums"),
+                ("/api/player/artists", "artists"),
+                ("/api/player/tracks", "tracks"),
+            ):
+                p1 = client.get(f"{endpoint}?limit=100&offset=0").json()
+                p2 = client.get(f"{endpoint}?limit=100&offset=100").json()
+                p3 = client.get(f"{endpoint}?limit=100&offset=200").json()
+                assert p1["total"] == total_count
+                assert (len(p1[key]), len(p2[key]), len(p3[key])) == (100, 100, 15)
+                id_key = "album_id" if key == "albums" else "artist_id" if key == "artists" else "track_uuid"
+                seen = [item[id_key] for item in (*p1[key], *p2[key], *p3[key])]
+                assert len(seen) == len(set(seen)) == total_count
+    finally:
+        store.close()

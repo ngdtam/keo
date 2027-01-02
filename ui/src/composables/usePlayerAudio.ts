@@ -9,6 +9,7 @@ import {
 } from '../player/api'
 
 export type RepeatMode = 'off' | 'all' | 'one'
+export type SleepTimerMode = 'off' | 'end-of-track' | 'countdown'
 
 const VOLUME_STORAGE_KEY = 'keo_player_volume'
 const STATE_STORAGE_KEY = 'keo_player_state_v1'
@@ -43,11 +44,16 @@ const lyrics = ref<PlayerLyricsResponse | null>(null)
 const lyricsLoading = ref(false)
 const fullscreenOpen = ref(false)
 const lastHistoryAt = ref(0)
+const playbackRate = ref(1)
+const sleepTimerMode = ref<SleepTimerMode>('off')
+const sleepTimerRemainingSec = ref(0)
 
 const TAB_ID = newPlaySessionId()
 
 let audioEl: HTMLAudioElement | null = null
 let playbackChannel: BroadcastChannel | null = null
+let sleepTimerInterval: ReturnType<typeof setInterval> | null = null
+let sleepTimerEndsAt = 0
 let shuffleHistory: number[] = []
 let shuffleHistoryPos = -1
 let shuffleBag: number[] = []
@@ -310,6 +316,8 @@ function ensureAudio(): HTMLAudioElement {
   const el = new Audio()
   el.preload = 'metadata'
   el.volume = muted.value ? 0 : volume.value
+  el.playbackRate = playbackRate.value
+  el.defaultPlaybackRate = playbackRate.value
   el.onplay = () => {
     isPlaying.value = true
     audioError.value = ''
@@ -370,6 +378,12 @@ function ensureAudio(): HTMLAudioElement {
   }
   el.onended = () => {
     flushHistory(true)
+    if (sleepTimerMode.value === 'end-of-track') {
+      clearSleepTimer()
+      isPlaying.value = false
+      savePlayerState()
+      return
+    }
     if (repeat.value === 'one') {
       el.currentTime = 0
       resetPlayTracking(currentTrack.value?.track_uuid || '')
@@ -423,6 +437,8 @@ function loadCurrentTrack(autoplay = true, restoreTime = 0) {
   resetPlayTracking(track.track_uuid)
   el.src = track.stream_url
   el.load()
+  el.playbackRate = playbackRate.value
+  el.defaultPlaybackRate = playbackRate.value
   updateMediaSessionMetadata(track)
   void fetchLyricsFor(track.track_uuid)
   if (autoplay) {
@@ -781,6 +797,81 @@ function clearQueue() {
   resetAudio()
 }
 
+function shuffleUpNext() {
+  const cur = currentIndex.value
+  const start = cur >= 0 ? cur + 1 : 0
+  const upNext = queue.value.slice(start)
+  if (upNext.length < 2) return
+  const beforeUuids = upNext.map((t) => t.track_uuid)
+  const shuffled = [...upNext]
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const tmp = shuffled[i]
+    shuffled[i] = shuffled[j]
+    shuffled[j] = tmp
+  }
+  const sameOrder = shuffled.every((t, i) => t.track_uuid === beforeUuids[i])
+  if (sameOrder) {
+    const tmp = shuffled[0]
+    shuffled[0] = shuffled[1]
+    shuffled[1] = tmp
+  }
+  const nextQueue = [...queue.value.slice(0, start), ...shuffled]
+  queue.value = nextQueue
+  if (shuffle.value) {
+    const keptHistory = shuffleHistoryPos >= 0 ? shuffleHistory.slice(0, shuffleHistoryPos + 1) : []
+    const visited = new Set(keptHistory)
+    shuffleHistory = keptHistory
+    shuffleBag = []
+    for (let i = start; i < nextQueue.length; i += 1) {
+      if (!visited.has(i)) shuffleBag.push(i)
+    }
+  }
+  savePlayerState()
+}
+
+function setPlaybackRate(rate: number) {
+  const clamped = Math.max(0.5, Math.min(2.5, Number.isFinite(rate) ? rate : 1))
+  playbackRate.value = clamped
+  if (audioEl) {
+    audioEl.playbackRate = clamped
+    audioEl.defaultPlaybackRate = clamped
+  }
+}
+
+function clearSleepTimer() {
+  if (sleepTimerInterval !== null) {
+    clearInterval(sleepTimerInterval)
+    sleepTimerInterval = null
+  }
+  sleepTimerMode.value = 'off'
+  sleepTimerRemainingSec.value = 0
+  sleepTimerEndsAt = 0
+}
+
+function setSleepTimerEndOfTrack() {
+  clearSleepTimer()
+  sleepTimerMode.value = 'end-of-track'
+}
+
+function setSleepTimerMinutes(minutes: number) {
+  clearSleepTimer()
+  if (!Number.isFinite(minutes) || minutes <= 0) return
+  sleepTimerEndsAt = Date.now() + Math.round(minutes * 60 * 1000)
+  sleepTimerMode.value = 'countdown'
+  const updateRemaining = () => {
+    const leftMs = sleepTimerEndsAt - Date.now()
+    if (leftMs <= 0) {
+      pause()
+      clearSleepTimer()
+      return
+    }
+    sleepTimerRemainingSec.value = Math.ceil(leftMs / 1000)
+  }
+  updateRemaining()
+  sleepTimerInterval = setInterval(updateRemaining, 1000)
+}
+
 async function restorePlayerState() {
   if (typeof window === 'undefined' || queue.value.length > 0) return
   let parsed: Partial<PersistedPlayerState> | null = null
@@ -912,6 +1003,8 @@ function resetAudio() {
   lyrics.value = null
   activeLyricsUuid = ''
   fullscreenOpen.value = false
+  playbackRate.value = 1
+  clearSleepTimer()
   resetPlayTracking('')
   updateMediaSessionMetadata(null)
 }
@@ -935,6 +1028,9 @@ export function usePlayerAudio() {
     lyricsLoading,
     fullscreenOpen,
     lastHistoryAt,
+    playbackRate,
+    sleepTimerMode,
+    sleepTimerRemainingSec,
     playTrack,
     playShuffled,
     togglePlay,
@@ -952,7 +1048,12 @@ export function usePlayerAudio() {
     addListToQueue,
     removeFromQueue,
     moveQueueItem,
+    shuffleUpNext,
     clearQueue,
+    setPlaybackRate,
+    setSleepTimerMinutes,
+    setSleepTimerEndOfTrack,
+    clearSleepTimer,
     restorePlayerState,
     updateTrackStarred,
     resetAudio,
