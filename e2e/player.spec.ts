@@ -1031,3 +1031,192 @@ test('batch 4 live audit fixes and polish (desktop 1280x800 + mobile 390x844)', 
   await expect(mfs).toBeHidden();
   await mctx.close();
 });
+
+test('batch 5 instant search, search tabs, album quick-play, and right-click context menu (desktop 1280x800 + mobile 390x844)', async ({ browser }) => {
+  test.setTimeout(60000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+
+  // Switch to Dark mode
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  // Navigate to Albums so we prove Ctrl+K does NOT leave the current route
+  await page.getByRole('link', { name: 'Albums', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Albums', exact: true })).toBeVisible();
+  const urlOnAlbums = page.url();
+
+  // 5.1: Ctrl+K opens global Player Command Palette, Artists & Albums appear before Tracks
+  await page.keyboard.press('Control+k');
+  const cmdBody = page.getByTestId('player-search-modal');
+  await expect(cmdBody).toBeVisible();
+  const cmdInput = page.locator('#player-command-search-input');
+  await expect(cmdInput).toBeFocused();
+  await cmdInput.fill('SOOBIN');
+
+  const cmdArtists = cmdBody.getByTestId('cmd-section-artists');
+  const cmdAlbums = cmdBody.getByTestId('cmd-section-albums');
+  const cmdTracks = cmdBody.getByTestId('cmd-section-tracks');
+  await expect(cmdArtists).toBeVisible();
+  await expect(cmdAlbums).toBeVisible();
+  await expect(cmdTracks).toBeVisible();
+  const cmdArtistsBox = await cmdArtists.boundingBox();
+  const cmdAlbumsBox = await cmdAlbums.boundingBox();
+  const cmdTracksBox = await cmdTracks.boundingBox();
+  expect(cmdArtistsBox!.y).toBeLessThan(cmdAlbumsBox!.y);
+  expect(cmdAlbumsBox!.y).toBeLessThan(cmdTracksBox!.y);
+  await saveShot(page, 'batch5-ctrl-k-dark.png');
+
+  // ArrowDown across Artist (idx 0) -> Album (idx 1) -> Track (idx 2), Enter plays WITHOUT leaving /player/albums
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(cmdBody).toBeHidden();
+  expect(page.url()).toBe(urlOnAlbums);
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible();
+  await expect.poll(() => page.title()).toMatch(/giá như — SOOBIN · Kéo$/);
+
+  // Open via sidebar trigger button, Esc closes without changing route
+  await page.getByTestId('player-search-trigger').click();
+  await expect(cmdBody).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cmdBody).toBeHidden();
+  expect(page.url()).toBe(urlOnAlbums);
+
+  // 5.2: /player/search tabs (All / Artists / Albums / Tracks) & top-5 cap on All tab
+  await page.getByRole('link', { name: 'Search', exact: true }).click();
+  const searchInput = page.locator('#player-search-input');
+  await expect(searchInput).toBeFocused();
+  await searchInput.fill('Test');
+
+  const tabs = page.getByTestId('search-tabs');
+  await expect(tabs).toBeVisible();
+  const sArtists = page.getByTestId('search-section-artists');
+  const sAlbums = page.getByTestId('search-section-albums');
+  const sTracks = page.getByTestId('search-section-tracks');
+  await expect(sArtists).toBeVisible();
+  await expect(sAlbums).toBeVisible();
+  await expect(sTracks).toBeVisible();
+  const sArtBox = await sArtists.boundingBox();
+  const sAlbBox = await sAlbums.boundingBox();
+  const sTrkBox = await sTracks.boundingBox();
+  expect(sArtBox!.y).toBeLessThan(sAlbBox!.y);
+  expect(sAlbBox!.y).toBeLessThan(sTrkBox!.y);
+
+  // All tab caps Tracks at 5 and shows "View all N tracks" when seeded > 5
+  const trackRowsOnAll = sTracks.locator('.group');
+  expect(await trackRowsOnAll.count()).toBe(5);
+  await saveShot(page, 'batch5-search-tabs-dark.png');
+
+  // Toggle Light mode screenshot for Search tabs
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Light' }).click();
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+  await page.waitForTimeout(150);
+  await saveShot(page, 'batch5-search-tabs-light.png');
+
+  // Back to Dark mode
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  if (process.env.KEO_BATCH5_TEST === '1') {
+    await sTracks.getByRole('button', { name: /View all \d+ tracks/ }).click();
+    await expect(sArtists).toBeHidden();
+    await expect(sAlbums).toBeHidden();
+    expect(await sTracks.locator('.group').count()).toBeGreaterThan(5);
+  }
+  await tabs.getByRole('button', { name: /Artists \(/ }).click();
+  await expect(sArtists).toBeVisible();
+  await expect(sAlbums).toBeHidden();
+  await expect(sTracks).toBeHidden();
+  await tabs.getByRole('button', { name: /Albums \(/ }).click();
+  await expect(sAlbums).toBeVisible();
+  await expect(sArtists).toBeHidden();
+  await expect(sTracks).toBeHidden();
+
+  // 5.3: Album card hover quick-play & ⋯ Play next (max 2 buttons)
+  await page.getByRole('link', { name: 'Albums', exact: true }).click();
+  const doubleCard = page.getByTestId('player-album-card').filter({ hasText: 'Double Album' });
+  await expect(doubleCard).toBeVisible();
+  await doubleCard.hover();
+  const playAlbBtn = doubleCard.getByTestId('album-card-play');
+  const menuAlbBtn = doubleCard.getByTestId('album-card-menu');
+  await expect(playAlbBtn).toBeVisible();
+  await expect(menuAlbBtn).toBeVisible();
+  await page.waitForTimeout(220);
+  await saveShot(page, 'batch5-hover-quickplay.png');
+  await playAlbBtn.click();
+  // Must stay on /player/albums and start Double Album track
+  expect(page.url()).toBe(urlOnAlbums);
+  await expect.poll(() => page.title()).toMatch(/Test Track (Two|Three) — Test Artist · Kéo$/);
+
+  const soobinCard = page.getByTestId('player-album-card').filter({ hasText: 'BẬT NÓ LÊN' });
+  await soobinCard.hover();
+  await soobinCard.getByTestId('album-card-menu').click();
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Play next' }).click();
+  await page.getByTestId('bottom-bar-queue-btn').click();
+  const qSlide = page.getByRole('dialog', { name: 'Queue' });
+  await expect(qSlide).toBeVisible();
+  const firstUpNext = (await qSlide.locator('[data-testid="queue-item"][data-section="up-next"] p.font-track').first().textContent() || '').trim();
+  expect(firstUpNext).toBe('giá như');
+  await page.keyboard.press('Escape');
+  await expect(qSlide).toBeHidden();
+
+  // 5.4: Right-click anywhere on track row opens context menu with all items
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  const firstTrackRow = page.locator('main .group').filter({ has: page.getByRole('button', { name: 'Track actions' }) }).first();
+  await expect(firstTrackRow).toBeVisible();
+  await firstTrackRow.click({ button: 'right' });
+  const ctxMenu = page.getByRole('menu');
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Play next' })).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Add to queue' })).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Go to album' })).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Go to artist' })).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Add to playlist' })).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: /Favorite|Remove from favorites/ })).toBeVisible();
+  await saveShot(page, 'batch5-context-menu.png');
+  await page.keyboard.press('Escape');
+  await expect(ctxMenu).toBeHidden();
+
+  // Shortcuts regression: ? modal lists Quick search & closes on Esc
+  await page.keyboard.press('?');
+  const scModal = page.getByTestId('shortcuts-modal');
+  await expect(scModal).toBeVisible();
+  await expect(scModal.getByText('Quick search')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(scModal).toBeHidden();
+
+  expect(errors).toEqual([]);
+  await ctx.close();
+
+  // Mobile 390x844: hover buttons hidden, tapping album card opens album detail
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mpage = await mctx.newPage();
+  await mpage.goto(`${PLAYER_URL}/player`);
+  await mpage.locator('#player-username').fill(LISTENER_USER);
+  await mpage.locator('#player-password').fill(LISTENER_PASS);
+  await mpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(mpage.getByText('Welcome back')).toBeVisible();
+  await mpage.getByRole('link', { name: 'Albums', exact: true }).click();
+  const mCard = mpage.getByTestId('player-album-card').filter({ hasText: 'Double Album' });
+  await expect(mCard).toBeVisible();
+  await expect(mCard.getByTestId('album-card-play')).toBeHidden();
+  await mCard.click();
+  await expect(mpage.getByRole('heading', { name: 'Double Album' })).toBeVisible();
+  await mctx.close();
+});

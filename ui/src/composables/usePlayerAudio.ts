@@ -694,6 +694,48 @@ function addToQueue(track: PlayerTrack) {
   savePlayerState()
 }
 
+function enqueueListNext(tracks: PlayerTrack[]) {
+  if (tracks.length === 0) return
+  if (queue.value.length === 0) {
+    playTrack(tracks[0], tracks, 0)
+    return
+  }
+  const nextPos = currentIndex.value + 1
+  const copy = [...queue.value]
+  copy.splice(nextPos, 0, ...tracks)
+  queue.value = copy
+  if (shuffle.value) {
+    ensureShuffleHistory()
+    const shift = tracks.length
+    shuffleHistory = shuffleHistory.map((idx) => (idx >= nextPos ? idx + shift : idx))
+    shuffleBag = shuffleBag.map((idx) => (idx >= nextPos ? idx + shift : idx))
+    const newIndices = tracks.map((_, offset) => nextPos + offset)
+    if (shuffleHistoryPos + 1 < shuffleHistory.length) {
+      shuffleHistory.splice(shuffleHistoryPos + 1, 0, ...newIndices)
+    } else {
+      shuffleBag.unshift(...newIndices)
+    }
+  }
+  savePlayerState()
+}
+
+function addListToQueue(tracks: PlayerTrack[]) {
+  if (tracks.length === 0) return
+  const startIdx = queue.value.length
+  queue.value = [...queue.value, ...tracks]
+  if (currentIndex.value < 0) {
+    currentIndex.value = 0
+    if (shuffle.value) initShuffleHistory(0)
+    loadCurrentTrack(false)
+  } else if (shuffle.value) {
+    ensureShuffleHistory()
+    for (let i = 0; i < tracks.length; i += 1) {
+      shuffleBag.push(startIdx + i)
+    }
+  }
+  savePlayerState()
+}
+
 function removeFromQueue(idx: number) {
   if (idx < 0 || idx >= queue.value.length) return
   const copy = [...queue.value]
@@ -905,7 +947,9 @@ export function usePlayerAudio() {
     toggleShuffle,
     cycleRepeat,
     enqueueNext,
+    enqueueListNext,
     addToQueue,
+    addListToQueue,
     removeFromQueue,
     moveQueueItem,
     clearQueue,
