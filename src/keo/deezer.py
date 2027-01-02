@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from keo.core.catalog_grouping import is_placeholder_artist_cover
 from keo.match import (
     _artists_close,
     artist_tokens,
@@ -159,7 +160,7 @@ class Deezer:
             if not cand_name or not _deezer_artist_matches(q, cand_name):
                 continue
             url = str(item.get("picture_medium") or item.get("picture_big") or item.get("picture") or "")
-            if not url or "/images/artist//" in url:
+            if is_placeholder_artist_cover(url):
                 return ""
             return url
         return ""
@@ -239,7 +240,7 @@ class Deezer:
             if not aid or not name:
                 continue
             pic = str(item.get("picture_medium") or item.get("picture_big") or item.get("picture") or "")
-            if "/images/artist//" in pic:
+            if is_placeholder_artist_cover(pic):
                 pic = ""
             try:
                 nb_album = int(item.get("nb_album") or 0)

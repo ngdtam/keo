@@ -54,9 +54,10 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
     await page.getByTestId('player-mini-bar').getByRole('button').first().click();
   } else {
     await expect(page.getByTestId('player-bottom-bar')).toBeVisible();
-    // Item 3: initial volume > 0 on fresh localStorage
+    // Item 3: initial volume > 0 on fresh localStorage + distinct bottom-bar slider aria-labels
     const barVol = page.getByRole('slider', { name: 'Volume (Player bar)' });
     await expect(barVol).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Seek track (Player bar)' })).toBeVisible();
     const volNow = Number(await barVol.getAttribute('aria-valuenow'));
     expect(volNow).toBeGreaterThan(0);
     await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
@@ -71,24 +72,21 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
     await np.getByRole('button', { name: 'Lyrics', exact: true }).click();
     await expect(page.getByTestId('lyrics-container')).toBeVisible();
   } else {
-    // Item 1: desktop 1280x800 cover + controls + lyrics fit cleanly inside viewport above bottom bar
-    const bottomBarBox = await page.getByTestId('player-bottom-bar').boundingBox();
+    // Item 1 + Batch 4.1: desktop 1280x800 Now Playing hides duplicate bottom bar & fits cleanly in viewport
+    await expect(page.getByTestId('player-bottom-bar')).toBeHidden();
     const coverBox = await page.getByTestId('now-playing-cover').boundingBox();
     const controlsBox = await page.getByTestId('now-playing-controls').boundingBox();
     const lyricsBox = await page.getByTestId('lyrics-container').boundingBox();
-    expect(bottomBarBox).not.toBeNull();
     expect(coverBox).not.toBeNull();
     expect(controlsBox).not.toBeNull();
     expect(lyricsBox).not.toBeNull();
     expect(coverBox!.y).toBeGreaterThanOrEqual(0);
-    expect(controlsBox!.y + controlsBox!.height).toBeLessThanOrEqual(bottomBarBox!.y + 2);
-    expect(lyricsBox!.y + lyricsBox!.height).toBeLessThanOrEqual(bottomBarBox!.y + 2);
+    expect(controlsBox!.y + controlsBox!.height).toBeLessThanOrEqual(800);
+    expect(lyricsBox!.y + lyricsBox!.height).toBeLessThanOrEqual(800);
 
     // Distinct slider aria-labels (Item 8)
     await expect(page.getByRole('slider', { name: 'Seek track (Now Playing)' })).toBeVisible();
     await expect(page.getByRole('slider', { name: 'Volume (Now Playing)' })).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Seek track (Player bar)' })).toBeVisible();
-    await expect(page.getByRole('slider', { name: 'Volume (Player bar)' })).toBeVisible();
   }
 
   const lyricsContainer = page.getByTestId('lyrics-container');
@@ -117,9 +115,8 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
       const syncBtn = page.getByTestId('lyrics-sync-btn');
       await expect(syncBtn).toBeVisible();
       const syncBox = await syncBtn.boundingBox();
-      const barBox = await page.getByTestId('player-bottom-bar').boundingBox();
       expect(syncBox).not.toBeNull();
-      expect(syncBox!.y + syncBox!.height).toBeLessThanOrEqual(barBox!.y);
+      expect(syncBox!.y + syncBox!.height).toBeLessThanOrEqual(800);
       await syncBtn.click();
       await page.waitForTimeout(500);
       const afterSyncTop = await lyricsContainer.evaluate((el) => el.scrollTop);
@@ -129,7 +126,7 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
       await np.getByRole('button', { name: /Queue \(/ }).click();
       await saveShot(page, 'now-playing-desktop-queue.png');
       const queueControlsBox = await page.getByTestId('now-playing-controls').boundingBox();
-      expect(queueControlsBox!.y + queueControlsBox!.height).toBeLessThanOrEqual(barBox!.y + 2);
+      expect(queueControlsBox!.y + queueControlsBox!.height).toBeLessThanOrEqual(800);
       await np.getByRole('button', { name: 'Lyrics', exact: true }).click();
       await page.waitForTimeout(300);
       const afterSwitchTop = await lyricsContainer.evaluate((el) => el.scrollTop);
@@ -140,9 +137,8 @@ async function runPlayerFlow(page: import('@playwright/test').Page, opts: { mobi
     await page.setViewportSize({ width: 1280, height: 950 });
     await page.waitForTimeout(250);
     await saveShot(page, 'now-playing-desktop-tall-lyrics.png');
-    const tallBarBox = await page.getByTestId('player-bottom-bar').boundingBox();
     const tallControlsBox = await page.getByTestId('now-playing-controls').boundingBox();
-    expect(tallControlsBox!.y + tallControlsBox!.height).toBeLessThanOrEqual(tallBarBox!.y + 2);
+    expect(tallControlsBox!.y + tallControlsBox!.height).toBeLessThanOrEqual(950);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(150);
   }
@@ -363,11 +359,13 @@ test('batch 1 reliability fixes (desktop 1280x800 + mobile 390x844)', async ({ b
   const liveStateBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('keo_player_state_v1') || '{}'));
   expect(liveStateBefore.repeat).toBe('all');
   await page.reload();
-  await expect(page.getByTestId('player-bottom-bar')).toBeVisible({ timeout: 10000 });
-  await expect(page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await expect(page.getByTestId('now-playing-controls').getByRole('button', { name: 'Play', exact: true })).toBeVisible({ timeout: 10000 });
   const afterState = await page.evaluate(() => JSON.parse(localStorage.getItem('keo_player_state_v1') || '{}'));
   expect(afterState.queue.length).toBe(liveStateBefore.queue.length);
   expect(afterState.repeat).toBe('all');
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 
   // Tombstone recovery: seed state with deleted UUID in a fresh tab before app boots
   const expectedQueueBefore = afterState.queue.length;
@@ -854,5 +852,182 @@ test('batch 3 layout consistency, queue slideover, track menu, multi-disc, shuff
   await mpage.getByRole('button', { name: 'Listener menu' }).click();
   await mpage.getByRole('menuitem', { name: 'Artists' }).click();
   await expect(mpage.getByRole('heading', { name: 'Artists', exact: true })).toBeVisible();
+  await mctx.close();
+});
+
+test('batch 4 live audit fixes and polish (desktop 1280x800 + mobile 390x844)', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+
+  // Switch to Dark mode for audit screenshots
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  // Start playback on Home
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  const bottomBar = page.getByTestId('player-bottom-bar');
+  await expect(bottomBar).toBeVisible();
+
+  // 4.4: document.title tracks active song & playing/paused state
+  await expect.poll(() => page.title()).toMatch(/^▶ .+ — .+ · Kéo$/);
+  await bottomBar.getByRole('button', { name: 'Pause' }).click();
+  await expect.poll(() => page.title()).toMatch(/^⏸ .+ — .+ · Kéo$/);
+
+  // 4.4: ALL desktop bottom bar buttons >= 36x36px
+  const barButtons = [
+    bottomBar.getByRole('button', { name: 'Toggle shuffle' }),
+    bottomBar.getByRole('button', { name: 'Previous' }),
+    bottomBar.getByRole('button', { name: 'Play', exact: true }),
+    bottomBar.getByRole('button', { name: 'Next' }),
+    bottomBar.getByRole('button', { name: /Repeat:/ }),
+    bottomBar.getByTestId('bottom-bar-queue-btn'),
+    bottomBar.getByRole('link', { name: 'Open Now Playing and lyrics' }),
+    bottomBar.getByRole('button', { name: 'Fullscreen player' }),
+    bottomBar.getByRole('button', { name: 'Toggle mute' }),
+  ];
+  for (const btn of barButtons) {
+    const box = await btn.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThanOrEqual(36);
+    expect(box!.height).toBeGreaterThanOrEqual(36);
+  }
+
+  // 4.1: Fullscreen is truly position:fixed covering 1280x800, no bottom bar on top
+  await bottomBar.getByRole('button', { name: 'Fullscreen player' }).click();
+  const fs = page.getByTestId('now-playing-fullscreen');
+  await expect(fs).toBeVisible();
+  const fsMetrics = await fs.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return { position: cs.position, top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) };
+  });
+  expect(fsMetrics).toEqual({ position: 'fixed', top: 0, left: 0, width: 1280, height: 800 });
+  const topHitIsFullscreen = await page.evaluate(() => {
+    const el = document.elementFromPoint(640, 20);
+    return Boolean(el && el.closest('[data-testid="now-playing-fullscreen"]'));
+  });
+  expect(topHitIsFullscreen).toBe(true);
+  await page.waitForTimeout(200);
+  await saveShot(page, 'batch4-fullscreen-desktop.png');
+  await page.keyboard.press('Escape');
+  await expect(fs).toBeHidden();
+
+  // 4.1 & 4.2: Now Playing hides duplicate desktop bottom bar; Queue tab renders cleanly
+  await page.getByRole('link', { name: 'Now Playing', exact: true }).click();
+  const np = page.getByTestId('now-playing-view');
+  await expect(np).toBeVisible();
+  await expect(page.getByTestId('player-bottom-bar')).toBeHidden();
+  await np.getByRole('button', { name: /Queue \(/ }).click();
+  await expect(np.getByTestId('player-queue-list')).toBeVisible();
+  await page.waitForTimeout(200);
+  await saveShot(page, 'batch4-now-playing-queue.png');
+
+  // Also test Fullscreen launched FROM /player/now-playing
+  await np.getByRole('button', { name: 'Enter fullscreen' }).click();
+  await expect(fs).toBeVisible();
+  expect(await fs.evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
+  await page.keyboard.press('Escape');
+  await expect(fs).toBeHidden();
+
+  // 4.3: Artists grid has uniform circular shape & filters Deezer empty-MD5 placeholder
+  await page.getByRole('link', { name: 'Artists', exact: true }).click();
+  const avatars = page.getByTestId('player-artist-avatar');
+  await expect(avatars.first()).toBeVisible();
+  const avatarInfo = await avatars.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return { radius: cs.borderRadius, width: Math.round(r.width), height: Math.round(r.height) };
+    }),
+  );
+  expect(avatarInfo.length).toBeGreaterThanOrEqual(1);
+  for (const info of avatarInfo) {
+    expect(info.radius).toBe(avatarInfo[0].radius);
+    expect(parseFloat(info.radius)).toBeGreaterThanOrEqual(info.width / 2);
+  }
+  const placeholderImgs = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('img')).filter((img) =>
+      img.src.includes('d41d8cd98f00b204e9800998ecf8427e'),
+    ).length,
+  );
+  expect(placeholderImgs).toBe(0);
+  await saveShot(page, 'batch4-artists-dark.png');
+
+  // 4.4: Keyboard shortcuts modal via ? key (and Space ignored while open)
+  await page.keyboard.press('?');
+  const scModal = page.getByTestId('shortcuts-modal');
+  await expect(scModal).toBeVisible();
+  for (const label of ['Play / Pause', 'Seek backward / forward 5s', 'Volume up / down 5%', 'Toggle shuffle', 'Cycle repeat mode', 'Mute / Unmute', 'Open Now Playing', 'Toggle fullscreen']) {
+    await expect(scModal.getByText(label)).toBeVisible();
+  }
+  const titleWhileOpen = await page.title();
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(150);
+  expect(await page.title()).toBe(titleWhileOpen);
+  await page.keyboard.press('Escape');
+  await expect(scModal).toBeHidden();
+
+  // Also open via Listener menu
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+  await expect(scModal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(scModal).toBeHidden();
+
+  // Existing shortcuts still work (f opens fullscreen, Esc closes; m toggles mute)
+  await page.keyboard.press('f');
+  await expect(fs).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(fs).toBeHidden();
+
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect(bottomBar).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.title()).toMatch(/^▶ .+ — .+ · Kéo$/);
+  await page.keyboard.press('Space');
+  await expect.poll(() => page.title()).toMatch(/^⏸ .+ — .+ · Kéo$/);
+  await page.keyboard.press('s');
+  expect(await bottomBar.getByRole('button', { name: 'Toggle shuffle' }).evaluate((el) => el.className)).toContain('text-primary');
+  await page.keyboard.press('r');
+  expect(await bottomBar.getByRole('button', { name: /Repeat:/ }).getAttribute('aria-label')).toBe('Repeat: all');
+
+  expect(errors).toEqual([]);
+  await ctx.close();
+
+  // Mobile 390x844 fullscreen check
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mpage = await mctx.newPage();
+  await mpage.goto(`${PLAYER_URL}/player`);
+  await mpage.locator('#player-username').fill(LISTENER_USER);
+  await mpage.locator('#player-password').fill(LISTENER_PASS);
+  await mpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(mpage.getByText('Welcome back')).toBeVisible();
+  await mpage.getByRole('button', { name: 'Play', exact: true }).click();
+  await mpage.getByTestId('player-mini-bar').getByRole('button').first().click();
+  await mpage.getByTestId('now-playing-view').getByRole('button', { name: 'Enter fullscreen' }).click();
+  const mfs = mpage.getByTestId('now-playing-fullscreen');
+  await expect(mfs).toBeVisible();
+  const mfsMetrics = await mfs.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return { position: cs.position, top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) };
+  });
+  expect(mfsMetrics).toEqual({ position: 'fixed', top: 0, left: 0, width: 390, height: 844 });
+  await mpage.waitForTimeout(200);
+  await saveShot(mpage, 'batch4-fullscreen-mobile.png');
+  await mfs.getByRole('button', { name: 'Exit fullscreen' }).first().click();
+  await expect(mfs).toBeHidden();
   await mctx.close();
 });

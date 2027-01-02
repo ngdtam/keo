@@ -15,6 +15,20 @@ ALBUM_UUID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://keo.local/ns/albu
 ARTIST_COVER_TTL = timedelta(days=30)
 ARTIST_COVER_MISS_TTL = timedelta(days=7)
 
+_PLACEHOLDER_ARTIST_COVER_MARKERS = (
+    "/images/artist//",
+    "/images/artist/d41d8cd98f00b204e9800998ecf8427e/",
+    "/images/artist/00000000000000000000000000000000/",
+)
+
+
+def is_placeholder_artist_cover(url: str) -> bool:
+    """Return True when url is blank or a known Deezer default silhouette placeholder."""
+    raw = (url or "").strip().lower()
+    if not raw:
+        return True
+    return any(marker in raw for marker in _PLACEHOLDER_ARTIST_COVER_MARKERS)
+
 
 def artist_id_for_key(artist_key: str) -> str:
     """Return a deterministic UUIDv5 for a normalized artist key."""
@@ -196,8 +210,12 @@ def group_artists(
         display_name = name_counts.most_common(1)[0][0] if name_counts else "Unknown Artist"
         artist_albums = albums_by_artist.get(key, [])
         cached = covers_map.get(key)
-        cached_url = cached[0] if cached else ""
-        cover_cached = bool(cached and is_artist_cover_fresh(cached[0], cached[1], now))
+        raw_cached_url = (cached[0] or "").strip() if cached else ""
+        is_cached_placeholder = bool(raw_cached_url) and is_placeholder_artist_cover(raw_cached_url)
+        cached_url = "" if is_cached_placeholder else raw_cached_url
+        cover_cached = bool(
+            cached and not is_cached_placeholder and is_artist_cover_fresh(cached[0], cached[1], now)
+        )
         local_cover = next(
             (a["cover"] for a in artist_albums if a.get("cover", "").startswith("/")),
             "",

@@ -106,7 +106,9 @@ const albumSortItems = [
 ]
 
 // Modals & drawers
+const nowPlayingRef = ref<InstanceType<typeof PlayerNowPlaying> | null>(null)
 const queueSlideoverOpen = ref(false)
+const shortcutsOpen = ref(false)
 const createPlaylistOpen = ref(false)
 const newPlaylistName = ref('')
 const renamePlaylistOpen = ref(false)
@@ -165,6 +167,13 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-material-symbols:graphic-eq-rounded',
       onSelect: () => {
         router.push('/player/now-playing')
+      },
+    },
+    {
+      label: 'Keyboard shortcuts',
+      icon: 'i-material-symbols:keyboard-outline-rounded',
+      onSelect: () => {
+        shortcutsOpen.value = true
       },
     },
     {
@@ -777,6 +786,7 @@ function handleKeydown(e: KeyboardEvent) {
   if (!user.value) return
   if (
     queueSlideoverOpen.value ||
+    shortcutsOpen.value ||
     createPlaylistOpen.value ||
     renamePlaylistOpen.value ||
     deletePlaylistOpen.value ||
@@ -797,7 +807,10 @@ function handleKeydown(e: KeyboardEvent) {
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return
 
-  if (e.code === 'Space') {
+  if (e.key === '?') {
+    e.preventDefault()
+    shortcutsOpen.value = true
+  } else if (e.code === 'Space') {
     e.preventDefault()
     audio.togglePlay()
   } else if (e.key === 'ArrowLeft') {
@@ -837,12 +850,40 @@ watch(
   () => route.fullPath,
   () => {
     if (mainRef.value) mainRef.value.scrollTop = 0
+    if (currentView.value === 'now-playing') queueSlideoverOpen.value = false
     if (user.value) void loadCurrentView()
     if (user.value && currentView.value === 'search' && !viewLoading.value) {
       focusInputById('player-search-input')
     }
   },
 )
+
+watch(
+  [() => audio.currentTrack.value, () => audio.isPlaying.value],
+  ([track, playing]) => {
+    if (typeof document === 'undefined') return
+    if (track) {
+      document.title = `${playing ? '▶' : '⏸'} ${track.title} — ${track.artist} · Kéo`
+    } else {
+      document.title = 'Kéo Player'
+    }
+  },
+  { immediate: true },
+)
+
+const keyboardShortcuts: Array<{ keys: string[]; label: string }> = [
+  { keys: ['Space'], label: 'Play / Pause' },
+  { keys: ['←', '→'], label: 'Seek backward / forward 5s' },
+  { keys: ['↑', '↓'], label: 'Volume up / down 5%' },
+  { keys: ['N', 'P'], label: 'Next / Previous track' },
+  { keys: ['S'], label: 'Toggle shuffle' },
+  { keys: ['R'], label: 'Cycle repeat mode' },
+  { keys: ['M'], label: 'Mute / Unmute' },
+  { keys: ['L'], label: 'Open Now Playing' },
+  { keys: ['F'], label: 'Toggle fullscreen' },
+  { keys: ['Esc'], label: 'Exit fullscreen / close dialog' },
+  { keys: ['?'], label: 'Show keyboard shortcuts' },
+]
 
 watch(viewLoading, (loading) => {
   if (!loading && user.value && currentView.value === 'search') {
@@ -885,6 +926,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
+  if (typeof document !== 'undefined') document.title = 'Kéo'
   if (searchTimer) clearTimeout(searchTimer)
   if (searchAbort) searchAbort.abort()
 })
@@ -1072,6 +1114,7 @@ onBeforeUnmount(() => {
           <!-- Now Playing embedded view -->
           <PlayerNowPlaying
             v-if="currentView === 'now-playing'"
+            ref="nowPlayingRef"
             @toggle-fullscreen="audio.fullscreenOpen.value = true"
             @toggle-star="toggleStar"
             @add-to-playlist="openAddToPlaylist"
@@ -1472,8 +1515,8 @@ onBeforeUnmount(() => {
                 class="group flex flex-col text-center min-w-0"
               >
                 <div
-                  class="aspect-square w-full overflow-hidden bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center"
-                  :class="artistCoverSrc(art.cover_url) && isArtistCoverLocal(art.cover_url) ? 'rounded-2xl' : 'rounded-full'"
+                  data-testid="player-artist-avatar"
+                  class="aspect-square w-full overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md group-hover:ring-primary/40 flex items-center justify-center"
                 >
                   <img
                     v-if="artistCoverSrc(art.cover_url)"
@@ -1500,8 +1543,7 @@ onBeforeUnmount(() => {
           <div v-else-if="currentView === 'artist-detail' && activeArtist" class="space-y-6">
             <div class="flex flex-col sm:flex-row gap-4 sm:items-center">
               <div
-                class="size-28 overflow-hidden bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 shrink-0 flex items-center justify-center"
-                :class="artistCoverSrc(activeArtist.cover_url) && isArtistCoverLocal(activeArtist.cover_url) ? 'rounded-2xl' : 'rounded-full'"
+                class="size-28 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/10 dark:ring-white/10 shrink-0 flex items-center justify-center"
               >
                 <img
                   v-if="artistCoverSrc(activeArtist.cover_url)"
@@ -2189,7 +2231,7 @@ onBeforeUnmount(() => {
 
     <!-- Desktop Bottom Player Bar -->
     <footer
-      v-if="audio.currentTrack.value"
+      v-if="audio.currentTrack.value && currentView !== 'now-playing'"
       class="hidden md:grid grid-cols-12 items-center gap-4 h-20 px-4 border-t border-default bg-elevated/80 backdrop-blur-md shrink-0"
       data-testid="player-bottom-bar"
     >
@@ -2240,11 +2282,20 @@ onBeforeUnmount(() => {
             color="neutral"
             variant="ghost"
             icon="i-material-symbols:shuffle-rounded"
+            class="min-h-9 min-w-9 justify-center"
             :class="audio.shuffle.value ? 'text-primary' : 'text-muted'"
             aria-label="Toggle shuffle"
             @click="audio.toggleShuffle()"
           />
-          <UButton size="sm" color="neutral" variant="ghost" icon="i-material-symbols:skip-previous-rounded" aria-label="Previous" @click="audio.prev()" />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            icon="i-material-symbols:skip-previous-rounded"
+            class="min-h-9 min-w-9 justify-center"
+            aria-label="Previous"
+            @click="audio.prev()"
+          />
           <UButton
             color="primary"
             variant="solid"
@@ -2253,12 +2304,21 @@ onBeforeUnmount(() => {
             :aria-label="audio.isPlaying.value ? 'Pause' : 'Play'"
             @click="audio.togglePlay()"
           />
-          <UButton size="sm" color="neutral" variant="ghost" icon="i-material-symbols:skip-next-rounded" aria-label="Next" @click="audio.next()" />
+          <UButton
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            icon="i-material-symbols:skip-next-rounded"
+            class="min-h-9 min-w-9 justify-center"
+            aria-label="Next"
+            @click="audio.next()"
+          />
           <UButton
             size="sm"
             color="neutral"
             variant="ghost"
             :icon="audio.repeat.value === 'one' ? 'i-material-symbols:repeat-one-rounded' : 'i-material-symbols:repeat-rounded'"
+            class="min-h-9 min-w-9 justify-center"
             :class="audio.repeat.value !== 'off' ? 'text-primary' : 'text-muted'"
             :aria-label="`Repeat: ${audio.repeat.value}`"
             @click="audio.cycleRepeat()"
@@ -2289,7 +2349,7 @@ onBeforeUnmount(() => {
           icon="i-material-symbols:queue-music-rounded"
           aria-label="Open queue"
           data-testid="bottom-bar-queue-btn"
-          class="min-h-9 tabular-nums"
+          class="min-h-9 min-w-9 justify-center tabular-nums"
           @click="queueSlideoverOpen = true"
         >
           <span class="text-xs">{{ audio.queue.value.length }}</span>
@@ -2299,6 +2359,7 @@ onBeforeUnmount(() => {
           color="neutral"
           variant="ghost"
           icon="i-material-symbols:lyrics-outline-rounded"
+          class="min-h-9 min-w-9 justify-center"
           aria-label="Open Now Playing and lyrics"
           to="/player/now-playing"
         />
@@ -2307,6 +2368,7 @@ onBeforeUnmount(() => {
           color="neutral"
           variant="ghost"
           icon="i-material-symbols:fullscreen-rounded"
+          class="min-h-9 min-w-9 justify-center"
           aria-label="Fullscreen player"
           @click="audio.fullscreenOpen.value = true"
         />
@@ -2315,6 +2377,7 @@ onBeforeUnmount(() => {
             size="sm"
             color="neutral"
             variant="ghost"
+            class="min-h-9 min-w-9 justify-center"
             :icon="audio.muted.value || audio.volume.value === 0 ? 'i-material-symbols:volume-off-rounded' : 'i-material-symbols:volume-up-rounded'"
             aria-label="Toggle mute"
             @click="audio.toggleMute()"
@@ -2403,7 +2466,7 @@ onBeforeUnmount(() => {
     <USlideover
       v-model:open="queueSlideoverOpen"
       title="Queue"
-      :ui="{ content: 'max-w-md flex flex-col', body: 'flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4' }"
+      :ui="{ overlay: 'z-50', content: 'z-50 bg-default max-w-md flex flex-col', body: 'flex-1 min-h-0 flex flex-col overflow-hidden p-3 sm:p-4' }"
     >
       <template #body>
         <PlayerQueueList tone="surface" />
@@ -2411,14 +2474,37 @@ onBeforeUnmount(() => {
     </USlideover>
 
     <!-- Fullscreen Now Playing Overlay -->
-    <PlayerNowPlaying
-      v-if="audio.fullscreenOpen.value"
-      fullscreen
-      @close="audio.fullscreenOpen.value = false"
-      @toggle-fullscreen="audio.fullscreenOpen.value = false"
-      @toggle-star="toggleStar"
-      @add-to-playlist="openAddToPlaylist"
-    />
+    <Teleport to="body">
+      <PlayerNowPlaying
+        v-if="audio.fullscreenOpen.value"
+        fullscreen
+        @close="audio.fullscreenOpen.value = false"
+        @toggle-fullscreen="audio.fullscreenOpen.value = false"
+        @toggle-star="toggleStar"
+        @add-to-playlist="openAddToPlaylist"
+      />
+    </Teleport>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <UModal v-model:open="shortcutsOpen" title="Keyboard shortcuts">
+      <template #body>
+        <div class="divide-y divide-default" data-testid="shortcuts-modal">
+          <div
+            v-for="item in keyboardShortcuts"
+            :key="item.label"
+            class="flex items-center justify-between gap-4 py-2.5 text-sm"
+          >
+            <span class="text-default">{{ item.label }}</span>
+            <span class="flex items-center gap-1 shrink-0">
+              <template v-for="(k, kIdx) in item.keys" :key="k">
+                <span v-if="kIdx > 0" class="text-xs text-muted">/</span>
+                <UKbd size="sm">{{ k }}</UKbd>
+              </template>
+            </span>
+          </div>
+        </div>
+      </template>
+    </UModal>
 
     <!-- Create Playlist Modal -->
     <UModal v-model:open="createPlaylistOpen" title="New playlist">

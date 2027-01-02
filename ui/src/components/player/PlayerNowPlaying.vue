@@ -129,6 +129,13 @@ function onArtistNavigate() {
   if (props.fullscreen) emit('close')
 }
 
+function openQueueTab() {
+  desktopPanel.value = 'queue'
+  mobileTab.value = 'queue'
+}
+
+defineExpose({ openQueueTab })
+
 const coverUrl = computed(() => {
   if (coverFailed.value) return ''
   return audio.currentTrack.value?.cover_url || ''
@@ -137,9 +144,9 @@ const coverUrl = computed(() => {
 
 <template>
   <div
-    class="relative flex flex-col overflow-hidden bg-stone-950 text-stone-100"
-    :class="fullscreen ? 'fixed inset-0 z-50 h-dvh w-screen' : 'h-full min-h-0 rounded-2xl border border-stone-800/80'"
-    data-testid="now-playing-view"
+    class="flex flex-col overflow-hidden bg-stone-950 text-stone-100"
+    :class="fullscreen ? 'fixed inset-0 z-50 h-dvh w-screen' : 'relative isolate h-full min-h-0 rounded-2xl border border-stone-800/80'"
+    :data-testid="fullscreen ? 'now-playing-fullscreen' : 'now-playing-view'"
   >
     <!-- Ambient blurred artwork backdrop -->
     <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">

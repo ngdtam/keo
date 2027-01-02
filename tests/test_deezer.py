@@ -163,12 +163,26 @@ def test_deezer_artist_picture_matches_and_filters_placeholders():
                     {"id": 4, "name": "Blank", "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist//250x250-000000-80-0-0.jpg"},
                 ]
             }
+        if "q=EmptyMd5" in url:
+            return {
+                "data": [
+                    {"id": 6, "name": "EmptyMd5", "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg"},
+                ]
+            }
+        if "q=ZeroHash" in url:
+            return {
+                "data": [
+                    {"id": 7, "name": "ZeroHash", "picture_medium": "https://cdn-images.dzcdn.net/images/artist/00000000000000000000000000000000/250x250.jpg"},
+                ]
+            }
         return {"data": [{"id": 5, "name": "Unrelated Band", "picture_medium": "https://cdn/unrelated.jpg"}]}
 
     dz = Deezer(fetcher=fake_fetch)
     assert dz.artist_picture("Amee") == "https://cdn-images.dzcdn.net/images/artist/amee/250x250.jpg"
     assert dz.artist_picture("Fallback") == "https://cdn-images.dzcdn.net/images/artist/fb/500x500.jpg"
     assert dz.artist_picture("Blank") == ""
+    assert dz.artist_picture("EmptyMd5") == ""
+    assert dz.artist_picture("ZeroHash") == ""
     assert dz.artist_picture("NoMatch") == ""
     assert dz.artist_picture("   ") == ""
     assert dz.artist_picture("Unknown Artist") == ""
@@ -193,6 +207,20 @@ def test_deezer_search_artists_maps_fields_and_filters_placeholders():
                     "nb_album": "bad",
                     "nb_fan": None,
                 },
+                {
+                    "id": 100,
+                    "name": "EmptyMd5 Portrait",
+                    "picture_medium": "https://e-cdns-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg",
+                    "nb_album": 1,
+                    "nb_fan": 2,
+                },
+                {
+                    "id": 101,
+                    "name": "ZeroHash Portrait",
+                    "picture_medium": "https://cdn-images.dzcdn.net/images/artist/00000000000000000000000000000000/250x250.jpg",
+                    "nb_album": 1,
+                    "nb_fan": 2,
+                },
                 {"id": 0, "name": "Missing Id"},
             ]
         }
@@ -200,7 +228,7 @@ def test_deezer_search_artists_maps_fields_and_filters_placeholders():
     dz = Deezer(fetcher=fake_fetch)
     assert dz.search_artists("  ") == []
     results = dz.search_artists("Taylor")
-    assert len(results) == 2
+    assert len(results) == 4
     assert results[0].artist_id == "12246"
     assert results[0].name == "Taylor Swift"
     assert results[0].picture_url == "https://cdn-images.dzcdn.net/images/artist/ts/250x250.jpg"
@@ -209,6 +237,8 @@ def test_deezer_search_artists_maps_fields_and_filters_placeholders():
     assert results[1].picture_url == ""
     assert results[1].nb_album == 0
     assert results[1].nb_fan == 0
+    assert results[2].picture_url == ""
+    assert results[3].picture_url == ""
 
     err_dz = Deezer(fetcher=lambda _u: {"error": {"message": "Quota limit"}})
     with pytest.raises(DeezerError, match="Quota limit"):
@@ -242,4 +272,59 @@ def test_release_group_tracks_parses_year_and_genre():
     assert len(tracks) == 1
     assert tracks[0].year == "2024"
     assert tracks[0].genre == "Pop"
+
+
+def test_group_artists_ignores_cached_deezer_placeholder():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from keo.core.catalog_grouping import artist_group_key, group_artists, is_placeholder_artist_cover
+
+    assert is_placeholder_artist_cover("") is True
+    assert is_placeholder_artist_cover("https://e-cdns-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg") is True
+    assert is_placeholder_artist_cover("https://cdn-images.dzcdn.net/images/artist/00000000000000000000000000000000/250x250.jpg") is True
+    assert is_placeholder_artist_cover("https://cdn-images.dzcdn.net/images/artist/realhash/250x250.jpg") is False
+
+    row_no_cover = SimpleNamespace(
+        kind="uuid",
+        ident="u1",
+        artist="Ghost Artist",
+        album="",
+        album_artist="",
+        cover="",
+        cover_url="",
+        size=100,
+        color="green",
+    )
+    row_with_local = SimpleNamespace(
+        kind="uuid",
+        ident="u2",
+        artist="Local Fallback",
+        album="",
+        album_artist="",
+        cover="/api/player/tracks/u2/cover",
+        cover_url="",
+        size=100,
+        color="green",
+    )
+    now = datetime.now(timezone.utc).isoformat()
+    artists, _ = group_artists(
+        [row_no_cover, row_with_local],
+        [],
+        artist_covers={
+            artist_group_key("Ghost Artist"): (
+                "https://e-cdns-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg",
+                now,
+            ),
+            artist_group_key("Local Fallback"): (
+                "https://e-cdns-images.dzcdn.net/images/artist//250x250.jpg",
+                now,
+            ),
+        },
+    )
+    by_name = {a["artist"]: a for a in artists}
+    assert by_name["Ghost Artist"]["cover"] == ""
+    assert by_name["Ghost Artist"]["cover_cached"] is False
+    assert by_name["Local Fallback"]["cover"] == "/api/player/tracks/u2/cover"
+    assert by_name["Local Fallback"]["cover_cached"] is False
 
