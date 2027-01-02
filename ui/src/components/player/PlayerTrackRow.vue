@@ -110,7 +110,7 @@ const emit = defineEmits<{
             </template>
             <span class="truncate">{{ track.title }}</span>
           </p>
-          <p class="text-sm text-muted truncate">{{ subtitle }}</p>
+          <p v-if="subtitle" class="text-sm text-muted truncate">{{ subtitle }}</p>
         </div>
       </button>
 

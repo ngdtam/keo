@@ -657,3 +657,87 @@ def test_history_api_client_play_id_validation_and_conflict(tmp_path):
             assert conflict.status_code == 409
     finally:
         store.close()
+
+
+def test_player_tracks_sort_order_and_filter(tmp_path):
+    app, lib, store, admin, (s1, s2, s3, _bm), music, _data = _make_all_app(tmp_path)
+    # Add a Vietnamese-titled track to test diacritic-folding filter on /api/player/tracks
+    f4 = music / "SOOBIN" / "BẬT NÓ LÊN" / "01 - giá như.m4a"
+    f4.parent.mkdir(parents=True, exist_ok=True)
+    f4.write_bytes(b"0123456789abcdef")
+    s4 = lib.upsert_scanned_song("SOOBIN", "giá như", str(f4), album="BẬT NÓ LÊN")
+    lib.set_audio_cache(
+        s4.id,
+        audio_path=str(f4),
+        mtime=103.0,
+        size=16,
+        card="AAC · 256 kbps",
+        details=(("Duration", "3:20"),),
+        has_cover=False,
+        album="BẬT NÓ LÊN",
+        album_artist="SOOBIN",
+        track_number=1,
+        disc_number=1,
+    )
+    try:
+        with TestClient(app) as client:
+            client.post(
+                "/api/admin/listeners",
+                headers={"X-Api-Key": admin.api_key},
+                json={"username": "listener_sort", "password": "pw1"},
+            )
+            assert client.post(
+                "/api/player/auth/login",
+                json={"username": "listener_sort", "password": "pw1"},
+            ).status_code == 200
+
+            # Recent default (desc) vs asc (reversed)
+            recent_desc = client.get("/api/player/tracks?sort=recent").json()
+            recent_asc = client.get("/api/player/tracks?sort=recent&order=asc").json()
+            assert recent_desc["total"] == 4
+            assert [t["track_uuid"] for t in recent_asc["tracks"]] == list(
+                reversed([t["track_uuid"] for t in recent_desc["tracks"]])
+            )
+
+            # Title default (asc) vs desc
+            title_asc = client.get("/api/player/tracks?sort=title").json()["tracks"]
+            title_desc = client.get("/api/player/tracks?sort=title&order=desc").json()["tracks"]
+            assert [t["title"] for t in title_asc] == sorted(
+                [t["title"] for t in title_asc], key=str.casefold
+            )
+            assert [t["track_uuid"] for t in title_desc] == list(
+                reversed([t["track_uuid"] for t in title_asc])
+            )
+
+            # Artist default (asc) vs desc
+            artist_asc = client.get("/api/player/tracks?sort=artist").json()["tracks"]
+            artist_desc = client.get("/api/player/tracks?sort=artist&order=desc").json()["tracks"]
+            assert [t["artist"] for t in artist_asc] == sorted(
+                [t["artist"] for t in artist_asc], key=str.casefold
+            )
+            assert [t["track_uuid"] for t in artist_desc] == list(
+                reversed([t["track_uuid"] for t in artist_asc])
+            )
+
+            # Filter by title, artist, album, and Vietnamese diacritic folding
+            by_title = client.get("/api/player/tracks?q=Plain").json()
+            assert by_title["total"] == 1
+            assert by_title["tracks"][0]["track_uuid"] == s3.track_uuid
+
+            by_album = client.get("/api/player/tracks?q=Album A").json()
+            assert by_album["total"] == 2
+            assert {t["track_uuid"] for t in by_album["tracks"]} == {s1.track_uuid, s2.track_uuid}
+
+            by_folded = client.get("/api/player/tracks?q=gia nhu bat no len").json()
+            assert by_folded["total"] == 1
+            assert by_folded["tracks"][0]["track_uuid"] == s4.track_uuid
+
+            # Pagination after filter
+            paged = client.get("/api/player/tracks?sort=title&limit=2&offset=1").json()
+            assert paged["total"] == 4
+            assert len(paged["tracks"]) == 2
+            assert [t["track_uuid"] for t in paged["tracks"]] == [
+                t["track_uuid"] for t in title_asc[1:3]
+            ]
+    finally:
+        store.close()

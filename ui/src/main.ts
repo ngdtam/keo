@@ -29,6 +29,7 @@ const router = createRouter({
     { path: '/player/albums/:albumId', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'album-detail' } },
     { path: '/player/artists', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'artists' } },
     { path: '/player/artists/:artistId', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'artist-detail' } },
+    { path: '/player/tracks', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'tracks' } },
     { path: '/player/search', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'search' } },
     { path: '/player/playlists', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'playlists' } },
     { path: '/player/playlists/:playlistId', component: () => import('./pages/PlayerPage.vue'), meta: { view: 'playlist-detail' } },

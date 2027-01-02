@@ -1220,3 +1220,212 @@ test('batch 5 instant search, search tabs, album quick-play, and right-click con
   await expect(mpage.getByRole('heading', { name: 'Double Album' })).toBeVisible();
   await mctx.close();
 });
+
+test('batch 6 tracks page, album/playlist detail, home discovery, and cosmetic fixes (desktop 1280x800 + mobile 390x844)', async ({ browser }) => {
+  test.setTimeout(90000);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+
+  await page.goto(`${PLAYER_URL}/player`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator('#player-username').fill(LISTENER_USER);
+  await page.locator('#player-password').fill(LISTENER_PASS);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Welcome back')).toBeVisible();
+
+  // Switch to Dark mode
+  await page.locator('aside').getByRole('button').last().click();
+  await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+
+  // 6.4: Platform-aware shortcut hint (Linux/Windows -> Ctrl K)
+  await expect(page.getByTestId('player-search-shortcut')).toHaveText('Ctrl K');
+
+  // 6.4: Quick search modal has only ONE × button when query is non-empty
+  await page.keyboard.press('Control+k');
+  const cmdBody = page.getByTestId('player-search-modal');
+  await expect(cmdBody).toBeVisible();
+  await page.locator('#player-command-search-input').fill('SOOBIN');
+  const cmdDialog = page.getByRole('dialog');
+  await expect(cmdDialog.getByRole('button', { name: 'Close search' })).toHaveCount(1);
+  await expect(cmdDialog.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(cmdBody).toBeHidden();
+
+  // 6.3: Home Most played, Albums to spin stability across play/pause, refresh ↻, View all -> Tracks
+  if (process.env.KEO_BATCH6_TEST === '1') {
+    const mostPlayed = page.getByTestId('home-most-played');
+    await expect(mostPlayed).toBeVisible();
+    await expect(mostPlayed).toContainText(/plays?/);
+    await mostPlayed.scrollIntoViewIfNeeded();
+    await saveShot(page, 'batch6-home-most-played-dark.png');
+
+    await page.locator('aside').getByRole('button').last().click();
+    await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+    await page.getByRole('menuitemcheckbox', { name: 'Light' }).click();
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
+    await page.waitForTimeout(150);
+    await saveShot(page, 'batch6-home-most-played-light.png');
+
+    await page.locator('aside').getByRole('button').last().click();
+    await page.getByRole('menuitem', { name: 'Appearance' }).hover();
+    await page.getByRole('menuitemcheckbox', { name: 'Dark' }).click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+  }
+
+  const spinSection = page.getByTestId('home-albums-to-spin');
+  await expect(spinSection).toBeVisible();
+  const spinBefore = await spinSection.locator('[data-testid="player-album-card"] p.font-track').allTextContents();
+  expect(spinBefore.length).toBeGreaterThan(1);
+
+  // Play & pause must NOT reshuffle Albums to spin
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByTestId('player-bottom-bar')).toBeVisible();
+  await page.getByTestId('player-bottom-bar').getByRole('button', { name: 'Pause' }).click();
+  await page.waitForTimeout(300);
+  const spinAfterPause = await spinSection.locator('[data-testid="player-album-card"] p.font-track').allTextContents();
+  expect(spinAfterPause).toEqual(spinBefore);
+
+  // Clicking ↻ MUST change Albums to spin order
+  await page.getByTestId('refresh-random-albums').click();
+  await expect.poll(async () =>
+    (await spinSection.locator('[data-testid="player-album-card"] p.font-track').allTextContents()).join('|'),
+  ).not.toBe(spinBefore.join('|'));
+
+  // Recently added View all -> /player/tracks
+  await page.getByTestId('home-recently-added-view-all').click();
+  await expect(page).toHaveURL(/\/player\/tracks$/);
+  await expect(page.getByRole('heading', { name: 'Tracks', exact: true })).toBeVisible();
+
+  // 6.1: Tracks sort, order toggle ↑↓, filter, right-click menu
+  const trackRows = page.getByTestId('tracks-page-row');
+  await expect(trackRows.first()).toBeVisible();
+  await page.waitForTimeout(400);
+  await saveShot(page, 'batch6-tracks-dark.png');
+
+  await page.locator('#player-tracks-sort').click();
+  await page.getByRole('option', { name: 'Title' }).click();
+  await page.waitForTimeout(250);
+  const titlesAsc = await trackRows.locator('p.font-track').allTextContents();
+  const sortedAsc = [...titlesAsc].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  expect(titlesAsc.map((t) => t.trim())).toEqual(sortedAsc.map((t) => t.trim()));
+
+  await page.getByTestId('tracks-order-toggle').click();
+  await page.waitForTimeout(250);
+  const titlesDesc = await trackRows.locator('p.font-track').allTextContents();
+  expect(titlesDesc.map((t) => t.trim())).toEqual([...titlesAsc].reverse().map((t) => t.trim()));
+
+  const tracksFilter = page.locator('#player-tracks-filter');
+  await tracksFilter.fill('gia nhu');
+  await expect.poll(async () => trackRows.count()).toBe(1);
+  await expect(trackRows.first()).toContainText('giá như');
+  await tracksFilter.fill('');
+  await expect.poll(async () => trackRows.count()).toBeGreaterThan(1);
+
+  // Right-click menu on Tracks row
+  await trackRows.first().click({ button: 'right' });
+  const ctxMenu = page.getByRole('menu');
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Play next' })).toBeVisible();
+  await expect(ctxMenu.getByRole('menuitem', { name: 'Add to queue' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(ctxMenu).toBeHidden();
+
+  // 6.2: Album detail header (ambient gradient, total duration, genre chip), filter, condensed subtitle, Play next / Add to queue
+  await page.getByRole('link', { name: 'Albums', exact: true }).click();
+  await page.getByTestId('player-album-card').filter({ hasText: 'Double Album' }).click();
+  const albHeader = page.getByTestId('album-detail-header');
+  await expect(albHeader).toBeVisible();
+  await expect(albHeader).toHaveAttribute('data-has-ambient', 'true');
+  await expect(page.getByTestId('album-total-duration')).toBeVisible();
+  await expect(page.getByTestId('disc-header')).toHaveCount(2);
+  if (process.env.KEO_BATCH6_TEST === '1') {
+    await expect(page.getByTestId('album-genre-chip')).toBeVisible();
+    // Same-artist track hides subtitle; different-artist track shows subtitle
+    const albRows = page.getByTestId('album-track-row');
+    const sameArtistRow = albRows.filter({ hasText: 'Test Track Two' }).first();
+    const diffArtistRow = albRows.filter({ hasText: 'Guest Track' }).first();
+    await expect(sameArtistRow.locator('p.text-sm.text-muted')).toHaveCount(0);
+    await expect(diffArtistRow.locator('p.text-sm.text-muted')).toContainText('Guest Artist');
+  }
+  await saveShot(page, 'batch6-album-detail-dark.png');
+
+  // Filter tracks inside album
+  const albFilter = page.locator('#album-track-filter');
+  const fullAlbTrackCount = await page.getByTestId('album-track-row').count();
+  expect(fullAlbTrackCount).toBeGreaterThanOrEqual(2);
+  await albFilter.fill('Test Track Three');
+  await expect(page.getByTestId('album-track-row')).toHaveCount(1);
+  await albFilter.fill('');
+  await expect(page.getByTestId('album-track-row')).toHaveCount(fullAlbTrackCount);
+
+  // Play next / Add to queue order verification on Album detail
+  const albTrackTitles = (await page.getByTestId('album-track-row').locator('p.font-track').allTextContents()).map((t) => t.trim());
+  await page.getByTestId('album-play-next-btn').click();
+  await page.getByTestId('bottom-bar-queue-btn').click();
+  const qSlide = page.getByRole('dialog', { name: 'Queue' });
+  await expect(qSlide).toBeVisible();
+  const upNextAfterNext = (await qSlide.locator('[data-testid="queue-item"][data-section="up-next"] p.font-track').allTextContents()).map((t) => t.trim());
+  expect(upNextAfterNext.slice(0, albTrackTitles.length)).toEqual(albTrackTitles);
+  await page.keyboard.press('Escape');
+  await expect(qSlide).toBeHidden();
+
+  await page.getByTestId('album-add-queue-btn').click();
+  await page.getByTestId('bottom-bar-queue-btn').click();
+  await expect(qSlide).toBeVisible();
+  const upNextAfterAdd = (await qSlide.locator('[data-testid="queue-item"][data-section="up-next"] p.font-track').allTextContents()).map((t) => t.trim());
+  expect(upNextAfterAdd.slice(-albTrackTitles.length)).toEqual(albTrackTitles);
+  await page.keyboard.press('Escape');
+  await expect(qSlide).toBeHidden();
+
+  // Playlist detail: duration, filter, Play next / Add to queue
+  if (process.env.KEO_BATCH3_TEST === '1') {
+    await page.getByRole('link', { name: 'Dup Playlist' }).click();
+    await expect(page.getByTestId('playlist-detail-header')).toBeVisible();
+    await expect(page.getByTestId('playlist-total-duration')).toBeVisible();
+    await expect(page.getByTestId('playlist-play-next-btn')).toBeVisible();
+    await expect(page.getByTestId('playlist-add-queue-btn')).toBeVisible();
+    const plFilter = page.locator('#playlist-track-filter');
+    await plFilter.fill('Test Track Three');
+    await expect(page.getByTestId('playlist-track-row')).toHaveCount(1);
+    await expect(page.getByTestId('playlist-track-row').first().getByRole('button', { name: 'Move up' })).toBeDisabled();
+    await plFilter.fill('');
+  }
+
+  expect(errors).toEqual([]);
+  await ctx.close();
+
+  // 6.4: macOS platform hint check (⌘K)
+  const macCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const macPage = await macCtx.newPage();
+  await macPage.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' });
+  });
+  await macPage.goto(`${PLAYER_URL}/player`);
+  await macPage.locator('#player-username').fill(LISTENER_USER);
+  await macPage.locator('#player-password').fill(LISTENER_PASS);
+  await macPage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(macPage.getByTestId('player-search-shortcut')).toHaveText('⌘K');
+  await macCtx.close();
+
+  // Mobile 390x844: Tracks via Listener menu, zero horizontal overflow
+  const mctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mpage = await mctx.newPage();
+  await mpage.goto(`${PLAYER_URL}/player`);
+  await mpage.locator('#player-username').fill(LISTENER_USER);
+  await mpage.locator('#player-password').fill(LISTENER_PASS);
+  await mpage.getByRole('button', { name: 'Sign in' }).click();
+  await expect(mpage.getByText('Welcome back')).toBeVisible();
+  await mpage.getByRole('button', { name: 'Listener menu' }).click();
+  await mpage.getByRole('menuitem', { name: 'Tracks' }).click();
+  await expect(mpage).toHaveURL(/\/player\/tracks$/);
+  await expect(mpage.getByTestId('tracks-page-row').first()).toBeVisible();
+  const overflow = await mpage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  expect(overflow).toBe(false);
+  await mpage.waitForTimeout(400);
+  await saveShot(mpage, 'batch6-mobile-tracks.png');
+  await mctx.close();
+});

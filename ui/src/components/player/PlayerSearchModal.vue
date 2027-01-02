@@ -32,6 +32,7 @@ const quickLinks = [
   { label: 'Home', to: '/player', icon: 'i-material-symbols:home-outline-rounded' },
   { label: 'Albums', to: '/player/albums', icon: 'i-material-symbols:album-outline' },
   { label: 'Artists', to: '/player/artists', icon: 'i-material-symbols:person-outline-rounded' },
+  { label: 'Tracks', to: '/player/tracks', icon: 'i-material-symbols:music-note-rounded' },
   { label: 'Search', to: '/player/search', icon: 'i-material-symbols:search-rounded' },
   { label: 'Playlists', to: '/player/playlists', icon: 'i-material-symbols:queue-music-rounded' },
   { label: 'Favorites', to: '/player/favorites', icon: 'i-material-symbols:star-outline-rounded' },
@@ -262,18 +263,7 @@ function coverUrlFor(key: string, url: string): string {
           class="flex-1"
           :ui="{ base: 'bg-transparent focus-visible:ring-0' }"
           @keydown="onSearchKeydown"
-        >
-          <template v-if="query" #trailing>
-            <UButton
-              color="neutral"
-              variant="ghost"
-              size="md"
-              icon="i-material-symbols:close-rounded"
-              aria-label="Clear search"
-              @click="query = ''"
-            />
-          </template>
-        </UInput>
+        />
         <UButton
           color="neutral"
           variant="ghost"
@@ -294,7 +284,7 @@ function coverUrlFor(key: string, url: string): string {
         <!-- Empty query: quick navigation -->
         <div v-if="!query.trim()" class="flex flex-col gap-2">
           <p class="text-[13px] font-medium text-muted px-1">Quick navigation</p>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5" @mouseleave="activeIndex = -1">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5" @mouseleave="activeIndex = -1">
             <UButton
               v-for="item in quickLinks"
               :key="item.to"

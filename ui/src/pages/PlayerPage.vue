@@ -33,12 +33,18 @@ type PlayerView =
   | 'album-detail'
   | 'artists'
   | 'artist-detail'
+  | 'tracks'
   | 'search'
   | 'playlists'
   | 'playlist-detail'
   | 'favorites'
   | 'history'
   | 'now-playing'
+
+const isMac =
+  typeof navigator !== 'undefined' &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+const searchShortcutLabel = isMac ? '⌘K' : 'Ctrl K'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,13 +66,24 @@ const brokenArtistCovers = ref<Set<string>>(new Set())
 const brokenCovers = ref<Set<string>>(new Set())
 
 const homeData = ref<PlayerHomeResponse | null>(null)
+const homeRandomAlbums = ref<PlayerAlbum[]>([])
+const homeTopTracks = ref<PlayerTrack[]>([])
+const refreshingAlbums = ref(false)
 const albums = ref<PlayerAlbum[]>([])
 const activeAlbum = ref<PlayerAlbum | null>(null)
 const activeAlbumTracks = ref<PlayerTrack[]>([])
+const albumTrackFilter = ref('')
 const artists = ref<PlayerArtist[]>([])
 const activeArtist = ref<PlayerArtist | null>(null)
 const activeArtistAlbums = ref<PlayerAlbum[]>([])
 const activeArtistTracks = ref<PlayerTrack[]>([])
+const tracksList = ref<PlayerTrack[]>([])
+const tracksTotal = ref(0)
+const tracksSort = ref<'recent' | 'title' | 'artist'>('recent')
+const tracksOrder = ref<'asc' | 'desc'>('desc')
+const tracksFilter = ref('')
+const tracksLoadingMore = ref(false)
+const TRACKS_PAGE_SIZE = 100
 const searchQuery = ref('')
 const searchResults = ref<PlayerSearchResponse | null>(null)
 const searchTab = ref<'all' | 'artists' | 'albums' | 'tracks'>('all')
@@ -75,6 +92,7 @@ const busyAlbumId = ref('')
 const playlists = ref<PlayerPlaylist[]>([])
 const activePlaylist = ref<PlayerPlaylist | null>(null)
 const activePlaylistTracks = ref<PlayerTrack[]>([])
+const playlistTrackFilter = ref('')
 const favorites = ref<PlayerTrack[]>([])
 const historyTab = ref<'recent' | 'log' | 'top'>('recent')
 const recentTracks = ref<PlayerTrack[]>([])
@@ -111,6 +129,12 @@ const albumSortItems = [
   { label: 'Year', value: 'year' },
 ]
 
+const tracksSortItems = [
+  { label: 'Recent', value: 'recent' },
+  { label: 'Title', value: 'title' },
+  { label: 'Artist', value: 'artist' },
+]
+
 // Modals & drawers
 const nowPlayingRef = ref<InstanceType<typeof PlayerNowPlaying> | null>(null)
 const queueSlideoverOpen = ref(false)
@@ -128,6 +152,9 @@ const quickNewPlaylistName = ref('')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchAbort: AbortController | null = null
 let searchSeq = 0
+let tracksFilterTimer: ReturnType<typeof setTimeout> | null = null
+let tracksAbort: AbortController | null = null
+let tracksSeq = 0
 
 const currentView = computed<PlayerView>(() => {
   const v = route.meta.view
@@ -139,6 +166,7 @@ const navItems = [
   { to: '/player', label: 'Home', icon: 'i-material-symbols:home-outline-rounded', view: 'home' },
   { to: '/player/albums', label: 'Albums', icon: 'i-material-symbols:album-outline', view: 'albums' },
   { to: '/player/artists', label: 'Artists', icon: 'i-material-symbols:person-outline-rounded', view: 'artists' },
+  { to: '/player/tracks', label: 'Tracks', icon: 'i-material-symbols:music-note-rounded', view: 'tracks' },
   { to: '/player/search', label: 'Search', icon: 'i-material-symbols:search-rounded', view: 'search' },
   { to: '/player/playlists', label: 'Playlists', icon: 'i-material-symbols:queue-music-rounded', view: 'playlists' },
   { to: '/player/favorites', label: 'Favorites', icon: 'i-material-symbols:star-outline-rounded', view: 'favorites' },
@@ -167,6 +195,13 @@ const userMenuItems = computed<DropdownMenuItem[][]>(() => [
       icon: 'i-material-symbols:person-outline-rounded',
       onSelect: () => {
         router.push('/player/artists')
+      },
+    },
+    {
+      label: 'Tracks',
+      icon: 'i-material-symbols:music-note-rounded',
+      onSelect: () => {
+        router.push('/player/tracks')
       },
     },
     {
@@ -248,6 +283,44 @@ const miniBarProgressPct = computed(() => {
   return Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0))
 })
 
+function foldText(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+}
+
+function matchesTrackFilter(track: PlayerTrack, rawQuery: string): boolean {
+  const q = foldText(rawQuery.trim())
+  if (!q) return true
+  const haystack = foldText(`${track.title} ${track.artist} ${track.album || ''}`)
+  if (haystack.includes(q)) return true
+  const tokens = q.split(/\s+/).filter(Boolean)
+  return tokens.length > 0 && tokens.every((tok) => haystack.includes(tok))
+}
+
+function formatTotalDuration(tracks: PlayerTrack[]): string {
+  const totalSec = Math.round(
+    tracks.reduce((sum, t) => sum + (t.duration && t.duration > 0 ? t.duration : 0), 0),
+  )
+  if (totalSec <= 0) return ''
+  if (totalSec >= 3600) {
+    const h = Math.floor(totalSec / 3600)
+    const m = Math.floor((totalSec % 3600) / 60)
+    return m > 0 ? `${h} hr ${m} min` : `${h} hr`
+  }
+  if (totalSec >= 60) return `${Math.floor(totalSec / 60)} min`
+  return `${totalSec} sec`
+}
+
+function albumTrackSubtitle(track: PlayerTrack, album: PlayerAlbum | null): string {
+  const trackArtist = (track.artist || '').trim()
+  const refArtist = (album?.artist || track.album_artist || '').trim()
+  if (!trackArtist || trackArtist.toLowerCase() === refArtist.toLowerCase()) return ''
+  return trackArtist
+}
+
 const albumDiscGroups = computed(() => {
   const map = new Map<number, { track: PlayerTrack; flatIdx: number }[]>()
   activeAlbumTracks.value.forEach((track, flatIdx) => {
@@ -261,7 +334,50 @@ const albumDiscGroups = computed(() => {
     .map(([disc, items]) => ({ disc, items }))
 })
 
+const filteredAlbumDiscGroups = computed(() => {
+  const q = albumTrackFilter.value.trim()
+  if (!q) return albumDiscGroups.value
+  return albumDiscGroups.value
+    .map((group) => ({
+      disc: group.disc,
+      items: group.items.filter(({ track }) => matchesTrackFilter(track, q)),
+    }))
+    .filter((group) => group.items.length > 0)
+})
+
 const hasMultipleDiscs = computed(() => albumDiscGroups.value.length > 1)
+
+const albumTotalDuration = computed(() => formatTotalDuration(activeAlbumTracks.value))
+
+const albumGenre = computed(
+  () =>
+    activeAlbum.value?.genre?.trim() ||
+    activeAlbumTracks.value.find((t) => t.genre?.trim())?.genre?.trim() ||
+    '',
+)
+
+const playlistTotalDuration = computed(() => formatTotalDuration(activePlaylistTracks.value))
+
+const playlistGenres = computed(() =>
+  Array.from(
+    new Set(
+      activePlaylistTracks.value
+        .map((t) => t.genre?.trim())
+        .filter((g): g is string => Boolean(g)),
+    ),
+  ).slice(0, 3),
+)
+
+const playlistHeaderCover = computed(
+  () => activePlaylistTracks.value.map((t) => coverSrc(t.cover_url)).find(Boolean) || '',
+)
+
+const filteredPlaylistTracks = computed(() => {
+  const q = playlistTrackFilter.value.trim()
+  return activePlaylistTracks.value
+    .map((track, origIdx) => ({ track, origIdx }))
+    .filter(({ track }) => !q || matchesTrackFilter(track, q))
+})
 
 function isCurrentPlaylistRow(track: PlayerTrack, idx: number): boolean {
   if (!isCurrentTrack(track.track_uuid)) return false
@@ -470,6 +586,10 @@ async function handleLogout() {
   user.value = null
   playlists.value = []
   homeData.value = null
+  homeRandomAlbums.value = []
+  homeTopTracks.value = []
+  tracksList.value = []
+  tracksTotal.value = 0
 }
 
 async function loadPlaylists() {
@@ -505,6 +625,114 @@ async function loadHistory() {
   }
 }
 
+async function loadTracks(reset = true) {
+  const seq = ++tracksSeq
+  tracksAbort?.abort()
+  const controller = new AbortController()
+  tracksAbort = controller
+  if (!reset) tracksLoadingMore.value = true
+  const offset = reset ? 0 : tracksList.value.length
+  const params = new URLSearchParams({
+    sort: tracksSort.value,
+    order: tracksOrder.value,
+    limit: String(TRACKS_PAGE_SIZE),
+    offset: String(offset),
+  })
+  const q = tracksFilter.value.trim()
+  if (q) params.set('q', q)
+  try {
+    const res = await playerGet<{ tracks: PlayerTrack[]; total: number }>(
+      `/api/player/tracks?${params.toString()}`,
+      controller.signal,
+    )
+    if (seq !== tracksSeq || controller.signal.aborted) return
+    tracksList.value = reset ? res.tracks : [...tracksList.value, ...res.tracks]
+    tracksTotal.value = res.total
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return
+    if (err instanceof PlayerAuthError) {
+      user.value = null
+      audio.resetAudio()
+      return
+    }
+    if (seq === tracksSeq) {
+      if (reset) viewError.value = err instanceof Error ? err.message : 'Failed to load tracks'
+      else showError(err, 'Failed to load more tracks')
+    }
+  } finally {
+    if (!reset && seq === tracksSeq) tracksLoadingMore.value = false
+  }
+}
+
+function onTracksSortChange(next: string) {
+  if (next !== 'recent' && next !== 'title' && next !== 'artist') return
+  tracksSort.value = next
+  tracksOrder.value = next === 'recent' ? 'desc' : 'asc'
+  void loadTracks(true)
+}
+
+function toggleTracksOrder() {
+  tracksOrder.value = tracksOrder.value === 'asc' ? 'desc' : 'asc'
+  void loadTracks(true)
+}
+
+function onTracksFilterInput(val: string) {
+  tracksFilter.value = val
+  if (tracksFilterTimer) clearTimeout(tracksFilterTimer)
+  if (!val.trim()) {
+    void loadTracks(true)
+    return
+  }
+  tracksFilterTimer = setTimeout(() => {
+    void loadTracks(true)
+  }, 220)
+}
+
+async function refreshHomeHistory() {
+  if (!user.value) return
+  try {
+    const [recentRes, topRes] = await Promise.all([
+      playerGet<{ tracks: PlayerTrack[] }>('/api/player/history/recent?limit=20'),
+      playerGet<{ tracks: PlayerTrack[] }>('/api/player/history/top?limit=10'),
+    ])
+    if (homeData.value) {
+      homeData.value = { ...homeData.value, recently_played: recentRes.tracks }
+    }
+    homeTopTracks.value = topRes.tracks
+  } catch (err) {
+    if (err instanceof PlayerAuthError) {
+      user.value = null
+      audio.resetAudio()
+    }
+  }
+}
+
+async function refreshRandomAlbums() {
+  if (refreshingAlbums.value) return
+  refreshingAlbums.value = true
+  try {
+    const res = await playerGet<PlayerHomeResponse>('/api/player/home')
+    let next = res.random_albums
+    const sameOrder =
+      next.length > 1 &&
+      next.length === homeRandomAlbums.value.length &&
+      next.every((a, i) => a.album_id === homeRandomAlbums.value[i]?.album_id)
+    if (sameOrder) {
+      next = [...next.slice(1), next[0]]
+    }
+    homeRandomAlbums.value = next
+  } catch (err) {
+    showError(err, 'Could not refresh albums')
+  } finally {
+    refreshingAlbums.value = false
+  }
+}
+
+function openTopTracksHistory() {
+  historyTab.value = 'top'
+  void router.push('/player/history')
+}
+
 async function loadCurrentView() {
   if (!user.value) return
   const view = currentView.value
@@ -513,7 +741,15 @@ async function loadCurrentView() {
   viewError.value = ''
   try {
     if (view === 'home') {
-      homeData.value = await playerGet<PlayerHomeResponse>('/api/player/home')
+      const [homeRes, topRes] = await Promise.all([
+        playerGet<PlayerHomeResponse>('/api/player/home'),
+        playerGet<{ tracks: PlayerTrack[] }>('/api/player/history/top?limit=10'),
+      ])
+      homeData.value = homeRes
+      homeTopTracks.value = topRes.tracks
+      if (homeRandomAlbums.value.length === 0) {
+        homeRandomAlbums.value = homeRes.random_albums
+      }
     } else if (view === 'albums') {
       const res = await playerGet<{ albums: PlayerAlbum[] }>(
         `/api/player/albums?sort=${encodeURIComponent(albumSort.value)}&limit=200`,
@@ -526,6 +762,7 @@ async function loadCurrentView() {
       )
       activeAlbum.value = res.album
       activeAlbumTracks.value = res.tracks
+      albumTrackFilter.value = ''
     } else if (view === 'artists') {
       const res = await playerGet<{ artists: PlayerArtist[] }>('/api/player/artists?limit=200')
       artists.value = res.artists
@@ -539,6 +776,8 @@ async function loadCurrentView() {
       activeArtist.value = res.artist
       activeArtistAlbums.value = res.albums
       activeArtistTracks.value = res.tracks
+    } else if (view === 'tracks') {
+      await loadTracks(true)
     } else if (view === 'search') {
       const q = String(route.query.q || '')
       if (q !== searchQuery.value) searchQuery.value = q
@@ -556,6 +795,7 @@ async function loadCurrentView() {
       )
       activePlaylist.value = res.playlist
       activePlaylistTracks.value = res.tracks
+      playlistTrackFilter.value = ''
     } else if (view === 'favorites') {
       const res = await playerGet<{ tracks: PlayerTrack[] }>('/api/player/stars')
       favorites.value = res.tracks
@@ -690,6 +930,8 @@ function applyStarState(trackUuid: string, starred: boolean) {
       recently_played: patchList(homeData.value.recently_played),
     }
   }
+  homeTopTracks.value = patchList(homeTopTracks.value)
+  tracksList.value = patchList(tracksList.value)
   activeAlbumTracks.value = patchList(activeAlbumTracks.value)
   activeArtistTracks.value = patchList(activeArtistTracks.value)
   activePlaylistTracks.value = patchList(activePlaylistTracks.value)
@@ -954,7 +1196,7 @@ watch(
 )
 
 const keyboardShortcuts: Array<{ keys: string[]; label: string }> = [
-  { keys: ['⌘/Ctrl', 'K'], label: 'Quick search' },
+  { keys: [searchShortcutLabel], label: 'Quick search' },
   { keys: ['Space'], label: 'Play / Pause' },
   { keys: ['←', '→'], label: 'Seek backward / forward 5s' },
   { keys: ['↑', '↓'], label: 'Volume up / down 5%' },
@@ -996,7 +1238,10 @@ watch(
 watch(
   () => audio.lastHistoryAt.value,
   () => {
-    if (user.value && (currentView.value === 'history' || currentView.value === 'home')) {
+    if (!user.value) return
+    if (currentView.value === 'home') {
+      void refreshHomeHistory()
+    } else if (currentView.value === 'history') {
       void loadCurrentView()
     }
   },
@@ -1012,6 +1257,8 @@ onBeforeUnmount(() => {
   if (typeof document !== 'undefined') document.title = 'Kéo'
   if (searchTimer) clearTimeout(searchTimer)
   if (searchAbort) searchAbort.abort()
+  if (tracksFilterTimer) clearTimeout(tracksFilterTimer)
+  if (tracksAbort) tracksAbort.abort()
 })
 </script>
 
@@ -1093,7 +1340,7 @@ onBeforeUnmount(() => {
               <UIcon name="i-material-symbols:search-rounded" class="size-4 shrink-0" aria-hidden="true" />
               <span class="truncate">Search…</span>
             </span>
-            <UKbd size="sm">⌘K</UKbd>
+            <UKbd size="sm" data-testid="player-search-shortcut">{{ searchShortcutLabel }}</UKbd>
           </button>
 
           <div class="space-y-1">
@@ -1235,6 +1482,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               v-else-if="
+                currentView === 'tracks' ||
                 currentView === 'playlist-detail' ||
                 currentView === 'favorites' ||
                 currentView === 'history'
@@ -1306,17 +1554,30 @@ onBeforeUnmount(() => {
               </div>
             </section>
 
-            <section v-if="homeData?.random_albums.length" class="space-y-3">
-              <div class="flex items-center justify-between">
+            <section v-if="homeRandomAlbums.length" class="space-y-3" data-testid="home-albums-to-spin">
+              <div class="flex items-center justify-between gap-2">
                 <h2 class="text-lg font-semibold text-highlighted">Albums to spin</h2>
-                <UButton to="/player/albums" variant="ghost" color="neutral" size="sm">View all</UButton>
+                <div class="flex items-center gap-1">
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="sm"
+                    icon="i-material-symbols:refresh-rounded"
+                    aria-label="Refresh albums"
+                    data-testid="refresh-random-albums"
+                    class="min-h-8 min-w-8 justify-center"
+                    :loading="refreshingAlbums"
+                    @click="refreshRandomAlbums"
+                  />
+                  <UButton to="/player/albums" variant="ghost" color="neutral" size="sm">View all</UButton>
+                </div>
               </div>
               <div
                 class="grid gap-x-4 gap-y-6"
                 :style="{ gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }"
               >
                 <PlayerAlbumCard
-                  v-for="alb in homeData.random_albums"
+                  v-for="alb in homeRandomAlbums"
                   :key="alb.album_id"
                   :album="alb"
                   :cover-url="coverSrc(alb.cover_url)"
@@ -1331,8 +1592,46 @@ onBeforeUnmount(() => {
               </div>
             </section>
 
-            <section v-if="homeData?.recently_added.length" class="space-y-3">
-              <h2 class="text-lg font-semibold text-highlighted">Recently added</h2>
+            <section v-if="homeTopTracks.length" class="space-y-3" data-testid="home-most-played">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-lg font-semibold text-highlighted">Most played</h2>
+                <UButton variant="ghost" color="neutral" size="sm" @click="openTopTracksHistory">View all</UButton>
+              </div>
+              <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+                <PlayerTrackRow
+                  v-for="(track, idx) in homeTopTracks"
+                  :key="track.track_uuid"
+                  :track="track"
+                  :active="isCurrentTrack(track.track_uuid)"
+                  :is-playing="audio.isPlaying.value"
+                  :menu-items="trackMenuItems(track)"
+                  leading-mode="rank"
+                  :leading-number="idx + 1"
+                  :cover-url="coverSrc(track.cover_url)"
+                  :subtitle="track.artist"
+                  :trailing-text="pluralize(track.play_count ?? 0, 'play')"
+                  hide-trailing-on-mobile
+                  @play="audio.playTrack(track, homeTopTracks, idx)"
+                  @toggle-star="toggleStar(track)"
+                  @add-to-playlist="openAddToPlaylist(track)"
+                  @cover-error="markCoverBroken"
+                />
+              </div>
+            </section>
+
+            <section v-if="homeData?.recently_added.length" class="space-y-3" data-testid="home-recently-added">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-lg font-semibold text-highlighted">Recently added</h2>
+                <UButton
+                  to="/player/tracks"
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  data-testid="home-recently-added-view-all"
+                >
+                  View all
+                </UButton>
+              </div>
               <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
                 <PlayerTrackRow
                   v-for="(track, idx) in homeData.recently_added"
@@ -1399,53 +1698,129 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Album detail -->
-          <div v-else-if="currentView === 'album-detail' && activeAlbum" class="space-y-6">
-            <div class="flex flex-col sm:flex-row gap-5 sm:items-end">
-              <div class="size-40 sm:size-44 rounded-2xl overflow-hidden bg-muted shrink-0 flex items-center justify-center ring-1 ring-inset ring-black/10 dark:ring-white/10">
-                <img v-if="coverSrc(activeAlbum.cover_url)" :src="coverSrc(activeAlbum.cover_url)" :alt="activeAlbum.album" class="size-full object-cover" @error="markCoverBroken(activeAlbum.cover_url)" />
-                <UIcon v-else name="i-material-symbols:album-outline" class="size-14 text-muted" aria-hidden="true" />
+          <div v-else-if="currentView === 'album-detail' && activeAlbum" class="space-y-5">
+            <div
+              data-testid="album-detail-header"
+              :data-has-ambient="coverSrc(activeAlbum.cover_url) ? 'true' : 'false'"
+              class="relative overflow-hidden rounded-2xl border border-default/60 p-5 sm:p-6"
+            >
+              <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                <template v-if="coverSrc(activeAlbum.cover_url)">
+                  <img
+                    :src="coverSrc(activeAlbum.cover_url)"
+                    alt=""
+                    class="size-full object-cover scale-125 blur-3xl opacity-25 dark:opacity-30 saturate-150"
+                  />
+                  <div class="absolute inset-0 bg-gradient-to-b from-default/35 via-default/75 to-default" />
+                </template>
+                <div v-else class="absolute inset-0 bg-gradient-to-br from-primary/10 via-elevated/40 to-default" />
               </div>
-              <div class="space-y-2 min-w-0">
-                <p class="text-xs uppercase tracking-wider text-muted font-medium">{{ activeAlbum.album_type || 'Album' }}</p>
-                <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeAlbum.album }}</h1>
-                <p class="text-sm text-muted">
-                  <RouterLink
-                    v-if="activeAlbum.artist_id"
-                    :to="`/player/artists/${activeAlbum.artist_id}`"
-                    class="hover:text-highlighted hover:underline"
-                  >
-                    {{ activeAlbum.artist }}
-                  </RouterLink>
-                  <span v-else>{{ activeAlbum.artist }}</span>
-                  <span v-if="activeAlbum.year"> · {{ activeAlbum.year }}</span>
-                  · {{ pluralize(activeAlbumTracks.length, 'track') }}
-                </p>
-                <div class="flex flex-wrap items-center gap-2 pt-1">
-                  <UButton
-                    v-if="activeAlbumTracks.length"
-                    color="primary"
-                    variant="solid"
-                    icon="i-material-symbols:play-arrow-rounded"
-                    @click="audio.playTrack(activeAlbumTracks[0], activeAlbumTracks, 0, `album:${activeAlbum.album_id}`)"
-                  >
-                    Play album
-                  </UButton>
-                  <UButton
-                    v-if="activeAlbumTracks.length > 1"
-                    color="neutral"
-                    variant="outline"
-                    icon="i-material-symbols:shuffle-rounded"
-                    @click="audio.playShuffled(activeAlbumTracks, `album:${activeAlbum.album_id}`)"
-                  >
-                    Shuffle
-                  </UButton>
-                  <UButton to="/player/albums" color="neutral" variant="outline">Back</UButton>
+
+              <div class="relative z-10 flex flex-col sm:flex-row gap-5 sm:items-end">
+                <div class="size-40 sm:size-44 rounded-2xl overflow-hidden bg-muted shrink-0 flex items-center justify-center ring-1 ring-inset ring-black/10 dark:ring-white/10 shadow-lg">
+                  <img v-if="coverSrc(activeAlbum.cover_url)" :src="coverSrc(activeAlbum.cover_url)" :alt="activeAlbum.album" class="size-full object-cover" @error="markCoverBroken(activeAlbum.cover_url)" />
+                  <UIcon v-else name="i-material-symbols:album-outline" class="size-14 text-muted" aria-hidden="true" />
+                </div>
+                <div class="space-y-2 min-w-0">
+                  <p class="text-xs uppercase tracking-wider text-muted font-medium">{{ activeAlbum.album_type || 'Album' }}</p>
+                  <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted">{{ activeAlbum.album }}</h1>
+                  <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted">
+                    <RouterLink
+                      v-if="activeAlbum.artist_id"
+                      :to="`/player/artists/${activeAlbum.artist_id}`"
+                      class="hover:text-highlighted hover:underline"
+                    >
+                      {{ activeAlbum.artist }}
+                    </RouterLink>
+                    <span v-else>{{ activeAlbum.artist }}</span>
+                    <span v-if="activeAlbum.year">· {{ activeAlbum.year }}</span>
+                    <span>· {{ pluralize(activeAlbumTracks.length, 'track') }}</span>
+                    <span v-if="albumTotalDuration" data-testid="album-total-duration" class="tabular-nums">
+                      · {{ albumTotalDuration }}
+                    </span>
+                    <UBadge
+                      v-if="albumGenre"
+                      color="neutral"
+                      variant="soft"
+                      size="sm"
+                      class="ml-1"
+                      data-testid="album-genre-chip"
+                    >
+                      {{ albumGenre }}
+                    </UBadge>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 pt-1">
+                    <UButton
+                      v-if="activeAlbumTracks.length"
+                      color="primary"
+                      variant="solid"
+                      icon="i-material-symbols:play-arrow-rounded"
+                      @click="audio.playTrack(activeAlbumTracks[0], activeAlbumTracks, 0, `album:${activeAlbum.album_id}`)"
+                    >
+                      Play album
+                    </UButton>
+                    <UButton
+                      v-if="activeAlbumTracks.length > 1"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-material-symbols:shuffle-rounded"
+                      @click="audio.playShuffled(activeAlbumTracks, `album:${activeAlbum.album_id}`)"
+                    >
+                      Shuffle
+                    </UButton>
+                    <UButton
+                      v-if="activeAlbumTracks.length"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-material-symbols:playlist-play-rounded"
+                      data-testid="album-play-next-btn"
+                      @click="audio.enqueueListNext(activeAlbumTracks); toast.add({ title: `Playing '${activeAlbum.album}' next`, color: 'success' })"
+                    >
+                      Play next
+                    </UButton>
+                    <UButton
+                      v-if="activeAlbumTracks.length"
+                      color="neutral"
+                      variant="outline"
+                      icon="i-material-symbols:add-to-queue-rounded"
+                      data-testid="album-add-queue-btn"
+                      @click="audio.addListToQueue(activeAlbumTracks); toast.add({ title: `Added '${activeAlbum.album}' to queue`, color: 'success' })"
+                    >
+                      Add to queue
+                    </UButton>
+                    <UButton to="/player/albums" color="neutral" variant="ghost">Back</UButton>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
-              <template v-for="group in albumDiscGroups" :key="`disc-${group.disc}`">
+            <div v-if="activeAlbumTracks.length" class="flex items-center gap-2">
+              <UInput
+                id="album-track-filter"
+                v-model="albumTrackFilter"
+                name="album_track_filter"
+                icon="i-material-symbols:search-rounded"
+                placeholder="Filter tracks in album…"
+                class="w-full sm:max-w-xs"
+              >
+                <template v-if="albumTrackFilter" #trailing>
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-material-symbols:close-rounded"
+                    aria-label="Clear filter"
+                    @click="albumTrackFilter = ''"
+                  />
+                </template>
+              </UInput>
+            </div>
+
+            <div
+              v-if="filteredAlbumDiscGroups.length"
+              class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default"
+            >
+              <template v-for="group in filteredAlbumDiscGroups" :key="`disc-${group.disc}`">
                 <div
                   v-if="hasMultipleDiscs"
                   data-testid="disc-header"
@@ -1462,14 +1837,24 @@ onBeforeUnmount(() => {
                   :menu-items="trackMenuItems(track)"
                   leading-mode="number"
                   :leading-number="track.track_number ?? flatIdx + 1"
-                  :subtitle="track.artist"
+                  :subtitle="albumTrackSubtitle(track, activeAlbum)"
                   :trailing-text="formatTime(track.duration)"
+                  row-test-id="album-track-row"
                   @play="audio.playTrack(track, activeAlbumTracks, flatIdx, `album:${activeAlbum.album_id}`)"
                   @toggle-star="toggleStar(track)"
                   @add-to-playlist="openAddToPlaylist(track)"
                 />
               </template>
             </div>
+            <UEmpty
+              v-else-if="albumTrackFilter.trim()"
+              icon="i-material-symbols:search-off-rounded"
+              title="No matching tracks"
+            >
+              <template #actions>
+                <UButton color="neutral" variant="outline" @click="albumTrackFilter = ''">Clear filter</UButton>
+              </template>
+            </UEmpty>
           </div>
 
           <!-- Artists grid -->
@@ -1600,6 +1985,123 @@ onBeforeUnmount(() => {
                 />
               </div>
             </section>
+          </div>
+
+          <!-- Tracks (all) -->
+          <div v-else-if="currentView === 'tracks'" class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-2xl font-semibold text-highlighted">Tracks</h1>
+                <p class="text-sm text-muted tabular-nums">{{ pluralize(tracksTotal, 'track') }}</p>
+              </div>
+              <div v-if="tracksList.length" class="flex flex-wrap items-center gap-2">
+                <UButton
+                  color="primary"
+                  variant="solid"
+                  icon="i-material-symbols:play-arrow-rounded"
+                  @click="audio.playTrack(tracksList[0], tracksList, 0, 'tracks')"
+                >
+                  Play all
+                </UButton>
+                <UButton
+                  v-if="tracksList.length > 1"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-material-symbols:shuffle-rounded"
+                  @click="audio.playShuffled(tracksList, 'tracks')"
+                >
+                  Shuffle
+                </UButton>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <UInput
+                id="player-tracks-filter"
+                name="player_tracks_filter"
+                :model-value="tracksFilter"
+                icon="i-material-symbols:search-rounded"
+                placeholder="Filter by title, artist, or album…"
+                class="flex-1 min-w-[200px] sm:max-w-sm"
+                @update:model-value="(val) => onTracksFilterInput(String(val ?? ''))"
+              >
+                <template v-if="tracksFilter" #trailing>
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-material-symbols:close-rounded"
+                    aria-label="Clear filter"
+                    @click="onTracksFilterInput('')"
+                  />
+                </template>
+              </UInput>
+
+              <div class="flex items-center gap-1.5">
+                <USelect
+                  id="player-tracks-sort"
+                  :model-value="tracksSort"
+                  name="player_tracks_sort"
+                  aria-label="Sort tracks"
+                  :items="tracksSortItems"
+                  class="w-32"
+                  @update:model-value="(val) => onTracksSortChange(String(val ?? 'recent'))"
+                />
+                <UButton
+                  color="neutral"
+                  variant="outline"
+                  data-testid="tracks-order-toggle"
+                  :icon="tracksOrder === 'asc' ? 'i-material-symbols:arrow-upward-rounded' : 'i-material-symbols:arrow-downward-rounded'"
+                  :aria-label="tracksOrder === 'asc' ? 'Sort ascending' : 'Sort descending'"
+                  class="min-h-9 min-w-9 justify-center"
+                  @click="toggleTracksOrder"
+                />
+              </div>
+            </div>
+
+            <div
+              v-if="tracksList.length"
+              class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default"
+            >
+              <PlayerTrackRow
+                v-for="(track, idx) in tracksList"
+                :key="track.track_uuid"
+                :track="track"
+                :active="isCurrentTrack(track.track_uuid)"
+                :is-playing="audio.isPlaying.value"
+                :menu-items="trackMenuItems(track)"
+                :cover-url="coverSrc(track.cover_url)"
+                :subtitle="track.album ? `${track.artist} · ${track.album}` : track.artist"
+                :trailing-text="formatTime(track.duration)"
+                hide-trailing-on-mobile
+                row-test-id="tracks-page-row"
+                @play="audio.playTrack(track, tracksList, idx, 'tracks')"
+                @toggle-star="toggleStar(track)"
+                @add-to-playlist="openAddToPlaylist(track)"
+                @cover-error="markCoverBroken"
+              />
+            </div>
+
+            <div v-if="tracksList.length < tracksTotal" class="flex justify-center pt-1">
+              <UButton
+                color="neutral"
+                variant="outline"
+                :loading="tracksLoadingMore"
+                @click="loadTracks(false)"
+              >
+                Load more ({{ tracksTotal - tracksList.length }} remaining)
+              </UButton>
+            </div>
+
+            <UEmpty
+              v-if="!tracksList.length"
+              :icon="tracksFilter.trim() ? 'i-material-symbols:search-off-rounded' : 'i-material-symbols:music-note-rounded'"
+              :title="tracksFilter.trim() ? 'No matching tracks' : 'No tracks found'"
+            >
+              <template v-if="tracksFilter.trim()" #actions>
+                <UButton color="neutral" variant="outline" @click="onTracksFilterInput('')">Clear filter</UButton>
+              </template>
+            </UEmpty>
           </div>
 
           <!-- Search -->
@@ -1826,41 +2328,121 @@ onBeforeUnmount(() => {
 
           <!-- Playlist detail -->
           <div v-else-if="currentView === 'playlist-detail' && activePlaylist" class="space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 class="text-2xl font-semibold text-highlighted">{{ activePlaylist.name }}</h1>
-                <p class="text-sm text-muted tabular-nums">{{ pluralize(activePlaylistTracks.length, 'track') }}</p>
+            <div
+              data-testid="playlist-detail-header"
+              :data-has-ambient="playlistHeaderCover ? 'true' : 'false'"
+              class="relative overflow-hidden rounded-2xl border border-default/60 p-5 sm:p-6"
+            >
+              <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                <template v-if="playlistHeaderCover">
+                  <img
+                    :src="playlistHeaderCover"
+                    alt=""
+                    class="size-full object-cover scale-125 blur-3xl opacity-25 dark:opacity-30 saturate-150"
+                  />
+                  <div class="absolute inset-0 bg-gradient-to-b from-default/35 via-default/75 to-default" />
+                </template>
+                <div v-else class="absolute inset-0 bg-gradient-to-br from-primary/10 via-elevated/40 to-default" />
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <UButton
-                  v-if="activePlaylistTracks.length"
-                  color="primary"
-                  variant="solid"
-                  icon="i-material-symbols:play-arrow-rounded"
-                  @click="audio.playTrack(activePlaylistTracks[0], activePlaylistTracks, 0, `playlist:${activePlaylist.id}`)"
-                >
-                  Play
-                </UButton>
-                <UButton
-                  v-if="activePlaylistTracks.length > 1"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-material-symbols:shuffle-rounded"
-                  @click="audio.playShuffled(activePlaylistTracks, `playlist:${activePlaylist.id}`)"
-                >
-                  Shuffle
-                </UButton>
-                <UButton color="neutral" variant="outline" @click="openRenamePlaylist">Rename</UButton>
-                <UButton color="error" variant="outline" @click="deletePlaylistOpen = true">Delete</UButton>
+
+              <div class="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div class="space-y-1.5 min-w-0">
+                  <p class="text-xs uppercase tracking-wider text-muted font-medium">Playlist</p>
+                  <h1 class="text-2xl sm:text-3xl font-semibold text-highlighted truncate">{{ activePlaylist.name }}</h1>
+                  <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted">
+                    <span class="tabular-nums">{{ pluralize(activePlaylistTracks.length, 'track') }}</span>
+                    <span v-if="playlistTotalDuration" data-testid="playlist-total-duration" class="tabular-nums">
+                      · {{ playlistTotalDuration }}
+                    </span>
+                    <UBadge
+                      v-for="genre in playlistGenres"
+                      :key="genre"
+                      color="neutral"
+                      variant="soft"
+                      size="sm"
+                      class="ml-1"
+                      data-testid="playlist-genre-chip"
+                    >
+                      {{ genre }}
+                    </UBadge>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <UButton
+                    v-if="activePlaylistTracks.length"
+                    color="primary"
+                    variant="solid"
+                    icon="i-material-symbols:play-arrow-rounded"
+                    @click="audio.playTrack(activePlaylistTracks[0], activePlaylistTracks, 0, `playlist:${activePlaylist.id}`)"
+                  >
+                    Play
+                  </UButton>
+                  <UButton
+                    v-if="activePlaylistTracks.length > 1"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-material-symbols:shuffle-rounded"
+                    @click="audio.playShuffled(activePlaylistTracks, `playlist:${activePlaylist.id}`)"
+                  >
+                    Shuffle
+                  </UButton>
+                  <UButton
+                    v-if="activePlaylistTracks.length"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-material-symbols:playlist-play-rounded"
+                    data-testid="playlist-play-next-btn"
+                    @click="audio.enqueueListNext(activePlaylistTracks); toast.add({ title: `Playing '${activePlaylist.name}' next`, color: 'success' })"
+                  >
+                    Play next
+                  </UButton>
+                  <UButton
+                    v-if="activePlaylistTracks.length"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-material-symbols:add-to-queue-rounded"
+                    data-testid="playlist-add-queue-btn"
+                    @click="audio.addListToQueue(activePlaylistTracks); toast.add({ title: `Added '${activePlaylist.name}' to queue`, color: 'success' })"
+                  >
+                    Add to queue
+                  </UButton>
+                  <UButton color="neutral" variant="outline" @click="openRenamePlaylist">Rename</UButton>
+                  <UButton color="error" variant="outline" @click="deletePlaylistOpen = true">Delete</UButton>
+                </div>
               </div>
             </div>
 
-            <div v-if="activePlaylistTracks.length" class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default">
+            <div v-if="activePlaylistTracks.length" class="flex items-center gap-2">
+              <UInput
+                id="playlist-track-filter"
+                v-model="playlistTrackFilter"
+                name="playlist_track_filter"
+                icon="i-material-symbols:search-rounded"
+                placeholder="Filter tracks in playlist…"
+                class="w-full sm:max-w-xs"
+              >
+                <template v-if="playlistTrackFilter" #trailing>
+                  <UButton
+                    color="neutral"
+                    variant="ghost"
+                    size="xs"
+                    icon="i-material-symbols:close-rounded"
+                    aria-label="Clear filter"
+                    @click="playlistTrackFilter = ''"
+                  />
+                </template>
+              </UInput>
+            </div>
+
+            <div
+              v-if="filteredPlaylistTracks.length"
+              class="divide-y divide-default rounded-xl border border-default overflow-hidden bg-default"
+            >
               <PlayerTrackRow
-                v-for="(track, idx) in activePlaylistTracks"
-                :key="`${track.track_uuid}-${idx}`"
+                v-for="{ track, origIdx } in filteredPlaylistTracks"
+                :key="`${track.track_uuid}-${origIdx}`"
                 :track="track"
-                :active="isCurrentPlaylistRow(track, idx)"
+                :active="isCurrentPlaylistRow(track, origIdx)"
                 :is-playing="audio.isPlaying.value"
                 :menu-items="trackMenuItems(track)"
                 :cover-url="coverSrc(track.cover_url)"
@@ -1868,16 +2450,25 @@ onBeforeUnmount(() => {
                 :trailing-text="formatTime(track.duration)"
                 hide-trailing-on-mobile
                 show-reorder
-                :can-move-up="idx > 0"
-                :can-move-down="idx < activePlaylistTracks.length - 1"
+                :can-move-up="!playlistTrackFilter.trim() && origIdx > 0"
+                :can-move-down="!playlistTrackFilter.trim() && origIdx < activePlaylistTracks.length - 1"
                 row-test-id="playlist-track-row"
-                @play="audio.playTrack(track, activePlaylistTracks, idx, `playlist:${activePlaylist.id}`)"
-                @move-up="movePlaylistItem(idx, -1)"
-                @move-down="movePlaylistItem(idx, 1)"
-                @remove="removePlaylistItem(track.position ?? idx)"
+                @play="audio.playTrack(track, activePlaylistTracks, origIdx, `playlist:${activePlaylist.id}`)"
+                @move-up="movePlaylistItem(origIdx, -1)"
+                @move-down="movePlaylistItem(origIdx, 1)"
+                @remove="removePlaylistItem(track.position ?? origIdx)"
                 @cover-error="markCoverBroken"
               />
             </div>
+            <UEmpty
+              v-else-if="playlistTrackFilter.trim()"
+              icon="i-material-symbols:search-off-rounded"
+              title="No matching tracks"
+            >
+              <template #actions>
+                <UButton color="neutral" variant="outline" @click="playlistTrackFilter = ''">Clear filter</UButton>
+              </template>
+            </UEmpty>
             <UEmpty
               v-else
               icon="i-material-symbols:queue-music-rounded"

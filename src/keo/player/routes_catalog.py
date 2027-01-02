@@ -354,6 +354,8 @@ def player_artist_detail(
 def player_tracks(
     request: Request,
     sort: str = Query(default="recent"),
+    order: str = Query(default=""),
+    q: str = Query(default=""),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: PlayerUser = Depends(require_listener),
@@ -362,10 +364,34 @@ def player_tracks(
     reader = get_catalog_reader(services)
     store = get_player_store(services)
     songs, _, _, _, album_ids, artist_ids = build_catalog_index(reader, services.music_dir)
+    raw_q = q.strip()
+    if raw_q:
+        query_folded = fold_diacritics(raw_q)
+        tokens = [t for t in re.findall(r"\w+", query_folded) if t]
+
+        def _tok_match(tok: str, h: str) -> bool:
+            return bool(re.search(rf"\b{re.escape(tok)}\b", h)) if len(tok) == 1 else tok in h
+
+        songs = [
+            s for s in songs
+            if query_folded in (h := fold_diacritics(f"{s.artist} {s.title} {s.album or ''}"))
+            or (bool(tokens) and all(_tok_match(tok, h) for tok in tokens))
+        ]
+    order_norm = order.strip().lower()
     if sort == "title":
-        songs = sorted(songs, key=lambda s: ((s.title or "").casefold(), (s.artist or "").casefold()))
+        songs = sorted(
+            songs,
+            key=lambda s: ((s.title or "").casefold(), (s.artist or "").casefold()),
+            reverse=(order_norm == "desc"),
+        )
     elif sort == "artist":
-        songs = sorted(songs, key=lambda s: ((s.artist or "").casefold(), (s.title or "").casefold()))
+        songs = sorted(
+            songs,
+            key=lambda s: ((s.artist or "").casefold(), (s.title or "").casefold()),
+            reverse=(order_norm == "desc"),
+        )
+    elif order_norm == "asc":
+        songs = list(reversed(songs))
     starred = store.starred_uuids(user.id)
     total = len(songs)
     return {
